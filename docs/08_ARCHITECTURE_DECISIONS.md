@@ -1,49 +1,44 @@
 # 08 — Architecture Decision Records (ADRs)
 
-## ADR-001: Primary Runtime & Rendering Stack (TypeScript + Vite + HTML5 2D Canvas)
-- **Status:** Accepted
+## ADR-001: Primary Runtime & Build Foundation (TypeScript + Vite) — *Superseded on Rendering by ADR-005*
+- **Status:** Partially Superseded by ADR-005
 - **Date:** 2026-11-24
-- **Context:** Kombi Empire is a browser-first 2.5D isometric transport tycoon targeting Desktop Chrome, Desktop Firefox, and Mobile Safari compatibility, with strict decoupling between simulation and presentation. Four candidate stacks were evaluated alongside the repository audit.
-
-### Comparison Matrix
-| Criterion | **HTML5 2D Canvas + TS + Vite (Chosen)** | PixiJS (WebGL 2D) + TS | Three.js (WebGL 3D) + TS | Godot 4.6 (WebGL2/WASM) |
-| --- | --- | --- | --- | --- |
-| **Desktop Chrome Performance** | Excellent (60 FPS easily for 2.5D isometric city) | Excellent | Good (higher GPU/draw-call overhead) | Good (larger WASM boot time) |
-| **Desktop Firefox & Mobile Safari** | Universal, zero WebGL context-loss or Safari WASM/SharedArrayBuffer issues | High, occasional iOS WebGL context loss | Moderate, higher battery/thermal drain on mobile Safari | Risky (documented Safari WebGL2/audio/threading caveats) |
-| **Initial Bundle & Load Time** | Ultra-light (<150 KB gzipped) | Medium (~500 KB+) | Heavy (~700 KB+ plus GLTF/textures) | Very Heavy (15–35 MB WASM + PCK) |
-| **Decoupled Simulation & Headless Testing** | Native TypeScript + Vitest (instant milliseconds) | Native TypeScript + Vitest | Native TypeScript + Vitest | Requires Godot binary + GdUnit4 |
-| **Autonomous Engineering Velocity** | Highest (strict types, instant HMR, zero external binary editor lock-in) | High | Moderate (requires Blender/3D pipeline for every building/kombi) | Lower (`.tscn`/`.tres` serialization friction) |
-| **2.5D Visual Craft & Modular Kombi Customization** | Layered vector/procedural + sprite-atlas compositing gives crisp, warm, custom Harare art immediately | Strong, can swap in later without touching simulation | Overkill for `KE-01`; ideal later as an optional isolated 3D Garage viewer | Strong 3D, heavy browser tradeoff |
-| **Commercial Distribution** | Static web bundle (CDN, itch.io, Poki, CrazyGames, PWA, optional Capacitor/Electron) | Same | Same | Requires COOP/COEP headers if threaded |
-
-### Decision
-Adopt **TypeScript + Vite + HTML5 2D Canvas** for the core isometric renderer and **vanilla TypeScript/DOM + CSS** (or lightweight modular HUD views) for the commercial game interface, keeping **zero runtime framework bloat** and reserving PixiJS or an optional Three.js 3D vehicle-inspection canvas strictly as pluggable presentation upgrades in future phases if profiling ever demands them.
-
-### Consequences
-- Simulation runs in pure TypeScript with zero DOM/Canvas imports and sub-second Vitest coverage.
-- Production build stays lightweight, loads near-instantly in Chrome, Firefox, and Safari, and never suffers WebGL context loss on mobile Safari.
-- Rendering uses HiDPI (`devicePixelRatio`) scaling, offscreen caching/layering where beneficial, and clean painter's-algorithm depth sorting.
+- **Summary:** Selected TypeScript + Vite + browser-native deployment with strict simulation decoupling over Godot 4.6 WebAssembly export and GPLv3-encumbered `3d.city`. Initially chose HTML5 2D Canvas for rendering; **the HTML5 2D Canvas rendering decision is superseded by ADR-005 (`KE-D0-VR`)** after visual quality review determined procedural Canvas drawing cannot meet commercial stylized 3D game-art standards.
 
 ---
 
 ## ADR-002: Strict Simulation / Presentation Separation
-- **Status:** Accepted
+- **Status:** Accepted (Unchanged & Enforced under ADR-005)
 - **Date:** 2026-11-24
-- **Decision:** All business logic—game clock, vehicle definitions & movement, route definitions & traversal, passenger demand, staff models, financial calculations, and save serialization—resides in pure TypeScript modules under `src/game/` (`simulation`, `economy`, `vehicles`, `routes`, `employees`, `competitors`, `events`, `persistence`) and must never import `window`, `document`, `CanvasRenderingContext2D`, or UI modules.
-- **Verification:** Enforced by running the entire unit & integration test suite in Node via Vitest (no DOM environment required).
+- **Decision:** All business logic—game clock, vehicle definitions & movement, route definitions & traversal, passenger demand, staff models, financial calculations, and save serialization—resides in pure TypeScript modules under `src/game/` (`simulation`, `economy`, `vehicles`, `routes`, `employees`, `competitors`, `events`, `persistence`) and must never import `three`, `window`, `document`, Canvas, or UI modules.
+- **Verification:** Enforced by running the Vitest unit & integration test suite in pure Node plus static import verification.
 
 ---
 
 ## ADR-003: Local Persistence Strategy (IndexedDB + Versioned JSON Snapshots)
 - **Status:** Accepted
 - **Date:** 2026-11-24
-- **Decision:** Persist game state using a schema-versioned `SaveSnapshot` (`schemaVersion: 1`) stored in **IndexedDB** (`kombi-empire-db`, object store `saves`), with an automatic fallback adapter to `localStorage` if IndexedDB is blocked (e.g., private browsing edge cases) and an in-memory adapter for Node unit tests.
-- **Rationale:** IndexedDB supports large multi-slot saves reliably across Chrome, Firefox, and Safari without blocking the main thread like large synchronous `localStorage` writes, and prepares cleanly for optional Supabase cloud sync post-`KE-01`.
+- **Decision:** Persist game state using a schema-versioned `SaveSnapshotV1` stored in **IndexedDB** (`kombi-empire-db`, object store `saves`), with automatic `localStorage` fallback.
 
 ---
 
 ## ADR-004: Automated Testing Stack (Vitest + Playwright)
 - **Status:** Accepted
 - **Date:** 2026-11-24
-- **Decision:** Use **Vitest** for fast headless simulation, coordinate-math, and serialization tests, and **Playwright** for real browser smoke tests, interaction verification, screenshot capture, and FPS/performance baseline collection.
-- **Rationale:** Directly verifies both rendering-independent simulation invariants and real browser runtime behavior without requiring a proprietary IDE.
+- **Decision:** Use **Vitest** for headless simulation/math/serialization tests and **Playwright** for real browser verification, WebGL rendering checks, FPS profiling, and visual review screenshot capture.
+
+---
+
+## ADR-005: Visual Recovery — Blender + glTF/GLB + Three.js Stylized 3D Rendering Pipeline (`KE-D0-VR`)
+- **Status:** Accepted (Active)
+- **Date:** 2026-11-24
+- **Context:** Product Owner visual review of the initial `KE-D0` HTML5 Canvas prototype concluded that programmatic Canvas shapes read as an isometric vector diagram rather than a commercial stylized 3D transport tycoon game.
+- **Decision:**
+  1. Adopt **Three.js (pinned `0.187.0` + `@types/three@0.187.0`)** as the WebGL 3D presentation renderer, replacing the HTML5 2D Canvas renderer cleanly behind the existing simulation snapshot boundary.
+  2. Adopt **Blender** as the primary 3D modeling, UV-unwrapping, rigging, animation, and `.glb` export tool, retaining all editable `.blend` source files under `assets/source/blender/`.
+  3. Author real PNG material textures, decals, and Zimbabwean signage maps under `public/assets/textures/` (zero AI image generation, zero SVG game objects).
+  4. Organize the Three.js renderer cleanly under `src/game/rendering/three/{scene,camera,lighting,loaders,assets,animation,selection,environment}/` using an orthographic isometric camera, PCF soft shadows, `GLTFLoader`, `AnimationMixer`, raycasting selection, and explicit GPU disposal.
+- **Consequences:**
+  - Zero disruption to simulation modules, Vitest tests, economy math, or IndexedDB saves.
+  - Real 3D depth, believable material definition, close-up zoom inspection of vehicles/architecture/pedestrians, and direct readiness for `KE-D1` 3D vehicle garage customization via material slots on the HiAce `.glb`.
+  - Requires disciplined polygon budgets, texture sizing, instancing, and WebGL performance verification across Desktop Chrome and Desktop Firefox.
