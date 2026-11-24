@@ -5,3 +5,6 @@ test-results/
 playwright-report/
 .DS_Store
 *.log
+*.blend1
+__pycache__/
+*.pyc
