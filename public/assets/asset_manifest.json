@@ -1,0 +1,67 @@
+{
+  "kombi_hiace": {
+    "tris": 5866,
+    "materials": 17,
+    "size_kb": 406.1
+  },
+  "harare_central_rank": {
+    "tris": 3572,
+    "materials": 14,
+    "size_kb": 2072.5
+  },
+  "bldg_zambezi_house": {
+    "tris": 7076,
+    "materials": 10,
+    "size_kb": 779.4
+  },
+  "bldg_chinhoyi_hardware": {
+    "tris": 2064,
+    "materials": 9,
+    "size_kb": 1585.2
+  },
+  "bldg_sunrise_bakery": {
+    "tris": 1164,
+    "materials": 12,
+    "size_kb": 1392.0
+  },
+  "prop_jacaranda_tree": {
+    "tris": 804,
+    "materials": 5,
+    "size_kb": 27.4
+  },
+  "prop_acacia_tree": {
+    "tris": 520,
+    "materials": 4,
+    "size_kb": 17.4
+  },
+  "prop_market_stall": {
+    "tris": 964,
+    "materials": 7,
+    "size_kb": 285.9
+  },
+  "prop_vendor_umbrella": {
+    "tris": 232,
+    "materials": 5,
+    "size_kb": 244.2
+  },
+  "prop_street_lamp": {
+    "tris": 156,
+    "materials": 4,
+    "size_kb": 13.1
+  },
+  "prop_billboard_harare": {
+    "tris": 188,
+    "materials": 4,
+    "size_kb": 461.3
+  },
+  "prop_road_sign": {
+    "tris": 112,
+    "materials": 2,
+    "size_kb": 90.2
+  },
+  "char_commuter_rigged": {
+    "tris": 1344,
+    "materials": 6,
+    "size_kb": 69.9
+  }
+}
