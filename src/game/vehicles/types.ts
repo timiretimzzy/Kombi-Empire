@@ -1,0 +1,76 @@
+import type { GridPoint, HeadingDirection } from '../simulation/types';
+
+export type VehicleArchetypeId =
+  | 'old_hiace'
+  | 'standard_hiace'
+  | 'newer_hiace'
+  | 'nissan_caravan'
+  | 'coaster_bus';
+
+export type VehicleStatus =
+  | 'idle'
+  | 'boarding'
+  | 'in_transit'
+  | 'alighting'
+  | 'maintenance'
+  | 'broken_down';
+
+export interface VehicleArchetype {
+  id: VehicleArchetypeId;
+  displayName: string;
+  subtitle: string;
+  availableInKE01: boolean;
+  purchasePrice: number;
+  passengerCapacity: number;
+  fuelConsumptionLPerKm: number;
+  fuelCapacityLitres: number;
+  maxCondition: number;
+  maintenanceCostPerDay: number;
+  reliability: number; // 0..1
+  speedTilesPerSimMin: number;
+  comfort: number; // 0..1
+}
+
+export interface VehicleCustomization {
+  primaryColor: string;
+  stripeColor: string;
+  accentColor: string;
+  rimStyle: 'steel' | 'alloy' | 'chrome';
+  headlightStyle: 'halogen' | 'warm_led' | 'xenon';
+  hasRoofRack: boolean;
+  destinationBoardText: string;
+  soundSystemLevel: 1 | 2 | 3;
+}
+
+export interface FleetVehicle {
+  id: string;
+  archetypeId: VehicleArchetypeId;
+  name: string;
+  registrationPlate: string;
+  capacity: number;
+  passengersOnBoard: number;
+  condition: number; // 0..100
+  maxCondition: number;
+  fuelLevelLitres: number;
+  fuelCapacityLitres: number;
+  reliability: number;
+  speedTilesPerSimMin: number;
+  comfort: number;
+  odometerKm: number;
+  assignedRouteId: string;
+  assignedBayNumber: number;
+  driverId: string | null;
+  conductorId: string | null;
+  status: VehicleStatus;
+  customization: VehicleCustomization;
+  /** World grid position and route traversal telemetry */
+  position: GridPoint;
+  heading: HeadingDirection;
+  headingAngleRad: number;
+  waypointIndex: number;
+  segmentProgress: number;
+  dwellTimerSimMinutes: number;
+  tripsCompletedToday: number;
+  revenueToday: number;
+  passengersToday: number;
+}
