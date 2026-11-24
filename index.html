@@ -13,7 +13,13 @@
   </head>
   <body>
     <div id="app">
-      <canvas id="game-canvas" aria-label="Harare Isometric City View"></canvas>
+      <canvas id="game-canvas" aria-label="Harare 3D Isometric City View"></canvas>
+      <div id="loading-overlay" class="loading-overlay" aria-live="polite">
+        <div class="loading-card">
+          <div class="loading-title">KOMBI EMPIRE</div>
+          <div class="loading-sub">Loading Harare 3D Assets...</div>
+        </div>
+      </div>
       <div id="hud-root"></div>
     </div>
     <script type="module" src="/src/main.ts"></script>

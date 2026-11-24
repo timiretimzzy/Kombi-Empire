@@ -1,6 +1,6 @@
 import { estimateRouteProfitability } from '../economy/finance';
 import { getStaffDailyWages } from '../employees/roster';
-import type { SelectionState } from '../rendering/harareRenderer';
+import type { SelectionState3D as SelectionState } from '../rendering/three/selection/raycastSelector';
 import type { SimulationSnapshot } from '../simulation/engine';
 import type { SimSpeed } from '../simulation/types';
 import { getVehicleArchetype } from '../vehicles/catalog';
@@ -47,6 +47,7 @@ export class GameHud {
 
   private lastDrawerKey = '';
   private lastInspectorKey = '';
+  private lastPausedState: boolean | null = null;
 
   constructor(root: HTMLElement, callbacks: HudCallbacks) {
     this.root = root;
@@ -231,6 +232,10 @@ export class GameHud {
     } else {
       this.activeTab = tab;
       this.drawerEl.classList.remove('hidden');
+      // On narrow mobile viewports, dismiss the inspector so drawer and inspector never overlap
+      if (window.innerWidth <= 860) {
+        this.callbacks.onClearSelection();
+      }
     }
     this.lastDrawerKey = '';
     this.updateNavStyles();
@@ -257,11 +262,15 @@ export class GameHud {
     this.periodEl.textContent = formatPeriodLabel(snapshot.timePeriod);
     this.periodEl.dataset.period = snapshot.timePeriod;
 
-    // Pause / Speed visual states
+    // Pause / Speed visual states — only mutate innerHTML when pause state actually changes
+    // (prevents detaching the SVG click target mid-click in Firefox/Safari)
     const paused = snapshot.clock.paused;
-    this.pauseBtn.innerHTML = paused ? ICONS.play : ICONS.pause;
-    this.pauseBtn.classList.toggle('paused', paused);
-    this.pauseBtn.setAttribute('aria-pressed', String(paused));
+    if (this.lastPausedState !== paused) {
+      this.lastPausedState = paused;
+      this.pauseBtn.innerHTML = paused ? ICONS.play : ICONS.pause;
+      this.pauseBtn.classList.toggle('paused', paused);
+      this.pauseBtn.setAttribute('aria-pressed', String(paused));
+    }
     this.speedBtns.forEach((btn, spd) => {
       btn.classList.toggle('active', !paused && snapshot.clock.speed === spd);
     });
@@ -344,6 +353,11 @@ export class GameHud {
         .forEach((btn) => {
           btn.addEventListener('click', () => {
             const id = btn.dataset.selectVehicle!;
+            if (window.innerWidth <= 860) {
+              this.activeTab = 'city';
+              this.drawerEl.classList.add('hidden');
+              this.updateNavStyles();
+            }
             this.callbacks.onSelectVehicle(id, true);
           });
         });

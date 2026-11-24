@@ -4,11 +4,8 @@ import {
   loadGameFromLocalStore,
   saveGameToLocalStore,
 } from './game/persistence/storage';
-import { IsometricCamera } from './game/rendering/camera';
-import {
-  HarareCityRenderer,
-  type SelectionState,
-} from './game/rendering/harareRenderer';
+import { HarareThreeScene } from './game/rendering/three/scene/harareThreeScene';
+import type { SelectionState3D } from './game/rendering/three/selection/raycastSelector';
 import { SimulationEngine } from './game/simulation/engine';
 import type { SimSpeed } from './game/simulation/types';
 import { GameHud } from './game/ui/hud';
@@ -18,6 +15,10 @@ export interface KombiPerfMetrics {
   avgFrameMs: number;
   frameCount: number;
   lastTickMs: number;
+  drawCalls: number;
+  triangles: number;
+  geometries: number;
+  textures: number;
 }
 
 declare global {
@@ -25,29 +26,32 @@ declare global {
     __KOMBI_PERF__?: KombiPerfMetrics;
     __KOMBI_APP__?: {
       engine: SimulationEngine;
-      camera: IsometricCamera;
-      selectVehicle: (id: string) => void;
-      selectRank: () => void;
-      getSelection: () => SelectionState;
+      threeScene: HarareThreeScene;
+      isReady: () => boolean;
+      selectVehicle: (id: string, focusCamera?: boolean) => void;
+      selectRank: (focusCamera?: boolean) => void;
+      clearSelection: () => void;
+      getSelection: () => SelectionState3D;
       saveNow: () => Promise<void>;
+      setCameraView: (x: number, y: number, z: number, zoom: number, azimuthDeg?: number) => void;
+      focusKombiCloseUp: (vehicleId: string, zoom?: number, azimuthDeg?: number) => void;
+      setTimeMinutes: (minuteOfDay: number) => void;
     };
   }
 }
 
 class KombiEmpireApp {
   private readonly canvas: HTMLCanvasElement;
-  private readonly ctx: CanvasRenderingContext2D;
   private readonly engine: SimulationEngine;
-  private readonly camera: IsometricCamera;
-  private readonly renderer: HarareCityRenderer;
+  private readonly threeScene: HarareThreeScene;
   private readonly hud: GameHud;
 
-  private selection: SelectionState = { kind: null, id: null };
-  private hovered: SelectionState = { kind: null, id: null };
+  private selection: SelectionState3D = { kind: null, id: null };
   private followingVehicleId: string | null = null;
 
-  // Input tracking
+  // Pointer & keyboard state
   private isDragging = false;
+  private isRotating = false;
   private dragMoved = false;
   private dragStartX = 0;
   private dragStartY = 0;
@@ -57,7 +61,7 @@ class KombiEmpireApp {
   private lastPinchDistance: number | null = null;
   private pressedKeys = new Set<string>();
 
-  // Loop & performance tracking
+  // Loop & performance telemetry
   private lastFrameTime = performance.now();
   private elapsedSeconds = 0;
   private hudSyncAccumulator = 0;
@@ -72,20 +76,9 @@ class KombiEmpireApp {
       throw new Error('Required Kombi Empire DOM containers not found.');
     }
 
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
-      throw new Error('Could not acquire 2D canvas rendering context.');
-    }
-
     this.canvas = canvas;
-    this.ctx = ctx;
     this.engine = new SimulationEngine();
-    this.camera = new IsometricCamera(
-      8.8,
-      8.3,
-      window.innerWidth < 768 ? 0.78 : 1.05
-    );
-    this.renderer = new HarareCityRenderer();
+    this.threeScene = new HarareThreeScene(canvas);
 
     this.hud = new GameHud(hudRoot, {
       onTogglePause: () => {
@@ -97,12 +90,12 @@ class KombiEmpireApp {
         this.engine.setSpeed(speed);
         this.forceHudUpdate();
       },
-      onZoomIn: () => this.camera.zoomByFactor(1.18),
-      onZoomOut: () => this.camera.zoomByFactor(1 / 1.18),
+      onZoomIn: () => this.threeScene.cameraController.zoomByFactor(1.22),
+      onZoomOut: () => this.threeScene.cameraController.zoomByFactor(1 / 1.22),
       onResetCamera: () => {
         this.followingVehicleId = null;
         this.hud.setFollowingVehicle(null);
-        this.camera.resetView();
+        this.threeScene.cameraController.resetView(window.innerWidth);
       },
       onSelectVehicle: (vehicleId, focusCamera = false) => {
         this.selectVehicle(vehicleId, focusCamera);
@@ -117,21 +110,24 @@ class KombiEmpireApp {
         this.forceHudUpdate();
       },
       onToggleFollowVehicle: (vehicleId) => {
-        if (this.followingVehicleId === vehicleId) {
-          this.followingVehicleId = null;
-        } else {
-          this.followingVehicleId = vehicleId;
-        }
+        this.followingVehicleId =
+          this.followingVehicleId === vehicleId ? null : vehicleId;
         this.hud.setFollowingVehicle(this.followingVehicleId);
         this.forceHudUpdate();
       },
       onSaveGame: () => this.saveGame(true),
     });
 
-    this.handleResize();
     this.bindEvents();
     this.exposeTestHooks();
-    void this.tryRestoreAutosave();
+    this.forceHudUpdate();
+    void this.bootAsync();
+  }
+
+  private async bootAsync(): Promise<void> {
+    await this.tryRestoreAutosave();
+    await this.threeScene.initialize(this.engine.map, this.engine.getSnapshot());
+    document.getElementById('loading-overlay')?.classList.add('done');
     this.forceHudUpdate();
     requestAnimationFrame(this.frameLoop);
   }
@@ -144,7 +140,7 @@ class KombiEmpireApp {
         this.forceHudUpdate();
       }
     } catch {
-      // Fresh state remains active if storage is empty or unavailable
+      // Fresh state remains active
     }
   }
 
@@ -169,7 +165,12 @@ class KombiEmpireApp {
     if (!vehicle) return;
     this.selection = { kind: 'vehicle', id: vehicleId };
     if (focusCamera) {
-      this.camera.focusOnGrid(vehicle.position.x, vehicle.position.y);
+      this.threeScene.cameraController.focusOnGrid(
+        vehicle.position.x,
+        vehicle.position.y,
+        false,
+        Math.max(this.threeScene.cameraController.getTargetZoom(), 1.65)
+      );
     }
     this.forceHudUpdate();
   }
@@ -180,7 +181,12 @@ class KombiEmpireApp {
     this.followingVehicleId = null;
     this.hud.setFollowingVehicle(null);
     if (focusCamera) {
-      this.camera.focusOnGrid(rank.centerTile.x, rank.centerTile.y);
+      this.threeScene.cameraController.focusOnGrid(
+        rank.centerTile.x,
+        rank.centerTile.y,
+        false,
+        1.55
+      );
     }
     this.forceHudUpdate();
   }
@@ -190,28 +196,20 @@ class KombiEmpireApp {
   }
 
   private handleResize = (): void => {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const width = window.innerWidth;
-    const height = window.innerHeight;
-    this.canvas.width = Math.max(1, Math.floor(width * dpr));
-    this.canvas.height = Math.max(1, Math.floor(height * dpr));
-    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    this.camera.setViewport(width, height);
+    this.threeScene.resize(window.innerWidth, window.innerHeight);
   };
 
   private bindEvents(): void {
     window.addEventListener('resize', this.handleResize);
-
-    // Prevent browser context menu on right-drag pan
     this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
-    // Pointer pan, pinch-zoom, hover & object selection
     this.canvas.addEventListener('pointerdown', (e) => {
       this.canvas.setPointerCapture(e.pointerId);
       this.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
       if (this.activePointers.size === 1) {
         this.isDragging = true;
+        this.isRotating = e.button === 2 || e.shiftKey;
         this.dragMoved = false;
         this.dragStartX = e.clientX;
         this.dragStartY = e.clientY;
@@ -231,9 +229,7 @@ class KombiEmpireApp {
       if (this.activePointers.size === 2) {
         const dist = this.getPinchDistance();
         if (this.lastPinchDistance && dist > 10) {
-          const factor = dist / this.lastPinchDistance;
-          const mid = this.getPinchMidpoint();
-          this.camera.zoomByFactor(factor, mid.x, mid.y);
+          this.threeScene.cameraController.zoomByFactor(dist / this.lastPinchDistance);
         }
         this.lastPinchDistance = dist;
         return;
@@ -242,9 +238,7 @@ class KombiEmpireApp {
       if (this.isDragging) {
         const dx = e.clientX - this.lastPointerX;
         const dy = e.clientY - this.lastPointerY;
-        if (
-          Math.hypot(e.clientX - this.dragStartX, e.clientY - this.dragStartY) > 6
-        ) {
+        if (Math.hypot(e.clientX - this.dragStartX, e.clientY - this.dragStartY) > 6) {
           this.dragMoved = true;
           this.canvas.classList.add('dragging');
           if (this.followingVehicleId) {
@@ -253,16 +247,21 @@ class KombiEmpireApp {
           }
         }
         if (this.dragMoved) {
-          this.camera.panByScreenDelta(dx, dy);
+          if (this.isRotating) {
+            this.threeScene.cameraController.rotateByDegrees(-dx * 0.25);
+          } else {
+            this.threeScene.cameraController.panByScreenDelta(
+              dx,
+              dy,
+              window.innerHeight
+            );
+          }
         }
         this.lastPointerX = e.clientX;
         this.lastPointerY = e.clientY;
-      } else {
-        const hit = this.renderer.hitTest(e.clientX, e.clientY);
-        this.hovered = hit
-          ? { kind: hit.kind, id: hit.id }
-          : { kind: null, id: null };
-        this.canvas.classList.toggle('pointer-hover', Boolean(hit));
+      } else if (this.threeScene.getReadyState()) {
+        const hover = this.threeScene.pickAt(e.clientX, e.clientY);
+        this.canvas.classList.toggle('pointer-hover', Boolean(hover.kind));
       }
     });
 
@@ -273,14 +272,15 @@ class KombiEmpireApp {
       }
 
       if (this.isDragging) {
-        const wasClick = !this.dragMoved;
+        const wasClick = !this.dragMoved && !this.isRotating;
         this.isDragging = false;
+        this.isRotating = false;
         this.canvas.classList.remove('dragging');
         if (wasClick) {
-          const hit = this.renderer.hitTest(e.clientX, e.clientY);
-          if (hit?.kind === 'vehicle') {
+          const hit = this.threeScene.pickAt(e.clientX, e.clientY);
+          if (hit.kind === 'vehicle' && hit.id) {
             this.selectVehicle(hit.id, false);
-          } else if (hit?.kind === 'rank') {
+          } else if (hit.kind === 'rank') {
             this.selectRank(false);
           } else {
             this.selection = { kind: null, id: null };
@@ -295,18 +295,16 @@ class KombiEmpireApp {
     this.canvas.addEventListener('pointerup', handlePointerEnd);
     this.canvas.addEventListener('pointercancel', handlePointerEnd);
 
-    // Smooth cursor-anchored mouse wheel zoom
     this.canvas.addEventListener(
       'wheel',
       (e) => {
         e.preventDefault();
-        const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
-        this.camera.zoomByFactor(factor, e.clientX, e.clientY);
+        const factor = e.deltaY < 0 ? 1.14 : 1 / 1.14;
+        this.threeScene.cameraController.zoomByFactor(factor);
       },
       { passive: false }
     );
 
-    // Keyboard shortcuts
     window.addEventListener('keydown', (e) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
         return;
@@ -329,10 +327,14 @@ class KombiEmpireApp {
         this.engine.setPaused(false);
         this.engine.setSpeed(4);
         this.forceHudUpdate();
+      } else if (e.code === 'KeyQ') {
+        this.threeScene.cameraController.rotateByDegrees(-45);
+      } else if (e.code === 'KeyE') {
+        this.threeScene.cameraController.rotateByDegrees(45);
       } else if (e.code === 'KeyR') {
         this.followingVehicleId = null;
         this.hud.setFollowingVehicle(null);
-        this.camera.resetView();
+        this.threeScene.cameraController.resetView(window.innerWidth);
       }
     });
 
@@ -347,28 +349,55 @@ class KombiEmpireApp {
     return Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
   }
 
-  private getPinchMidpoint(): { x: number; y: number } {
-    const pts = [...this.activePointers.values()];
-    return {
-      x: (pts[0].x + pts[1].x) / 2,
-      y: (pts[0].y + pts[1].y) / 2,
-    };
-  }
-
   private exposeTestHooks(): void {
     window.__KOMBI_PERF__ = {
       fps: 60,
       avgFrameMs: 16.6,
       frameCount: 0,
       lastTickMs: 0,
+      drawCalls: 0,
+      triangles: 0,
+      geometries: 0,
+      textures: 0,
     };
+
     window.__KOMBI_APP__ = {
       engine: this.engine,
-      camera: this.camera,
-      selectVehicle: (id: string) => this.selectVehicle(id, true),
-      selectRank: () => this.selectRank(true),
+      threeScene: this.threeScene,
+      isReady: () => this.threeScene.getReadyState(),
+      selectVehicle: (id: string, focusCamera = true) =>
+        this.selectVehicle(id, focusCamera),
+      selectRank: (focusCamera = true) => this.selectRank(focusCamera),
+      clearSelection: () => {
+        this.selection = { kind: null, id: null };
+        this.followingVehicleId = null;
+        this.hud.setFollowingVehicle(null);
+        this.forceHudUpdate();
+      },
       getSelection: () => ({ ...this.selection }),
       saveNow: () => this.saveGame(false),
+      setCameraView: (x, y, z, zoom, azimuthDeg) => {
+        this.followingVehicleId = null;
+        this.threeScene.cameraController.focusOnWorld(x, y, z, zoom, azimuthDeg, true);
+      },
+      focusKombiCloseUp: (vehicleId, zoom = 3.6, azimuthDeg = 38) => {
+        const pos = this.threeScene.getKombiWorldPosition(vehicleId);
+        if (pos) {
+          this.threeScene.cameraController.focusOnWorld(
+            pos.x,
+            1.1,
+            pos.z,
+            zoom,
+            azimuthDeg,
+            true
+          );
+        }
+      },
+      setTimeMinutes: (minuteOfDay: number) => {
+        const cur = this.engine.getClock().getState();
+        this.engine.getClock().setState({ ...cur, minuteOfDay });
+        this.forceHudUpdate();
+      },
     };
   }
 
@@ -379,63 +408,56 @@ class KombiEmpireApp {
     this.elapsedSeconds += dtSeconds;
 
     // Keyboard WASD / Arrow smooth pan
-    const panRate = 380 * dtSeconds;
-    let panDx = 0;
-    let panDy = 0;
-    if (this.pressedKeys.has('KeyA') || this.pressedKeys.has('ArrowLeft')) panDx -= panRate;
-    if (this.pressedKeys.has('KeyD') || this.pressedKeys.has('ArrowRight')) panDx += panRate;
-    if (this.pressedKeys.has('KeyW') || this.pressedKeys.has('ArrowUp')) panDy -= panRate;
-    if (this.pressedKeys.has('KeyS') || this.pressedKeys.has('ArrowDown')) panDy += panRate;
-    if (panDx !== 0 || panDy !== 0) {
+    const panRate = 24 * dtSeconds;
+    let rightDelta = 0;
+    let forwardDelta = 0;
+    if (this.pressedKeys.has('KeyA') || this.pressedKeys.has('ArrowLeft')) rightDelta -= panRate;
+    if (this.pressedKeys.has('KeyD') || this.pressedKeys.has('ArrowRight')) rightDelta += panRate;
+    if (this.pressedKeys.has('KeyW') || this.pressedKeys.has('ArrowUp')) forwardDelta += panRate;
+    if (this.pressedKeys.has('KeyS') || this.pressedKeys.has('ArrowDown')) forwardDelta -= panRate;
+    if (rightDelta !== 0 || forwardDelta !== 0) {
       if (this.followingVehicleId) {
         this.followingVehicleId = null;
         this.hud.setFollowingVehicle(null);
       }
-      this.camera.panByVelocity(panDx, panDy);
+      this.threeScene.cameraController.panByAxes(rightDelta, forwardDelta);
     }
 
-    // 1. Tick authoritative simulation
+    // 1. Tick authoritative pure TypeScript simulation
     const simStart = performance.now();
     this.engine.tick(dtSeconds);
     const simElapsedMs = performance.now() - simStart;
 
-    // Optional follow-kombi camera lock
     if (this.followingVehicleId) {
       const target = this.engine.getVehicleById(this.followingVehicleId);
       if (target) {
-        this.camera.focusOnGrid(target.position.x, target.position.y, false);
+        this.threeScene.cameraController.focusOnGrid(
+          target.position.x,
+          target.position.y,
+          false
+        );
       }
     }
 
-    this.camera.update(dtSeconds);
-
-    // 2. Render Harare 2.5D Isometric Scene
+    // 2. Render Three.js Stylized 3D World
     const snapshot = this.engine.getSnapshot();
-    this.renderer.render(
-      this.ctx,
-      this.engine.map,
-      snapshot,
-      this.camera.getTransform(),
-      this.selection,
-      this.hovered,
-      this.elapsedSeconds
-    );
+    this.threeScene.renderFrame(snapshot, this.selection, dtSeconds, this.elapsedSeconds);
 
-    // 3. Throttled HUD sync (~8 Hz) for zero DOM thrash
+    // 3. Throttled HUD sync (~8 Hz)
     this.hudSyncAccumulator += dtSeconds;
     if (this.hudSyncAccumulator >= 0.12) {
       this.hudSyncAccumulator = 0;
       this.hud.update(snapshot, this.selection);
     }
 
-    // 4. Periodic background autosave (every 20s)
+    // 4. Periodic autosave (every 20s)
     this.autosaveAccumulator += dtSeconds;
     if (this.autosaveAccumulator >= 20) {
       this.autosaveAccumulator = 0;
       void this.saveGame(false);
     }
 
-    // 5. Performance telemetry update
+    // 5. Real WebGL Performance & Memory Telemetry
     this.totalFrames += 1;
     if (rawDtMs > 0 && rawDtMs < 250) {
       this.frameTimesMs.push(rawDtMs);
@@ -444,11 +466,16 @@ class KombiEmpireApp {
       }
       const avgMs =
         this.frameTimesMs.reduce((a, b) => a + b, 0) / this.frameTimesMs.length;
+      const info = this.threeScene.renderer.info;
       window.__KOMBI_PERF__ = {
         fps: Math.round(1000 / Math.max(1, avgMs)),
         avgFrameMs: Number(avgMs.toFixed(2)),
         frameCount: this.totalFrames,
         lastTickMs: Number(simElapsedMs.toFixed(3)),
+        drawCalls: info.render.calls,
+        triangles: info.render.triangles,
+        geometries: info.memory.geometries,
+        textures: info.memory.textures,
       };
     }
 

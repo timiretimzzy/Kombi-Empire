@@ -54,6 +54,43 @@ body,
   cursor: pointer;
 }
 
+.loading-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(circle at 50% 45%, #1d314f, #0c1524);
+  transition: opacity 0.25s ease;
+}
+
+.loading-overlay.done {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.loading-card {
+  padding: 20px 28px;
+  border-radius: 14px;
+  background: rgba(16, 28, 48, 0.94);
+  border: 1px solid rgba(217, 138, 43, 0.5);
+  text-align: center;
+  box-shadow: var(--shadow-lg);
+}
+
+.loading-title {
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: var(--ochre-400);
+}
+
+.loading-sub {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--sand);
+}
+
 #hud-root {
   position: fixed;
   inset: 0;
@@ -891,9 +928,31 @@ body,
   }
 
   .brand-sub,
+  .brand-title,
+  .hud-action-btn .btn-label,
   .ticker-box,
   .period-badge {
     display: none;
+  }
+
+  .hud-bottom-dock {
+    left: 8px;
+    right: 8px;
+    gap: 6px;
+    padding: 0 8px;
+    justify-content: space-between;
+  }
+
+  .clock-time {
+    font-size: 15px;
+  }
+
+  .speed-btn,
+  .cam-btn {
+    min-width: 28px;
+    height: 30px;
+    padding: 0 6px;
+    font-size: 11px;
   }
 
   .kpi-strip {
