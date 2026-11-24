@@ -17,7 +17,7 @@
 ## 3. Mandatory Engineering Rules
 1. **Read documentation before changing code.** All `docs/*.md` files are the source of truth.
 2. **Never silently change product scope.** Do not invent a different genre, add unapproved systems prematurely, or leave fake features disguised as working systems.
-3. **Simulation independence is non-negotiable.** Everything under `src/game/simulation/` (and domain sub-modules: `economy`, `vehicles`, `routes`, `employees`, `competitors`, `events`) must have zero imports from DOM, Canvas, PixiJS, Three.js, or React/UI layers. A route profitability calculation must execute cleanly in Node/Vitest without rendering.
+3. **Simulation independence is non-negotiable.** Everything under `src/game/simulation/` (and domain sub-modules: `economy`, `vehicles`, `routes`, `employees`, `construction`, `competitors`, `events`, plus `persistence/serializer.ts`) must have zero imports from DOM, Canvas, PixiJS, Three.js, or React/UI layers. A route profitability, vehicle customization, or construction validation calculation must execute cleanly in Node/Vitest without rendering.
 4. **Never replace a working system without documented justification** in `docs/08_ARCHITECTURE_DECISIONS.md`.
 5. **Never introduce dependencies without justification** recorded in `docs/08_ARCHITECTURE_DECISIONS.md` and `docs/06_ASSET_REGISTER.md`.
 6. **Verify every license.** Never use copyrighted or unverified commercial assets. Every third-party asset, font, icon, sound, or adapted code snippet must be listed in `docs/06_ASSET_REGISTER.md` with source URL, author, and license.
@@ -42,12 +42,18 @@ kombi-empire/
 │   ├── 07_REUSABLE_CODE_AUDIT.md
 │   ├── 08_ARCHITECTURE_DECISIONS.md
 │   ├── 09_ROADMAP.md
+│   ├── 10_3D_ART_PIPELINE.md
+│   ├── 11_VISUAL_ASSET_SPECIFICATION.md
+│   ├── 12_VEHICLE_CUSTOMIZATION.md
+│   ├── 13_WORLD_CONSTRUCTION_SYSTEM.md
+│   ├── 14_STRUCTURE_CATALOG.md
 │   └── reports/
 ├── src/
 │   ├── game/
 │   │   ├── simulation/
 │   │   ├── economy/
 │   │   ├── vehicles/
+│   │   ├── construction/
 │   │   ├── routes/
 │   │   ├── employees/
 │   │   ├── competitors/

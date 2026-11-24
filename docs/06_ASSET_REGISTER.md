@@ -1,11 +1,13 @@
-# 06 — Asset & Dependency Register (`KE-D0-VR`)
+# 06 — Asset & Dependency Register (`KE-D1`)
 
-Every runtime dependency, dev dependency, 3D model, Blender source file, and authored PNG texture in **Kombi Empire** is tracked below with verified provenance and license.
+Every runtime dependency, dev dependency, 3D model (31 `.glb` assets + editable `.blend` sources), and authored PNG texture in **Kombi Empire** is tracked below with verified provenance and license.
 
 ## 1. Runtime Dependencies
 | Package | Version (Pinned) | License | Justification |
 | --- | --- | --- | --- |
-| `three` | `0.187.0` | MIT | Approved WebGL 3D renderer, OrthographicCamera, GLTFLoader, AnimationMixer, Raycaster, PCFSoftShadowMap (ADR-005) |
+| `three` | `0.187.0` | MIT | Approved WebGL 3D renderer, OrthographicCamera, GLTFLoader, AnimationMixer, Raycaster, PCFSoftShadowMap, BufferGeometryUtils (ADR-005) |
+
+*No new runtime or dev npm dependencies were introduced in `KE-D1`.*
 
 ## 2. Development & Testing Dependencies
 | Package | Version | License | Justification |
@@ -14,39 +16,66 @@ Every runtime dependency, dev dependency, 3D model, Blender source file, and aut
 | `typescript` | `^5.8.3` | Apache-2.0 | Static type checking |
 | `vite` | `^6.3.5` | MIT | Fast dev server, HMR, and vendor-chunked production build |
 | `vitest` | `^3.1.4` | MIT | Headless Node unit & integration testing (enforces simulation independence) |
-| `@playwright/test` | `^1.52.0` | Apache-2.0 | Real browser WebGL smoke tests, regression checks, FPS telemetry, visual review screenshots |
+| `@playwright/test` | `^1.52.0` | Apache-2.0 | Real browser WebGL tests, FPS & draw-call telemetry, visual review screenshots |
 
 ## 3. Art Production Tooling
 | Tool | Version | License | Role |
 | --- | --- | --- | --- |
-| **Blender** | 4.2.16 LTS | GNU GPL v3 (authoring tool; exported artwork is 100% project-owned) | Primary 3D modeling, UV projection, PBR material authoring, skeletal rigging, animation, `.blend` source storage, and `.glb` export |
+| **Blender** | 4.2.16 LTS | GNU GPL v3 (authoring tool; exported artwork is 100% project-owned) | Primary 3D modeling, UV projection, PBR material authoring, skeletal rigging, animation, `.blend` source storage, and WebP-compressed `.glb` export |
 
-## 4. Authored 3D Models (Original Blender Source + glTF 2.0 `.glb` Exports)
-*All 13 Gate A 3D models are originally authored in Blender for Kombi Empire with zero copyrighted third-party meshes and zero AI-generated assets.*
+## 4. Authored 3D Models (31 Original Blender `.blend` + glTF 2.0 `.glb` Exports)
+*All 31 3D models are originally authored in Blender 4.2.16 LTS for Kombi Empire with zero copyrighted third-party meshes and zero AI-generated assets.*
 
-| Asset ID | Category | Editable Source (`.blend`) | Runtime Asset (`.glb`) | Author / License |
-| --- | --- | --- | --- | --- |
-| `kombi_hiace` | Hero Vehicle | `assets/source/blender/vehicles/kombi_hiace.blend` | `public/assets/models/vehicles/kombi_hiace.glb` | Original Kombi Empire Asset (Project Proprietary) |
-| `harare_central_rank` | Landmark Rank | `assets/source/blender/rank/harare_central_rank.blend` | `public/assets/models/rank/harare_central_rank.glb` | Original Kombi Empire Asset (Project Proprietary) |
-| `bldg_zambezi_house` | Commercial Building | `assets/source/blender/buildings/bldg_zambezi_house.blend` | `public/assets/models/buildings/bldg_zambezi_house.glb` | Original Kombi Empire Asset (Project Proprietary) |
-| `bldg_chinhoyi_hardware` | Retail Building | `assets/source/blender/buildings/bldg_chinhoyi_hardware.blend` | `public/assets/models/buildings/bldg_chinhoyi_hardware.glb` | Original Kombi Empire Asset (Project Proprietary) |
-| `bldg_sunrise_bakery` | Corner Shop & Kiosk | `assets/source/blender/buildings/bldg_sunrise_bakery.blend` | `public/assets/models/buildings/bldg_sunrise_bakery.glb` | Original Kombi Empire Asset (Project Proprietary) |
-| `char_commuter_rigged` | Animated 3D Character | `assets/source/blender/characters/char_commuter_rigged.blend` | `public/assets/models/characters/char_commuter_rigged.glb` | Original Kombi Empire Asset (Project Proprietary) |
-| `prop_jacaranda_tree` | Vegetation | `assets/source/blender/props/prop_jacaranda_tree.blend` | `public/assets/models/props/prop_jacaranda_tree.glb` | Original Kombi Empire Asset (Project Proprietary) |
-| `prop_acacia_tree` | Vegetation | `assets/source/blender/props/prop_acacia_tree.blend` | `public/assets/models/props/prop_acacia_tree.glb` | Original Kombi Empire Asset (Project Proprietary) |
-| `prop_market_stall` | Market Prop | `assets/source/blender/props/prop_market_stall.blend` | `public/assets/models/props/prop_market_stall.glb` | Original Kombi Empire Asset (Project Proprietary) |
-| `prop_vendor_umbrella` | Market Prop | `assets/source/blender/props/prop_vendor_umbrella.blend` | `public/assets/models/props/prop_vendor_umbrella.glb` | Original Kombi Empire Asset (Project Proprietary) |
-| `prop_street_lamp` | Street Furniture | `assets/source/blender/props/prop_street_lamp.blend` | `public/assets/models/props/prop_street_lamp.glb` | Original Kombi Empire Asset (Project Proprietary) |
-| `prop_billboard_harare` | Street Signage | `assets/source/blender/props/prop_billboard_harare.blend` | `public/assets/models/props/prop_billboard_harare.glb` | Original Kombi Empire Asset (Project Proprietary) |
-| `prop_road_sign` | Street Signage | `assets/source/blender/props/prop_road_sign.blend` | `public/assets/models/props/prop_road_sign.glb` | Original Kombi Empire Asset (Project Proprietary) |
+### 4.1 Hero Modular Toyota HiAce Fleet (`assets/source/blender/scripts/build_kombis_modular.py`)
+| Asset ID | Category | Editable Source (`.blend`) | Runtime Asset (`.glb`) | Tris / Size | Author / License |
+| --- | --- | --- | --- | --- | --- |
+| `hiace_old_h100` | Hero Vehicle (1998 H100) | `assets/source/blender/vehicles/hiace_old_h100.blend` | `public/assets/models/vehicles/hiace_old_h100.glb` | 2,692 / 197.6 KB | Original Kombi Empire Asset |
+| `hiace_standard_h200` | Hero Vehicle (2007 H200 Siyaya) | `assets/source/blender/vehicles/hiace_standard_h200.blend` | `public/assets/models/vehicles/hiace_standard_h200.glb` | 3,128 / 229.6 KB | Original Kombi Empire Asset |
+| `hiace_newer_quantum` | Hero Vehicle (2018+ Quantum) | `assets/source/blender/vehicles/hiace_newer_quantum.blend` | `public/assets/models/vehicles/hiace_newer_quantum.glb` | 4,628 / 341.9 KB | Original Kombi Empire Asset |
+
+### 4.2 Swappable 3D Modular Vehicle Components
+| Asset ID | Category | Editable Source (`.blend`) | Runtime Asset (`.glb`) | Tris / Size | Author / License |
+| --- | --- | --- | --- | --- | --- |
+| `wheel_steel` | Wheel Component | `assets/source/blender/components/wheel_steel.blend` | `public/assets/models/components/wheel_steel.glb` | 956 / 37.0 KB | Original Kombi Empire Asset |
+| `wheel_alloy` | Deep-Dish Whitewall Alloy | `assets/source/blender/components/wheel_alloy.blend` | `public/assets/models/components/wheel_alloy.glb` | 1,204 / 48.1 KB | Original Kombi Empire Asset |
+| `wheel_premium` | Bi-Tone Executive Alloy | `assets/source/blender/components/wheel_premium.blend` | `public/assets/models/components/wheel_premium.glb` | 1,284 / 56.2 KB | Original Kombi Empire Asset |
+| `roof_rack` | Utility Roof Rack & Spare | `assets/source/blender/components/roof_rack.blend` | `public/assets/models/components/roof_rack.glb` | 460 / 28.4 KB | Original Kombi Empire Asset |
+| `roof_expedition` | Expedition Basket & LED Bar | `assets/source/blender/components/roof_expedition.blend` | `public/assets/models/components/roof_expedition.glb` | 596 / 37.2 KB | Original Kombi Empire Asset |
+| `bumper_nudge` | Chrome Nudge Bar | `assets/source/blender/components/bumper_nudge.blend` | `public/assets/models/components/bumper_nudge.glb` | 188 / 11.1 KB | Original Kombi Empire Asset |
+| `bumper_guard` | Matte-Black Bullbar & LEDs | `assets/source/blender/components/bumper_guard.blend` | `public/assets/models/components/bumper_guard.glb` | 220 / 19.0 KB | Original Kombi Empire Asset |
+
+### 4.3 Central Rank Visual Progression (Level 1 → Level 2 → Level 3) & Buildable Structures
+| Asset ID | Category | Editable Source (`.blend`) | Runtime Asset (`.glb`) | Tris / Size | Author / License |
+| --- | --- | --- | --- | --- | --- |
+| `rank_lvl1_basic` | Central Rank (Level 1) | `assets/source/blender/rank/rank_lvl1_basic.blend` | `public/assets/models/rank/rank_lvl1_basic.glb` | 604 / 131.3 KB | Original Kombi Empire Asset |
+| `harare_central_rank` | Central Rank (Level 2) | `assets/source/blender/rank/harare_central_rank.blend` | `public/assets/models/rank/harare_central_rank.glb` | 3,572 / 438.6 KB | Original Kombi Empire Asset |
+| `rank_lvl3_terminal` | Major Terminal (Level 3) | `assets/source/blender/rank/rank_lvl3_terminal.blend` | `public/assets/models/rank/rank_lvl3_terminal.glb` | 3,240 / 239.4 KB | Original Kombi Empire Asset |
+| `construction_site` | Active Construction Site | `assets/source/blender/structures/construction_site.blend` | `public/assets/models/structures/construction_site.glb` | 620 / 38.4 KB | Original Kombi Empire Asset |
+| `struct_workshop` | Maintenance Workshop | `assets/source/blender/structures/struct_workshop.blend` | `public/assets/models/structures/struct_workshop.glb` | 528 / 103.0 KB | Original Kombi Empire Asset |
+| `struct_shelter` | Commuter Shelter | `assets/source/blender/structures/struct_shelter.blend` | `public/assets/models/structures/struct_shelter.glb` | 232 / 32.2 KB | Original Kombi Empire Asset |
+| `struct_kiosk` | Airtime & Snack Kiosk | `assets/source/blender/structures/struct_kiosk.blend` | `public/assets/models/structures/struct_kiosk.glb` | 308 / 38.3 KB | Original Kombi Empire Asset |
+| `struct_office` | Transport Company Office | `assets/source/blender/structures/struct_office.blend` | `public/assets/models/structures/struct_office.glb` | 532 / 55.7 KB | Original Kombi Empire Asset |
+| `struct_security_gate` | Security Gate & Booth | `assets/source/blender/structures/struct_security_gate.blend` | `public/assets/models/structures/struct_security_gate.glb` | 320 / 25.5 KB | Original Kombi Empire Asset |
+| `struct_parking_bay` | Fleet Staging & Parking Bay | `assets/source/blender/structures/struct_parking_bay.blend` | `public/assets/models/structures/struct_parking_bay.glb` | 280 / 74.6 KB | Original Kombi Empire Asset |
+
+### 4.4 Harare Commercial Buildings, Street Props & Animated Character
+| Asset ID | Category | Editable Source (`.blend`) | Runtime Asset (`.glb`) | Tris / Size | Author / License |
+| --- | --- | --- | --- | --- | --- |
+| `bldg_zambezi_house` | Commercial Building | `assets/source/blender/buildings/bldg_zambezi_house.blend` | `public/assets/models/buildings/bldg_zambezi_house.glb` | 7,076 / 510.9 KB | Original Kombi Empire Asset |
+| `bldg_chinhoyi_hardware` | Retail Building | `assets/source/blender/buildings/bldg_chinhoyi_hardware.blend` | `public/assets/models/buildings/bldg_chinhoyi_hardware.glb` | 2,064 / 312.6 KB | Original Kombi Empire Asset |
+| `bldg_sunrise_bakery` | Corner Shop & Kiosk | `assets/source/blender/buildings/bldg_sunrise_bakery.blend` | `public/assets/models/buildings/bldg_sunrise_bakery.glb` | 1,164 / 165.8 KB | Original Kombi Empire Asset |
+| `char_commuter_rigged` | Animated 3D Character | `assets/source/blender/characters/char_commuter_rigged.blend` | `public/assets/models/characters/char_commuter_rigged.glb` | 1,344 / 69.9 KB | Original Kombi Empire Asset |
+| `prop_jacaranda_tree` | Refined Jacaranda Tree | `assets/source/blender/props/prop_jacaranda_tree.blend` | `public/assets/models/props/prop_jacaranda_tree.glb` | 568 / 24.0 KB | Original Kombi Empire Asset |
+| `prop_acacia_tree` | Vegetation | `assets/source/blender/props/prop_acacia_tree.blend` | `public/assets/models/props/prop_acacia_tree.glb` | 520 / 17.4 KB | Original Kombi Empire Asset |
+| `prop_market_stall` | Market Prop | `assets/source/blender/props/prop_market_stall.blend` | `public/assets/models/props/prop_market_stall.glb` | 964 / 62.1 KB | Original Kombi Empire Asset |
+| `prop_vendor_umbrella` | Market Prop | `assets/source/blender/props/prop_vendor_umbrella.blend` | `public/assets/models/props/prop_vendor_umbrella.glb` | 232 / 18.0 KB | Original Kombi Empire Asset |
+| `prop_street_lamp` | Street Furniture | `assets/source/blender/props/prop_street_lamp.blend` | `public/assets/models/props/prop_street_lamp.glb` | 156 / 13.1 KB | Original Kombi Empire Asset |
+| `prop_billboard_harare` | Street Signage | `assets/source/blender/props/prop_billboard_harare.blend` | `public/assets/models/props/prop_billboard_harare.glb` | 188 / 28.2 KB | Original Kombi Empire Asset |
+| `prop_road_sign` | Street Signage | `assets/source/blender/props/prop_road_sign.blend` | `public/assets/models/props/prop_road_sign.glb` | 112 / 15.1 KB | Original Kombi Empire Asset |
 
 ## 5. Authored PNG Textures & Harare Signage (`public/assets/textures/`)
-*All 20 PNG maps are deterministically authored via `assets/source/blender/scripts/generate_textures.py` (zero AI image generation, zero copyrighted imagery).*
-- **Buildings (`7` PNGs):** `harare_brick_albedo.png`, `harare_brick_bump.png`, `harare_plaster_albedo.png`, `harare_ochre_plaster_albedo.png`, `corrugated_terracotta_albedo.png`, `corrugated_bump.png`, `corrugated_zinc_albedo.png`, `corrugated_green_albedo.png`, `awning_striped_albedo.png`.
-- **Environment (`4` PNGs):** `harare_asphalt_albedo.png`, `sidewalk_pavers_albedo.png`, `rank_plaza_albedo.png`, `market_earth_albedo.png`.
-- **Signage (`8` PNGs):** `sign_zambezi_house.png`, `sign_chinhoyi_hardware.png`, `sign_sunrise_bakery.png`, `sign_airtime_kiosk.png`, `sign_rank_bays.png`, `sign_rank_office.png`, `billboard_harare.png`, `road_sign_mbare.png`.
-- **Vehicles (`2` PNGs):** `kombi_plate_aek.png`, `kombi_dest_mbare.png`.
-
-## 6. Third-Party Asset Packs Evaluated (Not Bundled in Gate A)
-- **Quaternius (`https://quaternius.com/`, CC0):** Evaluated as optional future starter pack for extra pedestrian/vehicle variety in Gate B / `KE-D8`. Gate A hero assets (HiAce Kombi, Central Rank, 3 Harare buildings, rigged commuter, Jacaranda/Acacia/Mbare stalls) were custom-modeled in Blender per Product Owner directive.
-- **Kenney (`https://kenney.nl/assets`, CC0):** Evaluated; custom Harare architecture prioritized over generic suburban blocks.
+*All 21 PNG maps are deterministically authored via `assets/source/blender/scripts/generate_textures.py` (zero AI image generation, zero copyrighted imagery).*
+- **Buildings:** `harare_brick_albedo.png`, `harare_brick_bump.png`, `harare_plaster_albedo.png`, `harare_ochre_plaster_albedo.png`, `corrugated_terracotta_albedo.png`, `corrugated_bump.png`, `corrugated_zinc_albedo.png`, `corrugated_green_albedo.png`, `awning_striped_albedo.png`.
+- **Environment:** `harare_asphalt_albedo.png`, `sidewalk_pavers_albedo.png`, `rank_plaza_albedo.png`, `market_earth_albedo.png`.
+- **Signage:** `sign_zambezi_house.png`, `sign_chinhoyi_hardware.png`, `sign_sunrise_bakery.png`, `sign_airtime_kiosk.png`, `sign_rank_bays.png`, `sign_rank_office.png`, `billboard_harare.png`, `road_sign_mbare.png`.
+- **Vehicles:** `kombi_plate_aek.png`, `kombi_dest_mbare.png`.

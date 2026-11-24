@@ -17,13 +17,16 @@
    - Numbered overhead bay signboards (`BAY 1 · MBARE`, `BAY 2 · GLEN VIEW`, `BAY 3 · AVONDALE`).
    - Standalone brick-and-glass **Rank Marshal Administration Office** with flat overhang roof, security window, and `RANK OFFICE` signage.
    - Wooden-slat commuter benches, municipal waste bins, and adjoining vendor shelter bay.
-5. **Hero Vehicle — Toyota HiAce Commuter Omnibus (`Kombi`):**
-   - Classic box-nose Zimbabwean HiAce proportions (`4.72 m L × 1.78 m W × 2.12 m H`).
-   - Sculpted angled nose & front bumper with recessed radiator grille, wrap-around headlight housings + amber turn indicators, rear bumper & vertical red/amber taillights, side wing mirrors, recessed wheel arches with 4 modeled 3D tires + alloy/steel hubs + lug centers.
-   - Recessed slanted front windshield and side sliding-door commuter windows revealing **modeled interior dashboard, steering wheel, and rows of passenger bench seats** inside!
-   - Tubular roof luggage rack, rear tailgate seam, front/rear Zimbabwean registration plates (`AEK 4821`), front windshield destination board (`MBARE ↔ CBD`), and dedicated material slots for primary paint + secondary racing stripe + accent trim.
-6. **Street Life & Vegetation:**
-   - **Blooming Harare Jacaranda Trees:** Sculpted crooked brown trunks branching into layered violet-purple blossom clusters.
+5. **Hero Modular Vehicles — Three Toyota HiAce Generations (`KE-D1`):**
+   - **Old HiAce (1998 H100 High-Roof, `hiace_old_h100.glb`):** Flat cab-over nose, dark matte bumper wrap, recessed square halogens + wrap-around amber indicators, domed bubble roof + twin amber brow lamps.
+   - **Standard HiAce (2007 H200 Siyaya / Commuter, `hiace_standard_h200.glb`):** Longer/wider body, stepped nose, twin-bar chrome grille, tall clear headlights, signature stepped-down front cab window sill, chrome wing mirrors, side step rails.
+   - **Newer HiAce Quantum (2018+ H200 Facelift Executive, `hiace_newer_quantum.glb`):** Sweeping twin-bar facelift grille flowing into angular LED DRL headlights, gloss-black lower air dam with fog bezels, subtle arch flares, integrated rear aero spoiler, bolstered black/tan executive cabin seats.
+   - **7 Swappable 3D Component GLBs:** `wheel_steel`, `wheel_alloy` (deep-dish chrome + whitewall), `wheel_premium` (machined bi-tone 6-spoke), `roof_rack` (utility + spare tyre), `roof_expedition` (heavy basket + LED bar), `bumper_nudge` (chrome tubular bar), `bumper_guard` (matte-black bullbar + twin LED pods).
+6. **Modular Central Rank Progression (`L1 → L2 → L3`) & Buildable Structures (`KE-D1`):**
+   - **Rank Level 1 (`rank_lvl1_basic.glb`):** Informal concrete pad, safety-yellow bay outlines, basic wooden/corrugated shelter, brick Rank Office, route posts.
+   - **Rank Level 2 (`harare_central_rank.glb`):** Full steel H-beam corrugated terracotta canopy, `HARARE CENTRAL KOMBI RANK` gantry, tubular steel queue barriers, commuter benches, waste bins.
+   - **Rank Level 3 (`rank_lvl3_terminal.glb`):** White architectural tensile wing canopies with cable stays, 2-story dark Terminal Administration Building, Mobile-Money kiosk, floodlight mast.
+   - **7 Buildable Structures + Construction Site:** `construction_site`, `struct_workshop` (`SPARES & TYRES` service bay), `struct_shelter`, `struct_kiosk`, `struct_office`, `struct_security_gate`, `struct_parking_bay`, plus refined multi-cluster `prop_jacaranda_tree` (18 finer dappled blossom/fern sprays replacing oversized spheres).
    - **Southern African Acacia / Msasa Trees:** Spreading trunks with signature flat-tiered lush African green foliage canopies.
    - **Mbare Market Stalls & Striped Vendor Umbrellas:** Timber posts, corrugated/tarpaulin roof, display table, wooden produce crates filled with tomatoes, leafy greens, and maize, plus molded plastic vendor stools.
    - **Animated 3D Commuters, Vendors & Drivers:** Properly proportioned stylized 3D human figures rigged with a hierarchical armature (pelvis, spine, head, upper/lower arms, upper/lower legs) with exported `Walk` and `Idle` animation clips, varied Zimbabwean everyday attire (ochre, African green, terracotta, navy, ivory shirts/dresses/jackets, backpacks/tote bags).
