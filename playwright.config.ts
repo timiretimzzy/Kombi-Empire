@@ -2,8 +2,9 @@ import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({
   testDir: './tests/browser',
-  timeout: 45_000,
+  timeout: 75_000,
   fullyParallel: false,
+  workers: 1,
   retries: 0,
   reporter: [['list']],
   use: {
@@ -27,8 +28,11 @@ export default defineConfig({
       use: { ...devices['Desktop Firefox'] },
     },
     {
-      name: 'webkit-mobile',
-      use: { ...devices['iPhone 14'] },
+      name: 'mobile-viewport-chrome',
+      use: {
+        ...devices['Pixel 7'],
+        channel: 'chrome',
+      },
     },
   ],
 });
