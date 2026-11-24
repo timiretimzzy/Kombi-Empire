@@ -446,6 +446,8 @@ def save_and_export(blend_rel_path, glb_rel_path, export_animations=False):
         export_apply=not export_animations,
         export_animations=export_animations,
         export_materials="EXPORT",
+        export_image_format="WEBP",
+        export_image_quality=82,
         export_texcoords=True,
         export_normals=True,
     )
