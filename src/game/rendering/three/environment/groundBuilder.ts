@@ -7,6 +7,7 @@ import { gridToWorld3D, TILE_METERS } from '../coords';
  * Constructs textured 3D road geometry, raised sidewalks & kerbs, Mbare market ground,
  * red-earth verges, zebra crossings, sculpted yellow/black speed humps, bay road boxes,
  * and the Harare earth-strata plinth.
+ * All repeating markings, crosswalks, humps, and bay borders use InstancedMesh for ~10 total draw calls.
  */
 export function buildHarareGround3D(
   scene: THREE.Scene,
@@ -84,7 +85,6 @@ export function buildHarareGround3D(
     roughness: 0.84,
   });
 
-  // Use InstancedMesh per ground tile category for super-low draw calls!
   const tileGeo = new THREE.BoxGeometry(TILE_METERS, 0.16, TILE_METERS);
   const buckets: Record<'sidewalk' | 'grass' | 'red_earth' | 'market_ground' | 'plaza', THREE.Matrix4[]> = {
     sidewalk: [],
@@ -101,8 +101,7 @@ export function buildHarareGround3D(
         continue;
       }
       const pos = gridToWorld3D(x + 0.5, y + 0.5, 0.08);
-      const m = new THREE.Matrix4().makeTranslation(pos.x, pos.y, pos.z);
-      buckets[t].push(m);
+      buckets[t].push(new THREE.Matrix4().makeTranslation(pos.x, pos.y, pos.z));
     }
   }
 
@@ -127,7 +126,7 @@ export function buildHarareGround3D(
     group.add(inst);
   }
 
-  // 4. Crisp Road Markings (Dashed Ivory Centerlines, Zebra Crosswalks, 3D Speed Humps, Rank Bay Boxes)
+  // 4. Crisp Instanced Road Markings (1 InstancedMesh per color -> 3 draw calls total!)
   const paintIvoryMat = new THREE.MeshStandardMaterial({
     color: '#F4EFE2',
     roughness: 0.72,
@@ -141,72 +140,63 @@ export function buildHarareGround3D(
     roughness: 0.85,
   });
 
+  const unitBoxGeo = new THREE.BoxGeometry(1, 1, 1);
+  const ivoryMatrices: THREE.Matrix4[] = [];
+  const yellowMatrices: THREE.Matrix4[] = [];
+  const darkMatrices: THREE.Matrix4[] = [];
+
+  const pushBox = (
+    target: THREE.Matrix4[],
+    x: number,
+    y: number,
+    z: number,
+    sx: number,
+    sy: number,
+    sz: number
+  ) => {
+    const m = new THREE.Matrix4();
+    m.compose(
+      new THREE.Vector3(x, y, z),
+      new THREE.Quaternion(),
+      new THREE.Vector3(sx, sy, sz)
+    );
+    target.push(m);
+  };
+
   // Dashed lane dividers along horizontal avenues (y = 3, 8, 14)
-  const dashHGeo = new THREE.BoxGeometry(1.8, 0.015, 0.14);
-  const dashHMatrices: THREE.Matrix4[] = [];
   for (const row of [3, 8, 14]) {
     for (let x = 4; x <= 13; x += 1) {
       if (row === 8 && x >= 6 && x <= 11) continue;
       const p = gridToWorld3D(x + 0.5, row + 0.5, 0.01);
-      dashHMatrices.push(new THREE.Matrix4().makeTranslation(p.x, p.y, p.z));
+      pushBox(ivoryMatrices, p.x, p.y, p.z, 1.8, 0.015, 0.14);
     }
   }
-  const dashHInst = new THREE.InstancedMesh(dashHGeo, paintIvoryMat, dashHMatrices.length);
-  dashHMatrices.forEach((m, i) => dashHInst.setMatrixAt(i, m));
-  dashHInst.receiveShadow = true;
-  group.add(dashHInst);
 
   // Dashed lane dividers along vertical avenues (x = 3, 14)
-  const dashVGeo = new THREE.BoxGeometry(0.14, 0.015, 1.8);
-  const dashVMatrices: THREE.Matrix4[] = [];
   for (const col of [3, 14]) {
     for (let y = 4; y <= 13; y += 1) {
       if (y === 8) continue;
       const p = gridToWorld3D(col + 0.5, y + 0.5, 0.01);
-      dashVMatrices.push(new THREE.Matrix4().makeTranslation(p.x, p.y, p.z));
+      pushBox(ivoryMatrices, p.x, p.y, p.z, 0.14, 0.015, 1.8);
     }
   }
-  const dashVInst = new THREE.InstancedMesh(dashVGeo, paintIvoryMat, dashVMatrices.length);
-  dashVMatrices.forEach((m, i) => dashVInst.setMatrixAt(i, m));
-  dashVInst.receiveShadow = true;
-  group.add(dashVInst);
 
-  // Zebra crosswalk stripes & 3D Speed Humps from map.roadFeatures
+  // Zebra crosswalk stripes & 3D Speed Humps
   for (const feat of map.roadFeatures) {
     if (feat.kind === 'zebra_h') {
       for (let i = 0; i < 5; i += 1) {
-        const stripe = new THREE.Mesh(
-          new THREE.BoxGeometry(1.1, 0.018, 0.36),
-          paintIvoryMat
-        );
         const p = gridToWorld3D(feat.x, feat.y + 0.14 + i * 0.18, 0.012);
-        stripe.position.copy(p);
-        stripe.receiveShadow = true;
-        group.add(stripe);
+        pushBox(ivoryMatrices, p.x, p.y, p.z, 1.1, 0.018, 0.36);
       }
     } else if (feat.kind === 'zebra_v') {
       for (let i = 0; i < 5; i += 1) {
-        const stripe = new THREE.Mesh(
-          new THREE.BoxGeometry(0.36, 0.018, 1.1),
-          paintIvoryMat
-        );
         const p = gridToWorld3D(feat.x + 0.14 + i * 0.18, feat.y, 0.012);
-        stripe.position.copy(p);
-        stripe.receiveShadow = true;
-        group.add(stripe);
+        pushBox(ivoryMatrices, p.x, p.y, p.z, 0.36, 0.018, 1.1);
       }
     } else if (feat.kind === 'speed_hump_h') {
-      // Sculpted yellow-and-black 3D speed hump across road width
       for (let s = 0; s < 6; s += 1) {
-        const seg = new THREE.Mesh(
-          new THREE.BoxGeometry(0.45, 0.08, 0.55),
-          s % 2 === 0 ? paintYellowMat : humpDarkMat
-        );
         const p = gridToWorld3D(feat.x, feat.y + 0.14 + s * 0.145, 0.04);
-        seg.position.copy(p);
-        seg.castShadow = true;
-        seg.receiveShadow = true;
-        group.add(seg);
+        pushBox(s % 2 === 0 ? yellowMatrices : darkMatrices, p.x, p.y, p.z, 0.45, 0.08, 0.55);
       }
     }
   }
@@ -217,22 +207,29 @@ export function buildHarareGround3D(
     const frameW = 4.6;
     const frameD = 2.6;
     const lineT = 0.14;
-    const edges = [
-      { size: [frameW, 0.016, lineT], pos: [0, 0, frameD / 2] },
-      { size: [frameW, 0.016, lineT], pos: [0, 0, -frameD / 2] },
-      { size: [lineT, 0.016, frameD], pos: [-frameW / 2, 0, 0] },
-      { size: [lineT, 0.016, frameD], pos: [frameW / 2, 0, 0] },
-    ];
-    for (const e of edges) {
-      const bar = new THREE.Mesh(
-        new THREE.BoxGeometry(e.size[0], e.size[1], e.size[2]),
-        paintYellowMat
-      );
-      bar.position.set(center.x + e.pos[0], center.y, center.z + e.pos[2]);
-      bar.receiveShadow = true;
-      group.add(bar);
-    }
+    pushBox(yellowMatrices, center.x, center.y, center.z + frameD / 2, frameW, 0.016, lineT);
+    pushBox(yellowMatrices, center.x, center.y, center.z - frameD / 2, frameW, 0.016, lineT);
+    pushBox(yellowMatrices, center.x - frameW / 2, center.y, center.z, lineT, 0.016, frameD);
+    pushBox(yellowMatrices, center.x + frameW / 2, center.y, center.z, lineT, 0.016, frameD);
   }
+
+  const addInstancedBoxes = (
+    matrices: THREE.Matrix4[],
+    mat: THREE.Material,
+    castShadow = false
+  ) => {
+    if (matrices.length === 0) return;
+    const inst = new THREE.InstancedMesh(unitBoxGeo, mat, matrices.length);
+    matrices.forEach((m, i) => inst.setMatrixAt(i, m));
+    inst.instanceMatrix.needsUpdate = true;
+    inst.receiveShadow = true;
+    inst.castShadow = castShadow;
+    group.add(inst);
+  };
+
+  addInstancedBoxes(ivoryMatrices, paintIvoryMat, false);
+  addInstancedBoxes(yellowMatrices, paintYellowMat, false);
+  addInstancedBoxes(darkMatrices, humpDarkMat, true);
 
   scene.add(group);
   return group;

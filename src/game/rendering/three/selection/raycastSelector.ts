@@ -1,19 +1,21 @@
 import * as THREE from 'three';
 import type { GridPoint } from '../../../simulation/types';
-import { gridToWorld3D } from '../coords';
+import { gridToWorld3D, world3DToGrid } from '../coords';
 
 export interface SelectionState3D {
-  kind: 'vehicle' | 'rank' | null;
+  kind: 'vehicle' | 'rank' | 'structure' | null;
   id: string | null;
 }
 
 /**
- * Handles Three.js Raycaster picking of Kombis and the Harare Central Commuter Rank,
- * plus renders a crisp 3D Warm-Ochre selection ring and animated 3D route ribbon.
+ * Handles Three.js Raycaster picking of Kombis, the Harare Central Commuter Rank,
+ * and player-built structures, plus ground-plane grid picking for 3D construction mode.
  */
 export class RaycastSelector3D {
   private readonly raycaster = new THREE.Raycaster();
   private readonly ndc = new THREE.Vector2();
+  private readonly groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.16);
+  private readonly groundHit = new THREE.Vector3();
 
   private readonly ringMesh: THREE.Mesh;
   private readonly routeGroup = new THREE.Group();
@@ -55,7 +57,7 @@ export class RaycastSelector3D {
       while (cur) {
         if (cur.userData?.selectableKind && cur.userData?.selectableId) {
           return {
-            kind: cur.userData.selectableKind as 'vehicle' | 'rank',
+            kind: cur.userData.selectableKind as 'vehicle' | 'rank' | 'structure',
             id: cur.userData.selectableId as string,
           };
         }
@@ -65,10 +67,36 @@ export class RaycastSelector3D {
     return { kind: null, id: null };
   }
 
+  /**
+   * Intersects pointer ray with the Harare urban ground plane (Y = 0.16m)
+   * and returns floored integer grid coordinates `(x, y)` for 3D construction placement.
+   */
+  public pickGroundTile(
+    clientX: number,
+    clientY: number,
+    canvasRect: DOMRect,
+    camera: THREE.Camera
+  ): { x: number; y: number } | null {
+    this.ndc.x = ((clientX - canvasRect.left) / Math.max(1, canvasRect.width)) * 2 - 1;
+    this.ndc.y = -((clientY - canvasRect.top) / Math.max(1, canvasRect.height)) * 2 + 1;
+
+    this.raycaster.setFromCamera(this.ndc, camera);
+    const hit = this.raycaster.ray.intersectPlane(this.groundPlane, this.groundHit);
+    if (!hit) return null;
+
+    const g = world3DToGrid(this.groundHit);
+    return {
+      x: Math.floor(g.x),
+      y: Math.floor(g.y),
+    };
+  }
+
   public updateVisuals(
     selection: SelectionState3D,
     vehicleWorldPos: THREE.Vector3 | null,
     rankWorldPos: THREE.Vector3,
+    structureWorldPos: THREE.Vector3 | null,
+    structureScale: number,
     routeWaypoints: readonly GridPoint[] | null,
     routeColor: string,
     elapsedSeconds: number
@@ -84,6 +112,11 @@ export class RaycastSelector3D {
       this.ringMesh.visible = true;
       this.ringMesh.position.set(rankWorldPos.x, 0.25, rankWorldPos.z);
       this.ringMesh.scale.set(3.2 * pulse, 1.5 * pulse, 1);
+      this.clearRouteRibbon();
+    } else if (selection.kind === 'structure' && structureWorldPos) {
+      this.ringMesh.visible = true;
+      this.ringMesh.position.set(structureWorldPos.x, 0.22, structureWorldPos.z);
+      this.ringMesh.scale.set(structureScale * pulse, structureScale * pulse, 1);
       this.clearRouteRibbon();
     } else {
       this.ringMesh.visible = false;

@@ -5,6 +5,10 @@ import type { FleetVehicle } from '../../../vehicles/types';
 import { PedestrianSystem3D } from '../animation/pedestrianSystem3d';
 import { IsoOrthoCameraController } from '../camera/isoOrthoCamera';
 import { gridToWorld3D } from '../coords';
+import {
+  ConstructionRenderer3D,
+  type BuildPreviewState3D,
+} from '../environment/constructionRenderer3d';
 import { buildHarareGround3D } from '../environment/groundBuilder';
 import { buildHarareSliceEnvironment } from '../environment/harareSliceBuilder';
 import { HarareLightingRig } from '../lighting/harareLighting';
@@ -13,20 +17,24 @@ import {
   RaycastSelector3D,
   type SelectionState3D,
 } from '../selection/raycastSelector';
+import {
+  assembleModularKombi3D,
+  computeKombiConfigSignature,
+  type AssembledKombi3D,
+} from '../vehicles/modularKombiAssembler';
 
-interface KombiMeshInstance {
+interface CityKombiInstance {
   id: string;
-  root: THREE.Object3D;
-  headlightMats: THREE.MeshStandardMaterial[];
-  taillightMats: THREE.MeshStandardMaterial[];
-  wheels: THREE.Object3D[];
+  assembled: AssembledKombi3D;
   currentYaw: number;
+  wheelSpinAngle: number;
 }
 
 /**
- * Top-level Three.js WebGL 3D Presentation Engine for Kombi Empire (KE-D0-VR).
+ * Top-level Three.js WebGL 3D Presentation Engine for Kombi Empire (KE-D1).
  * Strictly decoupled from simulation logic: consumes immutable SimulationSnapshot
- * each frame and never mutates business state.
+ * each frame and dynamically syncs modular vehicles, Central Rank levels (L1-L3),
+ * constructed world structures, 3D placement ghosts, and 1-DC animated commuters.
  */
 export class HarareThreeScene {
   public readonly renderer: THREE.WebGLRenderer;
@@ -40,8 +48,8 @@ export class HarareThreeScene {
 
   private assets: LoadedAssetBundle | null = null;
   private pedestrians3d: PedestrianSystem3D | null = null;
-  private rankHitRoot: THREE.Object3D | null = null;
-  private readonly kombis = new Map<string, KombiMeshInstance>();
+  private construction3d: ConstructionRenderer3D | null = null;
+  private readonly kombis = new Map<string, CityKombiInstance>();
   private pickables: THREE.Object3D[] = [];
   private isReady = false;
   private shadowUpdateAccum = 0;
@@ -78,30 +86,36 @@ export class HarareThreeScene {
     return this.isReady;
   }
 
+  public getAssets(): LoadedAssetBundle | null {
+    return this.assets;
+  }
+
   public async initialize(
     map: HarareMapData,
     initialSnapshot: SimulationSnapshot
   ): Promise<void> {
     this.assets = await this.assetLoader.loadAllGateAAssets();
 
-    // 1. Build textured 3D Harare ground, roads, kerbs, zebra crossings & speed humps
+    // 1. Build instanced 3D Harare ground, roads, kerbs, zebra crossings & speed humps
     buildHarareGround3D(this.scene, map, this.assets);
 
-    // 2. Build Harare Central Rank, 3 hero commercial buildings, stalls, trees, lamps & signs
-    const envRefs = buildHarareSliceEnvironment(
-      this.scene,
-      this.assets,
-      this.lighting
-    );
-    this.rankHitRoot = envRefs.rankHitRoot;
+    // 2. Build batched Harare commercial architecture, stalls, refined jacarandas, lamps & signs
+    buildHarareSliceEnvironment(this.scene, this.assets, this.lighting);
 
-    // 3. Instantiate material-driven 3D HiAce Kombi fleet from kombi_hiace.glb
+    // 3. Dynamic Central Rank (L1/L2/L3), placed structures & 3D construction placement ghost
+    this.construction3d = new ConstructionRenderer3D(this.scene, this.assets);
+    this.construction3d.sync(
+      initialSnapshot.rank.level,
+      initialSnapshot.placedStructures
+    );
+
+    // 4. Instantiate modular 3D HiAce Kombi fleet (distinct bodies + wheels + roof + bumper + PBR)
     for (const vehicle of initialSnapshot.fleet) {
       this.spawnKombiInstance(vehicle);
     }
     this.rebuildPickables();
 
-    // 4. Instantiate skeletal-animated 3D pedestrians & rank commuter queues
+    // 5. Instantiate 1-draw-call skeletal-animated 3D pedestrians & rank commuter queues
     this.pedestrians3d = new PedestrianSystem3D(
       this.scene,
       this.assets.models.charCommuterRigged
@@ -116,83 +130,80 @@ export class HarareThreeScene {
 
   private spawnKombiInstance(vehicle: FleetVehicle): void {
     if (!this.assets) return;
-    const root = this.assets.models.kombiHiace.scene.clone(true);
-    root.name = `Kombi_${vehicle.id}`;
-
-    const headlightMats: THREE.MeshStandardMaterial[] = [];
-    const taillightMats: THREE.MeshStandardMaterial[] = [];
-    const wheels: THREE.Object3D[] = [];
-
-    // Material-driven vehicle customization: recolor named material slots per kombi!
-    root.traverse((child) => {
-      child.userData.selectableKind = 'vehicle';
-      child.userData.selectableId = vehicle.id;
-
-      if (child.name.startsWith('Wheel_') && child.name.endsWith('_tire')) {
-        wheels.push(child);
-      }
-
-      if (child instanceof THREE.Mesh) {
-        const handleMat = (src: THREE.Material): THREE.Material => {
-          if (!(src instanceof THREE.MeshStandardMaterial)) return src;
-          if (
-            src.name.startsWith('Kombi_PrimaryPaint') ||
-            src.name.startsWith('Kombi_StripePaint') ||
-            src.name.startsWith('Kombi_AccentTrim') ||
-            src.name.startsWith('Kombi_Headlight') ||
-            src.name.startsWith('Kombi_Taillight')
-          ) {
-            const clonedMat = src.clone();
-            if (clonedMat.name.startsWith('Kombi_PrimaryPaint')) {
-              clonedMat.color.set(vehicle.customization.primaryColor);
-            } else if (clonedMat.name.startsWith('Kombi_StripePaint')) {
-              clonedMat.color.set(vehicle.customization.stripeColor);
-            } else if (clonedMat.name.startsWith('Kombi_AccentTrim')) {
-              clonedMat.color.set(vehicle.customization.accentColor);
-            } else if (clonedMat.name.startsWith('Kombi_Headlight')) {
-              headlightMats.push(clonedMat);
-            } else if (clonedMat.name.startsWith('Kombi_Taillight')) {
-              taillightMats.push(clonedMat);
-            }
-            return clonedMat;
-          }
-          return src;
-        };
-
-        child.material = Array.isArray(child.material)
-          ? child.material.map(handleMat)
-          : handleMat(child.material);
-      }
+    const assembled = assembleModularKombi3D(this.assets, vehicle, {
+      selectableId: vehicle.id,
     });
 
     const pos = gridToWorld3D(vehicle.position.x, vehicle.position.y, 0.02);
-    root.position.copy(pos);
+    assembled.root.position.copy(pos);
     const initialYaw = headingAngleToThreeYaw(vehicle.headingAngleRad);
-    root.rotation.y = initialYaw;
+    assembled.root.rotation.y = initialYaw;
 
-    this.scene.add(root);
+    this.scene.add(assembled.root);
     this.kombis.set(vehicle.id, {
       id: vehicle.id,
-      root,
-      headlightMats,
-      taillightMats,
-      wheels,
+      assembled,
       currentYaw: initialYaw,
+      wheelSpinAngle: 0,
     });
+  }
+
+  private syncFleetInstances(fleet: readonly FleetVehicle[]): boolean {
+    let changed = false;
+    const activeIds = new Set<string>();
+
+    for (const vehicle of fleet) {
+      activeIds.add(vehicle.id);
+      const existing = this.kombis.get(vehicle.id);
+      const desiredSig = computeKombiConfigSignature(vehicle);
+
+      if (!existing) {
+        this.spawnKombiInstance(vehicle);
+        changed = true;
+      } else if (existing.assembled.configSignature !== desiredSig) {
+        // Live-rebuild vehicle mesh when player installs wheels, roof rack, bumper, paint, tint, etc.!
+        const prevYaw = existing.currentYaw;
+        const prevSpin = existing.wheelSpinAngle;
+        this.scene.remove(existing.assembled.root);
+        existing.assembled.dispose();
+        this.kombis.delete(vehicle.id);
+
+        this.spawnKombiInstance(vehicle);
+        const rebuilt = this.kombis.get(vehicle.id);
+        if (rebuilt) {
+          rebuilt.currentYaw = prevYaw;
+          rebuilt.wheelSpinAngle = prevSpin;
+          rebuilt.assembled.root.rotation.y = prevYaw;
+        }
+        changed = true;
+      }
+    }
+
+    // Remove sold vehicles
+    for (const [id, inst] of this.kombis.entries()) {
+      if (!activeIds.has(id)) {
+        this.scene.remove(inst.assembled.root);
+        inst.assembled.dispose();
+        this.kombis.delete(id);
+        changed = true;
+      }
+    }
+
+    return changed;
   }
 
   private rebuildPickables(): void {
     this.pickables = [];
     for (const k of this.kombis.values()) {
-      this.pickables.push(k.root);
+      this.pickables.push(k.assembled.root);
     }
-    if (this.rankHitRoot) {
-      this.pickables.push(this.rankHitRoot);
+    if (this.construction3d) {
+      this.pickables.push(...this.construction3d.getPickableObjects());
     }
   }
 
   public resize(width: number, height: number): void {
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
     this.renderer.setSize(width, height, false);
     this.cameraController.setViewport(width, height);
   }
@@ -209,8 +220,30 @@ export class HarareThreeScene {
     );
   }
 
+  public pickGroundTileAt(
+    clientX: number,
+    clientY: number
+  ): { x: number; y: number } | null {
+    if (!this.isReady) return null;
+    const rect = this.canvas.getBoundingClientRect();
+    return this.selector.pickGroundTile(
+      clientX,
+      clientY,
+      rect,
+      this.cameraController.camera
+    );
+  }
+
+  public updateBuildPreview(preview: BuildPreviewState3D | null): void {
+    this.construction3d?.updateGhost(preview);
+  }
+
   public getKombiWorldPosition(vehicleId: string): THREE.Vector3 | null {
-    return this.kombis.get(vehicleId)?.root.position.clone() ?? null;
+    return this.kombis.get(vehicleId)?.assembled.root.position.clone() ?? null;
+  }
+
+  public getStructureWorldPosition(structureId: string): THREE.Vector3 | null {
+    return this.construction3d?.getStructureWorldPosition(structureId) ?? null;
   }
 
   public renderFrame(
@@ -228,32 +261,50 @@ export class HarareThreeScene {
       snapshot.daylightFactor
     );
 
-    // 2. Sync 3D HiAce Kombi positions, headings, suspension & evening headlights
-    const headlightGlow = snapshot.daylightFactor < 0.78 ? 2.4 : 0.45;
+    // 2. Sync dynamic fleet (new purchases, sales, live 3D customization upgrades) & world construction/rank level
+    const fleetChanged = this.syncFleetInstances(snapshot.fleet);
+    const worldChanged =
+      this.construction3d?.sync(snapshot.rank.level, snapshot.placedStructures) ?? false;
+    if (fleetChanged || worldChanged) {
+      this.rebuildPickables();
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+
+    // 3. Sync 3D HiAce Kombi positions, headings, spinning 3D wheels & evening headlights
+    const nightBoost = snapshot.daylightFactor < 0.78 ? 2.4 : 0.65;
     for (const vehicle of snapshot.fleet) {
       const inst = this.kombis.get(vehicle.id);
       if (!inst) continue;
 
-      const bounceY =
-        vehicle.status === 'in_transit' && !snapshot.clock.paused
-          ? Math.abs(Math.sin(elapsedSeconds * 11 + vehicle.odometerKm)) * 0.03
-          : 0;
+      const moving = vehicle.status === 'in_transit' && !snapshot.clock.paused;
+      const bounceY = moving
+        ? Math.abs(Math.sin(elapsedSeconds * 11 + vehicle.odometerKm)) * 0.028
+        : 0;
       const worldPos = gridToWorld3D(vehicle.position.x, vehicle.position.y, 0.02 + bounceY);
-      inst.root.position.copy(worldPos);
+      inst.assembled.root.position.copy(worldPos);
 
       const targetYaw = headingAngleToThreeYaw(vehicle.headingAngleRad);
       inst.currentYaw = lerpAngle(inst.currentYaw, targetYaw, 0.22);
-      inst.root.rotation.y = inst.currentYaw;
+      inst.assembled.root.rotation.y = inst.currentYaw;
 
-      for (const m of inst.headlightMats) {
-        m.emissiveIntensity = headlightGlow;
+      if (moving) {
+        inst.wheelSpinAngle += dtSeconds * 8.5 * Math.min(2.5, snapshot.clock.speed);
+        for (let i = 0; i < inst.assembled.wheelNodes.length; i += 1) {
+          // Left wheels (even) and right wheels (odd, rotated PI around Y) spin forward cleanly
+          const dir = i % 2 === 0 ? 1 : -1;
+          inst.assembled.wheelNodes[i].rotation.x = inst.wheelSpinAngle * dir;
+        }
       }
-      for (const m of inst.taillightMats) {
+
+      for (const m of inst.assembled.headlightMats) {
+        m.emissiveIntensity = nightBoost;
+      }
+      for (const m of inst.assembled.taillightMats) {
         m.emissiveIntensity = vehicle.status === 'boarding' ? 2.1 : 0.75;
       }
     }
 
-    // 3. Update skeletal-animated 3D pedestrians & rank commuters
+    // 4. Update skeletal-animated 3D pedestrians & rank commuters
     this.pedestrians3d?.update(
       snapshot.pedestrians,
       dtSeconds,
@@ -261,31 +312,40 @@ export class HarareThreeScene {
       snapshot.clock.paused
     );
 
-    // 4. Update 3D selection ring & animated route corridor ribbon
+    // 5. Update 3D selection ring & animated route corridor ribbon
     const selectedVehicle =
       selection.kind === 'vehicle' && selection.id
         ? snapshot.fleet.find((v) => v.id === selection.id)
         : undefined;
     const selectedVehiclePos = selectedVehicle
-      ? this.kombis.get(selectedVehicle.id)?.root.position ?? null
+      ? this.kombis.get(selectedVehicle.id)?.assembled.root.position ?? null
       : null;
     const selectedRoute = selectedVehicle
       ? snapshot.routes.find((r) => r.id === selectedVehicle.assignedRouteId)
       : null;
+    const selectedStructurePos =
+      selection.kind === 'structure' && selection.id
+        ? this.construction3d?.getStructureWorldPosition(selection.id) ?? null
+        : null;
+    const selectedStructureScale =
+      selection.kind === 'structure' && selection.id
+        ? this.construction3d?.getStructureFootprintRadius(selection.id) ?? 1.2
+        : 1.2;
 
     this.selector.updateVisuals(
       selection,
       selectedVehiclePos,
       gridToWorld3D(snapshot.rank.centerTile.x, snapshot.rank.centerTile.y, 0.25),
+      selectedStructurePos,
+      selectedStructureScale,
       selectedRoute?.waypoints ?? null,
       selectedVehicle?.customization.stripeColor ?? '#D98A2B',
       elapsedSeconds
     );
 
-    // 5. Update Orthographic Isometric Camera & Render Frame
-    // Throttle shadow-map re-rasterization to ~15 Hz while moving (and immediately on time jumps)
+    // 6. Throttled shadow-map refresh (~2.5 Hz while driving; on-demand when paused/changed)
     this.shadowUpdateAccum += dtSeconds;
-    if (this.shadowUpdateAccum >= 0.066 || snapshot.clock.paused) {
+    if (this.shadowUpdateAccum >= 0.42 && !snapshot.clock.paused) {
       this.shadowUpdateAccum = 0;
       this.renderer.shadowMap.needsUpdate = true;
     }
@@ -296,7 +356,12 @@ export class HarareThreeScene {
 
   public dispose(): void {
     this.pedestrians3d?.dispose();
+    this.construction3d?.dispose();
     this.selector.dispose();
+    for (const k of this.kombis.values()) {
+      k.assembled.dispose();
+    }
+    this.kombis.clear();
     this.assetLoader.dispose();
     this.scene.traverse((obj) => {
       if (obj instanceof THREE.Mesh) {
@@ -312,10 +377,6 @@ export class HarareThreeScene {
   }
 }
 
-/**
- * Converts simulation headingAngleRad = atan2(dy, dx) in grid space (+x -> +worldX, +y -> +worldZ)
- * to Three.js Y-rotation for a model whose forward nose faces +Z.
- */
 function headingAngleToThreeYaw(headingAngleRad: number): number {
   const dx = Math.cos(headingAngleRad);
   const dz = Math.sin(headingAngleRad);

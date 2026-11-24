@@ -1,4 +1,17 @@
 import {
+  getStructureDefinition,
+  RANK_LEVEL_SPECS,
+} from '../construction/catalog';
+import {
+  computeConstructionBonuses,
+  getNextRankUpgradeSpec,
+  tickStructuresConstruction,
+  validateStructurePlacement,
+  type ConstructionAggregateBonuses,
+  type PlacedStructure,
+  type RotationDeg,
+} from '../construction/manager';
+import {
   calculateFuelCost,
   calculateTripRevenue,
   DEFAULT_FUEL_PRICE_PER_LITRE,
@@ -12,7 +25,17 @@ import {
   createInitialFleet,
   getVehicleArchetype,
 } from '../vehicles/catalog';
-import type { FleetVehicle } from '../vehicles/types';
+import { computeEffectiveVehicleStats } from '../vehicles/components';
+import {
+  applyVehicleLivery,
+  computeRefuelCost,
+  computeRepairCost,
+  computeVehicleResaleValue,
+  installOrBuyComponent,
+  purchaseNewVehicle,
+  type GarageActionResult,
+} from '../vehicles/garage';
+import type { FleetVehicle, VehicleArchetypeId } from '../vehicles/types';
 import { GameClock, type ClockState } from './clock';
 import { createHarareMap, createInitialPedestrians, type HarareMapData } from './harareMap';
 import { computePassengerArrivals } from './passengers';
@@ -34,6 +57,8 @@ export interface SimulationSnapshot {
   fleet: FleetVehicle[];
   routes: RouteDefinition[];
   employees: Employee[];
+  placedStructures: PlacedStructure[];
+  constructionBonuses: ConstructionAggregateBonuses;
   pedestrians: PedestrianAgent[];
   notifications: SimNotification[];
 }
@@ -47,9 +72,11 @@ export class SimulationEngine {
   private rank: CommuterRankState;
   private fleet: FleetVehicle[];
   private employees: Employee[];
+  private placedStructures: PlacedStructure[];
   private pedestrians: PedestrianAgent[];
   private notifications: SimNotification[];
   private notificationSeq = 1;
+  private structureSeq = 1;
 
   constructor() {
     this.map = createHarareMap();
@@ -62,13 +89,14 @@ export class SimulationEngine {
 
     this.employees = createInitialEmployees();
     this.fleet = createInitialFleet();
+    this.placedStructures = [];
 
     this.company = {
       name: 'Harare Sun Transport',
       tierTitle: 'The Operator',
       reputation: 64,
       finances: {
-        cash: 3480,
+        cash: 11200,
         dailyRevenue: 82,
         dailyFuelCost: 19.4,
         dailyWageCost: 0,
@@ -81,21 +109,25 @@ export class SimulationEngine {
       },
     };
 
+    const lvl1 = RANK_LEVEL_SPECS[1];
     this.rank = {
       id: 'rank-harare-central',
       name: 'Mbare–CBD Central Rank',
       district: 'Harare Central',
+      level: 1,
+      maxQueuePerBay: lvl1.maxQueuePerBay,
+      boardingSpeedMultiplier: lvl1.boardingSpeedMultiplier,
       centerTile: { x: 8.8, y: 7.0 },
       footprint: { minX: 5.2, minY: 6.0, maxX: 11.6, maxY: 8.3 },
       dailyDepartures: 4,
-      marshalStatus: 'Active — Morning Peak Dispatch',
+      marshalStatus: 'Level 1 — Basic Informal Dispatch',
       bays: [
         {
           bayNumber: 1,
           label: 'BAY 1 · MBARE',
           routeId: 'mbare-cbd',
           tile: { x: 7.2, y: 7.95 },
-          waitingPassengers: 19,
+          waitingPassengers: 12,
           occupiedByVehicleId: null,
         },
         {
@@ -103,7 +135,7 @@ export class SimulationEngine {
           label: 'BAY 2 · GLEN VIEW',
           routeId: 'glen-view-cbd',
           tile: { x: 8.8, y: 7.95 },
-          waitingPassengers: 14,
+          waitingPassengers: 10,
           occupiedByVehicleId: 'kombi-2',
         },
         {
@@ -111,7 +143,7 @@ export class SimulationEngine {
           label: 'BAY 3 · AVONDALE',
           routeId: 'avondale-cbd',
           tile: { x: 10.4, y: 7.95 },
-          waitingPassengers: 11,
+          waitingPassengers: 9,
           occupiedByVehicleId: null,
         },
       ],
@@ -121,7 +153,7 @@ export class SimulationEngine {
     this.notifications = [
       this.makeNotification(
         'rank',
-        'Morning peak underway at Mbare–CBD Central Rank. All 3 bays active.'
+        'Harare Central Rank (Level 1) active. Upgrade bays or open Garage to customize your fleet.'
       ),
       this.makeNotification(
         'operations',
@@ -129,7 +161,6 @@ export class SimulationEngine {
       ),
     ];
 
-    // Sync initial fleet positions exactly to their route waypoints
     this.syncFleetInitialPositions();
   }
 
@@ -194,6 +225,297 @@ export class SimulationEngine {
     return this.company;
   }
 
+  public getPlacedStructures(): readonly PlacedStructure[] {
+    return this.placedStructures;
+  }
+
+  public getConstructionBonuses(): ConstructionAggregateBonuses {
+    return computeConstructionBonuses(this.placedStructures);
+  }
+
+  // =========================================================================
+  // GARAGE & MODULAR VEHICLE ACTIONS (KE-D1)
+  // =========================================================================
+
+  public buyVehicle(
+    archetypeId: VehicleArchetypeId,
+    routeId: string,
+    customName?: string
+  ): GarageActionResult<FleetVehicle> {
+    const res = purchaseNewVehicle({
+      archetypeId,
+      routeId,
+      customName,
+      availableCash: this.company.finances.cash,
+      existingFleet: this.fleet,
+    });
+    if (!res.ok || !res.data) return res;
+
+    this.company.finances.cash = roundCurrency(this.company.finances.cash - res.cost);
+    this.fleet.push(res.data);
+    this.pushNotification('operations', res.message);
+    return res;
+  }
+
+  public sellVehicle(vehicleId: string): GarageActionResult<{ refund: number }> {
+    if (this.fleet.length <= 1) {
+      return { ok: false, error: 'You cannot sell your last remaining kombi.' };
+    }
+    const idx = this.fleet.findIndex((v) => v.id === vehicleId);
+    if (idx === -1) {
+      return { ok: false, error: 'Vehicle not found.' };
+    }
+    const vehicle = this.fleet[idx];
+    const refund = computeVehicleResaleValue(vehicle);
+    this.fleet.splice(idx, 1);
+
+    // Clear rank bay occupancy if needed
+    for (const bay of this.rank.bays) {
+      if (bay.occupiedByVehicleId === vehicleId) {
+        bay.occupiedByVehicleId = null;
+      }
+    }
+
+    this.company.finances.cash = roundCurrency(this.company.finances.cash + refund);
+    const message = `Sold ${vehicle.name} (${vehicle.registrationPlate}) for +$${refund.toFixed(0)}.`;
+    this.pushNotification('revenue', message);
+    return { ok: true, cost: -refund, message, data: { refund } };
+  }
+
+  public buyAndInstallVehicleComponent(
+    vehicleId: string,
+    componentId: string
+  ): GarageActionResult<{ alreadyOwned: boolean }> {
+    const vehicle = this.getVehicleById(vehicleId);
+    if (!vehicle) return { ok: false, error: 'Vehicle not found.' };
+
+    const res = installOrBuyComponent({
+      vehicle,
+      componentId,
+      availableCash: this.company.finances.cash,
+      companyReputation: this.company.reputation,
+    });
+    if (!res.ok) return res;
+
+    this.company.finances.cash = roundCurrency(this.company.finances.cash - res.cost);
+    this.pushNotification('operations', res.message);
+    return res;
+  }
+
+  public customizeVehiclePaint(
+    vehicleId: string,
+    primaryColor: string,
+    stripeColor: string,
+    accentColor: string,
+    presetId?: string
+  ): GarageActionResult {
+    const vehicle = this.getVehicleById(vehicleId);
+    if (!vehicle) return { ok: false, error: 'Vehicle not found.' };
+
+    const res = applyVehicleLivery({
+      vehicle,
+      primaryColor,
+      stripeColor,
+      accentColor,
+      presetId,
+      availableCash: this.company.finances.cash,
+    });
+    if (!res.ok) return res;
+
+    this.company.finances.cash = roundCurrency(this.company.finances.cash - res.cost);
+    this.pushNotification('operations', res.message);
+    return res;
+  }
+
+  public repairVehicle(vehicleId: string): GarageActionResult {
+    const vehicle = this.getVehicleById(vehicleId);
+    if (!vehicle) return { ok: false, error: 'Vehicle not found.' };
+
+    const bonuses = this.getConstructionBonuses();
+    const cost = computeRepairCost(vehicle, bonuses.hasMaintenanceWorkshop);
+    if (cost <= 0) {
+      return { ok: false, error: `${vehicle.name} is already at maximum condition.` };
+    }
+    if (this.company.finances.cash < cost) {
+      return {
+        ok: false,
+        error: `Insufficient funds for repair: need $${cost.toFixed(2)}, have $${this.company.finances.cash.toFixed(2)}.`,
+      };
+    }
+
+    this.company.finances.cash = roundCurrency(this.company.finances.cash - cost);
+    this.company.finances.dailyMaintenanceCost = roundCurrency(
+      this.company.finances.dailyMaintenanceCost + cost
+    );
+    vehicle.condition = vehicle.maxCondition;
+    const msg = `Repaired ${vehicle.name} to ${vehicle.maxCondition}% condition (-$${cost.toFixed(2)}).`;
+    this.pushNotification('operations', msg);
+    return { ok: true, cost, message: msg };
+  }
+
+  public refuelVehicle(vehicleId: string): GarageActionResult {
+    const vehicle = this.getVehicleById(vehicleId);
+    if (!vehicle) return { ok: false, error: 'Vehicle not found.' };
+
+    const cost = computeRefuelCost(vehicle, this.company.finances.fuelPricePerLitre);
+    if (cost <= 0) {
+      return { ok: false, error: `${vehicle.name} fuel tank is already full.` };
+    }
+    if (this.company.finances.cash < cost) {
+      return {
+        ok: false,
+        error: `Insufficient funds for fuel: need $${cost.toFixed(2)}.`,
+      };
+    }
+
+    this.company.finances.cash = roundCurrency(this.company.finances.cash - cost);
+    this.company.finances.dailyFuelCost = roundCurrency(
+      this.company.finances.dailyFuelCost + cost
+    );
+    vehicle.fuelLevelLitres = vehicle.fuelCapacityLitres;
+    const msg = `Refueled ${vehicle.name} to ${vehicle.fuelCapacityLitres}L (-$${cost.toFixed(2)}).`;
+    this.pushNotification('operations', msg);
+    return { ok: true, cost, message: msg };
+  }
+
+  // =========================================================================
+  // WORLD CONSTRUCTION & RANK DEVELOPMENT ACTIONS (KE-D1)
+  // =========================================================================
+
+  public validatePlacement(
+    structureId: string,
+    gridX: number,
+    gridY: number,
+    rotationDeg: RotationDeg
+  ) {
+    return validateStructurePlacement({
+      map: this.map,
+      placedStructures: this.placedStructures,
+      structureId,
+      gridX,
+      gridY,
+      rotationDeg,
+      availableCash: this.company.finances.cash,
+    });
+  }
+
+  public constructStructure(
+    structureId: string,
+    gridX: number,
+    gridY: number,
+    rotationDeg: RotationDeg = 0
+  ): GarageActionResult<PlacedStructure> {
+    const check = this.validatePlacement(structureId, gridX, gridY, rotationDeg);
+    if (!check.valid) {
+      return { ok: false, error: check.reason ?? 'Invalid placement.' };
+    }
+
+    const def = getStructureDefinition(structureId)!;
+    this.company.finances.cash = roundCurrency(
+      this.company.finances.cash - check.totalCost
+    );
+
+    const instance: PlacedStructure = {
+      instanceId: `struct-${this.structureSeq++}`,
+      structureId: def.id,
+      gridX: Math.floor(gridX),
+      gridY: Math.floor(gridY),
+      rotationDeg,
+      level: 1,
+      state: 'under_construction',
+      constructionProgress: 0,
+      condition: 100,
+    };
+
+    this.placedStructures.push(instance);
+    const msg = `Started construction of ${def.displayName} (-$${check.totalCost}).`;
+    this.pushNotification('construction', msg);
+    return { ok: true, cost: check.totalCost, message: msg, data: instance };
+  }
+
+  public upgradePlacedStructure(instanceId: string): GarageActionResult<PlacedStructure> {
+    const inst = this.placedStructures.find((s) => s.instanceId === instanceId);
+    if (!inst) return { ok: false, error: 'Structure not found.' };
+    if (inst.state !== 'operational') {
+      return { ok: false, error: 'Wait until construction completes before upgrading.' };
+    }
+    const def = getStructureDefinition(inst.structureId);
+    if (!def || inst.level >= def.maxLevel) {
+      return { ok: false, error: 'Structure is already at maximum level.' };
+    }
+    const nextSpec = def.levels.find((l) => l.level === inst.level + 1);
+    if (!nextSpec) return { ok: false, error: 'Next upgrade level not defined.' };
+
+    if (this.company.finances.cash < nextSpec.upgradeCost) {
+      return {
+        ok: false,
+        error: `Insufficient funds: need $${nextSpec.upgradeCost}, have $${this.company.finances.cash.toFixed(0)}.`,
+      };
+    }
+
+    this.company.finances.cash = roundCurrency(
+      this.company.finances.cash - nextSpec.upgradeCost
+    );
+    inst.level += 1;
+    if (nextSpec.reputationBonus) {
+      this.company.reputation = Math.min(
+        100,
+        roundCurrency(this.company.reputation + nextSpec.reputationBonus)
+      );
+    }
+    const msg = `Upgraded ${def.displayName} to Level ${inst.level}: ${nextSpec.title} (-$${nextSpec.upgradeCost}).`;
+    this.pushNotification('construction', msg);
+    return { ok: true, cost: nextSpec.upgradeCost, message: msg, data: inst };
+  }
+
+  public demolishStructure(instanceId: string): GarageActionResult<{ refund: number }> {
+    const idx = this.placedStructures.findIndex((s) => s.instanceId === instanceId);
+    if (idx === -1) return { ok: false, error: 'Structure not found.' };
+
+    const inst = this.placedStructures[idx];
+    const def = getStructureDefinition(inst.structureId);
+    if (!def || !def.canDemolish) {
+      return { ok: false, error: 'This structure cannot be demolished.' };
+    }
+
+    const totalInvested = def.acquisitionCost + def.constructionCost;
+    const refund = roundCurrency(totalInvested * def.demolishRefundRatio);
+    this.placedStructures.splice(idx, 1);
+    this.company.finances.cash = roundCurrency(this.company.finances.cash + refund);
+    const msg = `Demolished ${def.displayName} (+$${refund.toFixed(0)} salvage).`;
+    this.pushNotification('construction', msg);
+    return { ok: true, cost: -refund, message: msg, data: { refund } };
+  }
+
+  public upgradeCentralRank(): GarageActionResult<{ newLevel: 1 | 2 | 3 }> {
+    const nextSpec = getNextRankUpgradeSpec(this.rank.level);
+    if (!nextSpec) {
+      return { ok: false, error: 'Central Kombi Rank is already at maximum Level 3 (Major Terminal).' };
+    }
+    if (this.company.finances.cash < nextSpec.upgradeCost) {
+      return {
+        ok: false,
+        error: `Insufficient funds to upgrade rank: need $${nextSpec.upgradeCost}, have $${this.company.finances.cash.toFixed(0)}.`,
+      };
+    }
+
+    this.company.finances.cash = roundCurrency(
+      this.company.finances.cash - nextSpec.upgradeCost
+    );
+    this.rank.level = nextSpec.level;
+    this.rank.maxQueuePerBay = nextSpec.maxQueuePerBay;
+    this.rank.boardingSpeedMultiplier = nextSpec.boardingSpeedMultiplier;
+    this.rank.marshalStatus = nextSpec.title;
+    this.company.reputation = Math.min(
+      100,
+      roundCurrency(this.company.reputation + nextSpec.reputationBonus)
+    );
+
+    const msg = `Upgraded Harare Central Rank to ${nextSpec.title} (-$${nextSpec.upgradeCost})!`;
+    this.pushNotification('rank', msg);
+    return { ok: true, cost: nextSpec.upgradeCost, message: msg, data: { newLevel: nextSpec.level } };
+  }
+
   public getSnapshot(): SimulationSnapshot {
     return {
       clock: this.clock.getState(),
@@ -212,19 +534,23 @@ export class SimulationEngine {
         ...v,
         position: { ...v.position },
         customization: { ...v.customization },
+        installedComponents: { ...v.installedComponents },
+        ownedComponentIds: [...v.ownedComponentIds],
       })),
       routes: HARARE_ROUTES,
       employees: this.employees.map((e) => ({
         ...e,
         attributes: { ...e.attributes },
       })),
+      placedStructures: this.placedStructures.map((s) => ({ ...s })),
+      constructionBonuses: this.getConstructionBonuses(),
       pedestrians: this.pedestrians,
       notifications: this.notifications,
     };
   }
 
   /**
-   * Restores mutable simulation state from a deserialized save payload.
+   * Restores mutable simulation state from a deserialized save payload (V2 or migrated V1).
    */
   public restoreFromState(payload: {
     clock: ClockState;
@@ -232,6 +558,7 @@ export class SimulationEngine {
     rank: CommuterRankState;
     fleet: FleetVehicle[];
     employees: Employee[];
+    placedStructures: PlacedStructure[];
     notifications: SimNotification[];
   }): void {
     this.clock.setState(payload.clock);
@@ -247,11 +574,14 @@ export class SimulationEngine {
       ...v,
       position: { ...v.position },
       customization: { ...v.customization },
+      installedComponents: { ...v.installedComponents },
+      ownedComponentIds: [...v.ownedComponentIds],
     }));
     this.employees = payload.employees.map((e) => ({
       ...e,
       attributes: { ...e.attributes },
     }));
+    this.placedStructures = payload.placedStructures.map((s) => ({ ...s }));
     this.notifications = [...payload.notifications];
   }
 
@@ -269,6 +599,27 @@ export class SimulationEngine {
     const dtSim = tickRes.deltaSimMinutes;
     const period = tickRes.period;
 
+    // 0. Advance active construction sites -> operational!
+    const completedStructures = tickStructuresConstruction(this.placedStructures, dtSim);
+    for (const done of completedStructures) {
+      const def = getStructureDefinition(done.structureId);
+      const lvl1 = def?.levels[0];
+      if (lvl1?.reputationBonus) {
+        this.company.reputation = Math.min(
+          100,
+          roundCurrency(this.company.reputation + lvl1.reputationBonus)
+        );
+      }
+      this.pushNotification(
+        'construction',
+        `Construction complete: ${def?.displayName ?? done.structureId} is now operational!`
+      );
+    }
+
+    const bonuses = this.getConstructionBonuses();
+    const effectiveMaxQueuePerBay =
+      this.rank.maxQueuePerBay + Math.floor(bonuses.extraQueueCapacity / 3);
+
     // 1. Update commuter demand queues at rank bays
     for (const bay of this.rank.bays) {
       const route = getRouteById(bay.routeId);
@@ -279,22 +630,17 @@ export class SimulationEngine {
         companyReputation: this.company.reputation,
         deltaSimMinutes: dtSim,
       });
-      bay.waitingPassengers = Math.min(48, bay.waitingPassengers + arrivals);
+      bay.waitingPassengers = Math.min(
+        effectiveMaxQueuePerBay,
+        bay.waitingPassengers + arrivals
+      );
     }
 
-    // Update rank marshal description based on period
-    this.rank.marshalStatus =
-      period === 'morning_peak'
-        ? 'Active — Morning Peak Dispatch'
-        : period === 'evening_peak'
-          ? 'Active — Evening Rush Dispatch'
-          : period === 'night'
-            ? 'Late Shift — Reduced Headways'
-            : 'Steady Midday Turnaround';
-
     // 2. Advance every active kombi
+    const boardingMult =
+      this.rank.boardingSpeedMultiplier + bonuses.extraBoardingSpeed;
     for (const vehicle of this.fleet) {
-      this.tickVehicle(vehicle, dtSim);
+      this.tickVehicle(vehicle, dtSim, boardingMult);
     }
 
     // 3. Advance ambient Harare pedestrians
@@ -306,23 +652,26 @@ export class SimulationEngine {
     }
   }
 
-  private tickVehicle(vehicle: FleetVehicle, dtSimMinutes: number): void {
+  private tickVehicle(
+    vehicle: FleetVehicle,
+    dtSimMinutes: number,
+    boardingMult: number
+  ): void {
     const route = getRouteById(vehicle.assignedRouteId);
     if (!route) return;
 
     const bay = this.rank.bays.find((b) => b.bayNumber === vehicle.assignedBayNumber);
 
     if (vehicle.status === 'boarding') {
-      vehicle.dwellTimerSimMinutes -= dtSimMinutes;
+      vehicle.dwellTimerSimMinutes -= dtSimMinutes * boardingMult;
       if (bay) {
         bay.occupiedByVehicleId = vehicle.id;
-        // Board waiting commuters smoothly up to vehicle capacity
         const seatsLeft = vehicle.capacity - vehicle.passengersOnBoard;
         if (seatsLeft > 0 && bay.waitingPassengers >= 1) {
           const toBoard = Math.min(
             seatsLeft,
             Math.floor(bay.waitingPassengers),
-            Math.max(1, Math.ceil(dtSimMinutes * 0.95))
+            Math.max(1, Math.ceil(dtSimMinutes * 0.95 * boardingMult))
           );
           vehicle.passengersOnBoard += toBoard;
           bay.waitingPassengers = Math.max(0, bay.waitingPassengers - toBoard);
@@ -333,7 +682,6 @@ export class SimulationEngine {
         vehicle.dwellTimerSimMinutes <= 0 ||
         vehicle.passengersOnBoard >= vehicle.capacity
       ) {
-        // Depart the rank!
         if (vehicle.passengersOnBoard === 0) {
           vehicle.passengersOnBoard = Math.min(vehicle.capacity, 6);
         }
@@ -355,7 +703,6 @@ export class SimulationEngine {
       return;
     }
 
-    // Adjust travel speed by route traffic congestion
     const effectiveSpeed = vehicle.speedTilesPerSimMin / Math.max(0.8, route.trafficFactor);
     const step = advanceAlongRouteLoop(
       route.waypoints,
@@ -381,16 +728,18 @@ export class SimulationEngine {
     route: RouteDefinition
   ): void {
     const archetype = getVehicleArchetype(vehicle.archetypeId);
+    const derived = computeEffectiveVehicleStats(archetype, vehicle.installedComponents);
     const passengers = vehicle.passengersOnBoard;
-    const fareRevenue = calculateTripRevenue(passengers, route.baseFare);
-    const fuelLitresUsed = route.distanceKm * archetype.fuelConsumptionLPerKm;
+    const fareRevenue = roundCurrency(
+      calculateTripRevenue(passengers, route.baseFare) * derived.revenueMultiplier
+    );
+    const fuelLitresUsed = route.distanceKm * derived.fuelConsumptionLPerKm;
     const fuelCost = calculateFuelCost(
       route.distanceKm,
-      archetype.fuelConsumptionLPerKm,
+      derived.fuelConsumptionLPerKm,
       this.company.finances.fuelPricePerLitre
     );
 
-    // Update vehicle telemetry
     vehicle.tripsCompletedToday += 1;
     vehicle.revenueToday = roundCurrency(vehicle.revenueToday + fareRevenue);
     vehicle.passengersToday += passengers;
@@ -399,16 +748,16 @@ export class SimulationEngine {
       12,
       roundCurrency(vehicle.fuelLevelLitres - fuelLitresUsed)
     );
-    // Refuel top-up automatically at depot edge when low in KE-D0
     if (vehicle.fuelLevelLitres <= 18) {
       vehicle.fuelLevelLitres = vehicle.fuelCapacityLitres;
     }
     vehicle.condition = Math.max(
       35,
-      roundCurrency(vehicle.condition - 0.35 * (1.2 - vehicle.reliability))
+      roundCurrency(
+        vehicle.condition - 0.35 * (1.2 - vehicle.reliability) * derived.wearMultiplier
+      )
     );
 
-    // Update company ledger
     this.company.finances.dailyRevenue = roundCurrency(
       this.company.finances.dailyRevenue + fareRevenue
     );
@@ -424,13 +773,11 @@ export class SimulationEngine {
     this.company.finances.totalTripsToday += 1;
     this.company.finances.totalPassengersToday += passengers;
 
-    // Subtle reputation lift for steady reliable service
     this.company.reputation = Math.min(
       100,
       roundCurrency(this.company.reputation + 0.08)
     );
 
-    // Transition to boarding at rank bay
     vehicle.passengersOnBoard = 0;
     vehicle.status = 'boarding';
     vehicle.dwellTimerSimMinutes = BOARDING_DWELL_SIM_MINUTES;
@@ -459,26 +806,33 @@ export class SimulationEngine {
       vehicle.passengersToday = 0;
     }
 
-    const dailyFixedCosts = roundCurrency(totalWages + totalMaint + totalRankFees);
+    const bonuses = this.getConstructionBonuses();
+    const rankMaint = RANK_LEVEL_SPECS[this.rank.level].dailyMaintenance;
+    const dailyFixedCosts = roundCurrency(
+      totalWages + totalMaint + totalRankFees + rankMaint + bonuses.totalDailyMaintenance
+    );
+    const passiveRev = bonuses.dailyPassiveRevenue;
+
     this.company.finances.cash = roundCurrency(
-      this.company.finances.cash - dailyFixedCosts
+      this.company.finances.cash + passiveRev - dailyFixedCosts
     );
     const netDay = roundCurrency(
-      this.company.finances.dailyRevenue -
+      this.company.finances.dailyRevenue +
+        passiveRev -
         this.company.finances.dailyFuelCost -
         dailyFixedCosts
     );
 
     this.pushNotification(
       'revenue',
-      `Day ${this.clock.getDay() - 1} settled: Net ${netDay >= 0 ? '+' : ''}$${netDay.toFixed(2)} after wages ($${totalWages}) & upkeep.`
+      `Day ${this.clock.getDay() - 1} settled: Net ${netDay >= 0 ? '+' : ''}$${netDay.toFixed(2)} (Kiosk rent +$${passiveRev}, costs -$${dailyFixedCosts}).`
     );
 
     this.company.finances.dailyRevenue = 0;
     this.company.finances.dailyFuelCost = 0;
     this.company.finances.dailyWageCost = totalWages;
-    this.company.finances.dailyMaintenanceCost = totalMaint;
-    this.company.finances.dailyRankFees = totalRankFees;
+    this.company.finances.dailyMaintenanceCost = totalMaint + bonuses.totalDailyMaintenance;
+    this.company.finances.dailyRankFees = totalRankFees + rankMaint;
     this.company.finances.totalTripsToday = 0;
     this.company.finances.totalPassengersToday = 0;
     this.rank.dailyDepartures = 0;
@@ -533,6 +887,6 @@ export class SimulationEngine {
     this.notifications = [
       this.makeNotification(category, message),
       ...this.notifications,
-    ].slice(0, 12);
+    ].slice(0, 14);
   }
 }

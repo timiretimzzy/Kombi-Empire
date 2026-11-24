@@ -25,7 +25,7 @@ export interface SimNotification {
   id: string;
   day: number;
   timeText: string;
-  category: 'revenue' | 'operations' | 'rank' | 'info';
+  category: 'revenue' | 'operations' | 'rank' | 'info' | 'construction';
   message: string;
 }
 
@@ -42,6 +42,9 @@ export interface CommuterRankState {
   id: string;
   name: string;
   district: string;
+  level: 1 | 2 | 3;
+  maxQueuePerBay: number;
+  boardingSpeedMultiplier: number;
   centerTile: GridPoint;
   footprint: { minX: number; minY: number; maxX: number; maxY: number };
   bays: RankBay[];

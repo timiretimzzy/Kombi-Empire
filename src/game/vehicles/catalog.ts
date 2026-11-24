@@ -1,4 +1,9 @@
 import type { GridPoint, HeadingDirection } from '../simulation/types';
+import {
+  computeEffectiveVehicleStats,
+  DEFAULT_INSTALLED_COMPONENTS,
+  type VehicleComponentSlot,
+} from './components';
 import type {
   FleetVehicle,
   VehicleArchetype,
@@ -8,8 +13,9 @@ import type {
 export const VEHICLE_CATALOG: Record<VehicleArchetypeId, VehicleArchetype> = {
   old_hiace: {
     id: 'old_hiace',
-    displayName: 'Old HiAce (1998)',
+    displayName: 'Old HiAce (1998 H100)',
     subtitle: 'Starter Hustler Kombi',
+    generationTag: 'H100 High-Roof',
     availableInKE01: true,
     purchasePrice: 4500,
     passengerCapacity: 15,
@@ -20,11 +26,13 @@ export const VEHICLE_CATALOG: Record<VehicleArchetypeId, VehicleArchetype> = {
     reliability: 0.68,
     speedTilesPerSimMin: 0.27,
     comfort: 0.45,
+    modelAssetKey: 'hiaceOldH100',
   },
   standard_hiace: {
     id: 'standard_hiace',
-    displayName: 'Standard HiAce (2007)',
+    displayName: 'Standard HiAce (2007 H200)',
     subtitle: 'Harare Workhorse',
+    generationTag: 'H200 Siyaya / Commuter',
     availableInKE01: true,
     purchasePrice: 8200,
     passengerCapacity: 18,
@@ -35,11 +43,13 @@ export const VEHICLE_CATALOG: Record<VehicleArchetypeId, VehicleArchetype> = {
     reliability: 0.84,
     speedTilesPerSimMin: 0.31,
     comfort: 0.68,
+    modelAssetKey: 'hiaceStandardH200',
   },
   newer_hiace: {
     id: 'newer_hiace',
-    displayName: 'Newer HiAce Quantum',
+    displayName: 'Newer HiAce Quantum (2018)',
     subtitle: 'Executive Commuter',
+    generationTag: 'H200 Facelift Executive',
     availableInKE01: true,
     purchasePrice: 14500,
     passengerCapacity: 18,
@@ -50,11 +60,13 @@ export const VEHICLE_CATALOG: Record<VehicleArchetypeId, VehicleArchetype> = {
     reliability: 0.93,
     speedTilesPerSimMin: 0.34,
     comfort: 0.88,
+    modelAssetKey: 'hiaceNewerQuantum',
   },
   nissan_caravan: {
     id: 'nissan_caravan',
     displayName: 'Nissan Caravan E25',
     subtitle: 'Agile Suburban Runner',
+    generationTag: 'E25 Long Wheelbase',
     availableInKE01: false,
     purchasePrice: 9400,
     passengerCapacity: 16,
@@ -65,11 +77,13 @@ export const VEHICLE_CATALOG: Record<VehicleArchetypeId, VehicleArchetype> = {
     reliability: 0.86,
     speedTilesPerSimMin: 0.33,
     comfort: 0.72,
+    modelAssetKey: 'hiaceStandardH200',
   },
   coaster_bus: {
     id: 'coaster_bus',
     displayName: 'Coaster Commuter Bus',
     subtitle: 'High-Capacity Corridor King',
+    generationTag: '30-Seater Bus',
     availableInKE01: false,
     purchasePrice: 32000,
     passengerCapacity: 30,
@@ -80,11 +94,16 @@ export const VEHICLE_CATALOG: Record<VehicleArchetypeId, VehicleArchetype> = {
     reliability: 0.9,
     speedTilesPerSimMin: 0.25,
     comfort: 0.85,
+    modelAssetKey: 'hiaceNewerQuantum',
   },
 };
 
 export function getVehicleArchetype(id: VehicleArchetypeId): VehicleArchetype {
   return VEHICLE_CATALOG[id];
+}
+
+export function getPurchasableArchetypes(): VehicleArchetype[] {
+  return Object.values(VEHICLE_CATALOG).filter((v) => v.availableInKE01);
 }
 
 /**
@@ -110,7 +129,6 @@ export interface MovementStepResult {
 
 /**
  * Pure, deterministic waypoint traversal for a kombi moving along a closed road loop.
- * Decoupled from Canvas/rendering so it can be unit tested directly.
  */
 export function advanceAlongRouteLoop(
   waypoints: readonly GridPoint[],
@@ -199,12 +217,84 @@ export function advanceAlongRouteLoop(
   };
 }
 
+function makeComponents(
+  overrides: Partial<Record<VehicleComponentSlot, string>>
+): {
+  installedComponents: Record<VehicleComponentSlot, string>;
+  ownedComponentIds: string[];
+} {
+  const installed = { ...DEFAULT_INSTALLED_COMPONENTS, ...overrides };
+  const owned = Array.from(
+    new Set([...Object.values(DEFAULT_INSTALLED_COMPONENTS), ...Object.values(installed)])
+  );
+  return { installedComponents: installed, ownedComponentIds: owned };
+}
+
+export function syncVehicleDerivedStats(vehicle: FleetVehicle): void {
+  const archetype = getVehicleArchetype(vehicle.archetypeId);
+  const stats = computeEffectiveVehicleStats(archetype, vehicle.installedComponents);
+  vehicle.capacity = stats.capacity;
+  vehicle.speedTilesPerSimMin = stats.speedTilesPerSimMin;
+  vehicle.reliability = stats.reliability;
+  vehicle.comfort = stats.comfort;
+
+  // Keep legacy customization mirrors synchronized with component slots
+  const wheelId = vehicle.installedComponents.wheels;
+  vehicle.customization.rimStyle =
+    wheelId === 'wheel_premium_bitone'
+      ? 'chrome'
+      : wheelId === 'wheel_alloy_5spoke'
+        ? 'alloy'
+        : 'steel';
+
+  const lightId = vehicle.installedComponents.headlights;
+  vehicle.customization.headlightStyle =
+    lightId === 'light_drl_xenon'
+      ? 'xenon'
+      : lightId === 'light_warm_led'
+        ? 'warm_led'
+        : 'halogen';
+
+  vehicle.customization.hasRoofRack =
+    vehicle.installedComponents.roof !== 'roof_clean';
+
+  const soundId = vehicle.installedComponents.sound;
+  vehicle.customization.soundSystemLevel =
+    soundId === 'snd_hi_fi_system' ? 3 : soundId === 'snd_street_bass' ? 2 : 1;
+}
+
 export function createInitialFleet(): FleetVehicle[] {
   const oldArchetype = VEHICLE_CATALOG.old_hiace;
   const stdArchetype = VEHICLE_CATALOG.standard_hiace;
   const newArchetype = VEHICLE_CATALOG.newer_hiace;
 
-  return [
+  const k1Comps = makeComponents({
+    roof: 'roof_rack_utility',
+    windows: 'win_clear',
+    wheels: 'wheel_steel',
+    interior: 'int_vinyl_bench',
+    sound: 'snd_street_bass',
+  });
+
+  const k2Comps = makeComponents({
+    wheels: 'wheel_alloy_5spoke',
+    headlights: 'light_warm_led',
+    roof: 'roof_clean',
+    interior: 'int_comfort_cloth',
+    windows: 'win_commuter_tint',
+    front_bumper: 'bumper_nudge_bar',
+  });
+
+  const k3Comps = makeComponents({
+    wheels: 'wheel_premium_bitone',
+    headlights: 'light_drl_xenon',
+    roof: 'roof_clean',
+    interior: 'int_executive_leather',
+    windows: 'win_commuter_tint',
+    sound: 'snd_hi_fi_system',
+  });
+
+  const fleet: FleetVehicle[] = [
     {
       id: 'kombi-1',
       archetypeId: 'old_hiace',
@@ -235,6 +325,7 @@ export function createInitialFleet(): FleetVehicle[] {
         destinationBoardText: 'MBARE ↔ CBD',
         soundSystemLevel: 2,
       },
+      ...k1Comps,
       position: { x: 4, y: 12.2 },
       heading: 'NW',
       headingAngleRad: -Math.PI / 2,
@@ -266,16 +357,17 @@ export function createInitialFleet(): FleetVehicle[] {
       conductorId: 'emp-cnd-2',
       status: 'boarding',
       customization: {
-        primaryColor: '#F9F5EB',
-        stripeColor: '#B84A32',
+        primaryColor: '#7BE028',
+        stripeColor: '#F2B824',
         accentColor: '#132036',
         rimStyle: 'alloy',
         headlightStyle: 'warm_led',
-        hasRoofRack: true,
+        hasRoofRack: false,
         destinationBoardText: 'GLEN VIEW ↔ CBD',
         soundSystemLevel: 2,
       },
-      position: { x: 8.5, y: 7.4 },
+      ...k2Comps,
+      position: { x: 8.8, y: 7.95 },
       heading: 'SE',
       headingAngleRad: 0,
       waypointIndex: 0,
@@ -306,8 +398,8 @@ export function createInitialFleet(): FleetVehicle[] {
       conductorId: 'emp-cnd-3',
       status: 'in_transit',
       customization: {
-        primaryColor: '#EEF2F6',
-        stripeColor: '#2D6A4F',
+        primaryColor: '#D7DFE8',
+        stripeColor: '#1F3B63',
         accentColor: '#D98A2B',
         rimStyle: 'chrome',
         headlightStyle: 'xenon',
@@ -315,7 +407,8 @@ export function createInitialFleet(): FleetVehicle[] {
         destinationBoardText: 'AVONDALE ↔ CBD',
         soundSystemLevel: 3,
       },
-      position: { x: 13.4, y: 5.5 },
+      ...k3Comps,
+      position: { x: 13.84, y: 5.5 },
       heading: 'SW',
       headingAngleRad: Math.PI / 2,
       waypointIndex: 4,
@@ -326,4 +419,9 @@ export function createInitialFleet(): FleetVehicle[] {
       passengersToday: 15,
     },
   ];
+
+  for (const v of fleet) {
+    syncVehicleDerivedStats(v);
+  }
+  return fleet;
 }

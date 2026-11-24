@@ -1,4 +1,5 @@
 import type { GridPoint, HeadingDirection } from '../simulation/types';
+import type { VehicleComponentSlot } from './components';
 
 export type VehicleArchetypeId =
   | 'old_hiace'
@@ -19,6 +20,7 @@ export interface VehicleArchetype {
   id: VehicleArchetypeId;
   displayName: string;
   subtitle: string;
+  generationTag: string;
   availableInKE01: boolean;
   purchasePrice: number;
   passengerCapacity: number;
@@ -29,6 +31,7 @@ export interface VehicleArchetype {
   reliability: number; // 0..1
   speedTilesPerSimMin: number;
   comfort: number; // 0..1
+  modelAssetKey: 'hiaceOldH100' | 'hiaceStandardH200' | 'hiaceNewerQuantum';
 }
 
 export interface VehicleCustomization {
@@ -63,6 +66,9 @@ export interface FleetVehicle {
   conductorId: string | null;
   status: VehicleStatus;
   customization: VehicleCustomization;
+  /** Data-driven modular component installation & ownership */
+  installedComponents: Record<VehicleComponentSlot, string>;
+  ownedComponentIds: string[];
   /** World grid position and route traversal telemetry */
   position: GridPoint;
   heading: HeadingDirection;

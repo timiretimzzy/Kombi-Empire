@@ -1,12 +1,32 @@
+import {
+  getBuildableStructures,
+  getStructureDefinition,
+  getStructureTotalBuildCost,
+  RANK_LEVEL_SPECS,
+} from '../construction/catalog';
+import {
+  computeConstructionBonuses,
+  getNextRankUpgradeSpec,
+  type RotationDeg,
+} from '../construction/manager';
 import { estimateRouteProfitability } from '../economy/finance';
 import { getStaffDailyWages } from '../employees/roster';
 import type { SelectionState3D as SelectionState } from '../rendering/three/selection/raycastSelector';
 import type { SimulationSnapshot } from '../simulation/engine';
 import type { SimSpeed } from '../simulation/types';
 import { getVehicleArchetype } from '../vehicles/catalog';
+import { getComponentById } from '../vehicles/components';
 import { ICONS } from './icons';
 
-export type NavTab = 'city' | 'fleet' | 'routes' | 'rank' | 'finance';
+export type NavTab = 'city' | 'fleet' | 'routes' | 'rank' | 'finance' | 'build';
+
+export interface ActiveBuildBannerState {
+  active: boolean;
+  definitionId: string | null;
+  rotationDeg: RotationDeg;
+  valid: boolean;
+  reason?: string;
+}
 
 export interface HudCallbacks {
   onTogglePause: () => void;
@@ -18,6 +38,13 @@ export interface HudCallbacks {
   onSelectRank: (focusCamera?: boolean) => void;
   onClearSelection: () => void;
   onToggleFollowVehicle: (vehicleId: string) => void;
+  onOpenGarage: (vehicleId?: string) => void;
+  onStartBuildStructure: (definitionId: string) => void;
+  onRotateBuildPreview: () => void;
+  onCancelBuildMode: () => void;
+  onUpgradeRank: () => void;
+  onUpgradeStructure: (structureId: string) => void;
+  onDemolishStructure: (structureId: string) => void;
   onSaveGame: () => Promise<void>;
 }
 
@@ -28,8 +55,14 @@ export class GameHud {
   private followingVehicleId: string | null = null;
   private saveBannerText = '';
   private saveBannerTimer: number | null = null;
+  private buildBannerState: ActiveBuildBannerState = {
+    active: false,
+    definitionId: null,
+    rotationDeg: 0,
+    valid: false,
+  };
 
-  // Cached DOM references for smooth non-destructive updates
+  // Cached DOM references
   private cashEl!: HTMLElement;
   private revEl!: HTMLElement;
   private fleetCountEl!: HTMLElement;
@@ -42,6 +75,7 @@ export class GameHud {
   private tickerEl!: HTMLElement;
   private drawerEl!: HTMLElement;
   private inspectorEl!: HTMLElement;
+  private buildBannerEl!: HTMLElement;
   private navButtons!: Map<NavTab, HTMLButtonElement>;
   private saveStatusEl!: HTMLElement;
 
@@ -60,6 +94,59 @@ export class GameHud {
     this.lastInspectorKey = '';
   }
 
+  public setBuildBanner(state: ActiveBuildBannerState): void {
+    this.buildBannerState = state;
+    if (!state.active || !state.definitionId) {
+      this.buildBannerEl.classList.add('hidden');
+      this.buildBannerEl.innerHTML = '';
+      return;
+    }
+
+    const def = getStructureDefinition(state.definitionId);
+    if (!def) return;
+    const cost = getStructureTotalBuildCost(def);
+
+    this.buildBannerEl.classList.remove('hidden');
+    this.buildBannerEl.innerHTML = `
+      <div class="build-banner-info">
+        <span class="build-tag">BUILD MODE</span>
+        <strong>${def.displayName}</strong>
+        <span class="build-cost">$${cost.toLocaleString()}</span>
+        <span class="build-valid-pill ${state.valid ? 'valid' : 'invalid'}" data-testid="build-validity-pill">
+          ${state.valid ? 'Click plot to construct' : (state.reason ?? 'Invalid location')}
+        </span>
+      </div>
+      <div class="build-banner-actions">
+        <button class="mini-jump-btn" id="btn-build-rotate" data-testid="btn-build-rotate">
+          Rotate (${state.rotationDeg}°) [R]
+        </button>
+        <button class="mini-jump-btn danger-outline" id="btn-build-cancel" data-testid="btn-build-cancel">
+          Cancel [Esc]
+        </button>
+      </div>
+    `;
+
+    this.buildBannerEl
+      .querySelector('#btn-build-rotate')
+      ?.addEventListener('click', () => this.callbacks.onRotateBuildPreview());
+    this.buildBannerEl
+      .querySelector('#btn-build-cancel')
+      ?.addEventListener('click', () => this.callbacks.onCancelBuildMode());
+  }
+
+  public openBuildDrawer(): void {
+    this.activeTab = 'build';
+    this.lastDrawerKey = '';
+    this.drawerEl.classList.remove('hidden');
+    this.updateNavStyles();
+  }
+
+  public closeDrawer(): void {
+    this.activeTab = 'city';
+    this.drawerEl.classList.add('hidden');
+    this.updateNavStyles();
+  }
+
   public showToast(message: string): void {
     this.saveBannerText = message;
     this.saveStatusEl.textContent = message;
@@ -70,7 +157,7 @@ export class GameHud {
     this.saveBannerTimer = window.setTimeout(() => {
       this.saveStatusEl.classList.remove('visible');
       this.saveBannerText = '';
-    }, 2600);
+    }, 2800);
   }
 
   private buildShell(): void {
@@ -104,6 +191,10 @@ export class GameHud {
         </div>
 
         <div class="topbar-actions">
+          <button class="hud-action-btn" id="btn-open-garage-top" title="Open 3D Kombi Garage & Dealership" data-testid="btn-garage-top">
+            <span class="btn-icon">${ICONS.garage}</span>
+            <span class="btn-label">Garage</span>
+          </button>
           <button class="hud-action-btn" id="btn-save-game" title="Save to Local IndexedDB" data-testid="btn-save">
             <span class="btn-icon">${ICONS.save}</span>
             <span class="btn-label">Save</span>
@@ -111,6 +202,7 @@ export class GameHud {
         </div>
       </header>
 
+      <div class="build-mode-banner hidden" id="hud-build-banner" data-testid="hud-build-banner"></div>
       <div class="save-toast" id="hud-save-toast" role="status" aria-live="polite"></div>
 
       <aside class="hud-nav-rail" aria-label="Management Navigation">
@@ -121,6 +213,14 @@ export class GameHud {
         <button class="nav-btn" data-tab="fleet" title="Fleet & Kombis" data-testid="nav-fleet">
           <span class="nav-icon">${ICONS.kombi}</span>
           <span class="nav-label">Fleet</span>
+        </button>
+        <button class="nav-btn" id="nav-btn-garage" title="3D Garage & Upgrades" data-testid="nav-garage">
+          <span class="nav-icon">${ICONS.garage}</span>
+          <span class="nav-label">Garage</span>
+        </button>
+        <button class="nav-btn" data-tab="build" title="Construct Structures" data-testid="nav-build">
+          <span class="nav-icon">${ICONS.build}</span>
+          <span class="nav-label">Build</span>
         </button>
         <button class="nav-btn" data-tab="routes" title="Harare Routes" data-testid="nav-routes">
           <span class="nav-icon">${ICONS.route}</span>
@@ -183,6 +283,7 @@ export class GameHud {
     this.tickerEl = this.root.querySelector('#hud-ticker-val')!;
     this.drawerEl = this.root.querySelector('#hud-drawer')!;
     this.inspectorEl = this.root.querySelector('#hud-inspector')!;
+    this.buildBannerEl = this.root.querySelector('#hud-build-banner')!;
     this.saveStatusEl = this.root.querySelector('#hud-save-toast')!;
 
     this.speedBtns = new Map<SimSpeed, HTMLButtonElement>([
@@ -192,10 +293,17 @@ export class GameHud {
     ]);
 
     this.navButtons = new Map<NavTab, HTMLButtonElement>();
-    this.root.querySelectorAll<HTMLButtonElement>('.nav-btn').forEach((btn) => {
+    this.root.querySelectorAll<HTMLButtonElement>('.nav-btn[data-tab]').forEach((btn) => {
       const tab = btn.dataset.tab as NavTab;
       this.navButtons.set(tab, btn);
       btn.addEventListener('click', () => this.handleNavClick(tab));
+    });
+
+    this.root.querySelector('#nav-btn-garage')!.addEventListener('click', () => {
+      this.callbacks.onOpenGarage();
+    });
+    this.root.querySelector('#btn-open-garage-top')!.addEventListener('click', () => {
+      this.callbacks.onOpenGarage();
     });
 
     this.pauseBtn.addEventListener('click', () => this.callbacks.onTogglePause());
@@ -218,6 +326,10 @@ export class GameHud {
   }
 
   private handleNavClick(tab: NavTab): void {
+    if (tab !== 'build' && this.buildBannerState.active) {
+      this.callbacks.onCancelBuildMode();
+    }
+
     if (tab === 'rank') {
       this.activeTab = 'city';
       this.updateNavStyles();
@@ -232,7 +344,6 @@ export class GameHud {
     } else {
       this.activeTab = tab;
       this.drawerEl.classList.remove('hidden');
-      // On narrow mobile viewports, dismiss the inspector so drawer and inspector never overlap
       if (window.innerWidth <= 860) {
         this.callbacks.onClearSelection();
       }
@@ -262,8 +373,6 @@ export class GameHud {
     this.periodEl.textContent = formatPeriodLabel(snapshot.timePeriod);
     this.periodEl.dataset.period = snapshot.timePeriod;
 
-    // Pause / Speed visual states — only mutate innerHTML when pause state actually changes
-    // (prevents detaching the SVG click target mid-click in Firefox/Safari)
     const paused = snapshot.clock.paused;
     if (this.lastPausedState !== paused) {
       this.lastPausedState = paused;
@@ -302,9 +411,13 @@ export class GameHud {
       '|' +
       selection.id +
       '|' +
-      snapshot.fleet.map((v) => `${v.status}:${v.passengersOnBoard}:${v.tripsCompletedToday}`).join(',') +
+      Math.floor(snapshot.company.finances.cash) +
       '|' +
-      snapshot.company.finances.dailyRevenue;
+      snapshot.placedStructures.length +
+      '|' +
+      this.buildBannerState.definitionId +
+      '|' +
+      snapshot.fleet.map((v) => `${v.id}:${v.status}:${v.passengersOnBoard}`).join(',');
 
     if (key === this.lastDrawerKey) return;
     this.lastDrawerKey = key;
@@ -315,14 +428,18 @@ export class GameHud {
         <div class="panel-header">
           <div>
             <h3>Active Harare Fleet</h3>
-            <span class="panel-sub">${snapshot.fleet.length} Operating Kombis · KE-D0</span>
+            <span class="panel-sub">${snapshot.fleet.length} Operating Kombis · Modular KE-D1</span>
           </div>
           <button class="close-btn" data-close-drawer aria-label="Close">×</button>
         </div>
+        <button class="primary-btn drawer-cta" id="btn-drawer-garage" data-testid="btn-drawer-garage">
+          Open 3D Garage &amp; Buy Kombi
+        </button>
         <div class="drawer-list">
           ${snapshot.fleet
             .map((v) => {
               const route = snapshot.routes.find((r) => r.id === v.assignedRouteId);
+              const arch = getVehicleArchetype(v.archetypeId);
               const isSelected = selection.kind === 'vehicle' && selection.id === v.id;
               return `
                 <button class="fleet-row ${isSelected ? 'selected' : ''}" data-select-vehicle="${v.id}">
@@ -330,7 +447,7 @@ export class GameHud {
                   <div class="fleet-row-main">
                     <div class="fleet-row-top">
                       <strong>${v.name}</strong>
-                      <span class="plate-tag">${v.registrationPlate}</span>
+                      <span class="plate-tag">${arch.generationTag}</span>
                     </div>
                     <div class="fleet-row-meta">
                       <span>${route?.name ?? v.assignedRouteId}</span>
@@ -349,16 +466,65 @@ export class GameHud {
       `;
 
       this.drawerEl
+        .querySelector('#btn-drawer-garage')
+        ?.addEventListener('click', () => this.callbacks.onOpenGarage());
+
+      this.drawerEl
         .querySelectorAll<HTMLButtonElement>('[data-select-vehicle]')
         .forEach((btn) => {
           btn.addEventListener('click', () => {
             const id = btn.dataset.selectVehicle!;
             if (window.innerWidth <= 860) {
-              this.activeTab = 'city';
-              this.drawerEl.classList.add('hidden');
-              this.updateNavStyles();
+              this.closeDrawer();
             }
             this.callbacks.onSelectVehicle(id, true);
+          });
+        });
+    } else if (this.activeTab === 'build') {
+      const structures = getBuildableStructures();
+      const cash = snapshot.company.finances.cash;
+      this.drawerEl.innerHTML = `
+        <div class="panel-header">
+          <div>
+            <h3>Harare Construction</h3>
+            <span class="panel-sub">Build Workshops, Shelters, Kiosks &amp; Offices</span>
+          </div>
+          <button class="close-btn" data-close-drawer aria-label="Close">×</button>
+        </div>
+        <div class="drawer-list">
+          ${structures
+            .map((def) => {
+              const cost = getStructureTotalBuildCost(def);
+              const canAfford = cash >= cost;
+              const isPlacing =
+                this.buildBannerState.active &&
+                this.buildBannerState.definitionId === def.id;
+              return `
+                <button class="build-item-card ${isPlacing ? 'selected' : ''}"
+                  data-build-def="${def.id}"
+                  data-testid="build-card-${def.id}"
+                  ${!canAfford ? 'disabled' : ''}>
+                  <div class="build-item-head">
+                    <strong>${def.displayName}</strong>
+                    <span class="build-item-cost ${canAfford ? '' : 'neg'}">$${cost.toLocaleString()}</span>
+                  </div>
+                  <p class="route-desc">${def.description}</p>
+                  <div class="build-item-meta">
+                    <span>Footprint: <b>${def.footprintWidth}×${def.footprintDepth}</b></span>
+                    <span>${def.levels[0]?.description ?? ''}</span>
+                  </div>
+                </button>
+              `;
+            })
+            .join('')}
+        </div>
+      `;
+
+      this.drawerEl
+        .querySelectorAll<HTMLButtonElement>('[data-build-def]')
+        .forEach((btn) => {
+          btn.addEventListener('click', () => {
+            this.callbacks.onStartBuildStructure(btn.dataset.buildDef!);
           });
         });
     } else if (this.activeTab === 'routes') {
@@ -401,6 +567,7 @@ export class GameHud {
       `;
     } else if (this.activeTab === 'finance') {
       const fin = snapshot.company.finances;
+      const bonuses = computeConstructionBonuses(snapshot.placedStructures);
       const estimatedDailyWages = snapshot.fleet.reduce(
         (sum, v) => sum + getStaffDailyWages(snapshot.employees, v.id).totalWage,
         0
@@ -419,10 +586,10 @@ export class GameHud {
           <div class="fin-row"><span>Fuel Consumed Today</span><strong class="neg">-$${fin.dailyFuelCost.toFixed(2)}</strong></div>
           <div class="fin-row"><span>Intraday Operating Net</span><strong class="${netIntraday >= 0 ? 'pos' : 'neg'}">${netIntraday >= 0 ? '+' : ''}$${netIntraday.toFixed(2)}</strong></div>
           <hr class="fin-divider" />
-          <div class="fin-row"><span>Completed Trips</span><strong>${fin.totalTripsToday}</strong></div>
-          <div class="fin-row"><span>Passengers Carried</span><strong>${fin.totalPassengersToday}</strong></div>
+          <div class="fin-row"><span>Built Structures</span><strong>${snapshot.placedStructures.length}</strong></div>
+          <div class="fin-row"><span>Passive Kiosk Rent/Day</span><strong class="pos">+$${bonuses.dailyPassiveRevenue.toFixed(0)}</strong></div>
+          <div class="fin-row"><span>Workshop Repair Discount</span><strong>${Math.round(bonuses.repairDiscountRatio * 100)}%</strong></div>
           <div class="fin-row"><span>Scheduled Daily Wages</span><strong>$${estimatedDailyWages.toFixed(2)}</strong></div>
-          <div class="fin-row"><span>Fuel Pump Rate</span><strong>$${fin.fuelPricePerLitre.toFixed(2)} / L</strong></div>
         </div>
       `;
     }
@@ -430,9 +597,10 @@ export class GameHud {
     this.drawerEl
       .querySelector('[data-close-drawer]')
       ?.addEventListener('click', () => {
-        this.activeTab = 'city';
-        this.drawerEl.classList.add('hidden');
-        this.updateNavStyles();
+        if (this.activeTab === 'build') {
+          this.callbacks.onCancelBuildMode();
+        }
+        this.closeDrawer();
       });
   }
 
@@ -453,7 +621,7 @@ export class GameHud {
         return;
       }
 
-      const key = `v|${vehicle.id}|${vehicle.status}|${vehicle.passengersOnBoard}|${Math.round(vehicle.condition)}|${Math.round(vehicle.fuelLevelLitres)}|${vehicle.tripsCompletedToday}|${this.followingVehicleId}`;
+      const key = `v|${vehicle.id}|${vehicle.status}|${vehicle.passengersOnBoard}|${Math.round(vehicle.condition)}|${Math.round(vehicle.fuelLevelLitres)}|${vehicle.tripsCompletedToday}|${this.followingVehicleId}|${Object.values(vehicle.installedComponents).join(',')}`;
       if (key === this.lastInspectorKey) return;
       this.lastInspectorKey = key;
 
@@ -462,6 +630,10 @@ export class GameHud {
       const driver = snapshot.employees.find((e) => e.id === vehicle.driverId);
       const conductor = snapshot.employees.find((e) => e.id === vehicle.conductorId);
       const isFollowing = this.followingVehicleId === vehicle.id;
+
+      const wheelsLabel = getComponentById(vehicle.installedComponents.wheels)?.shortLabel ?? 'Steel';
+      const roofLabel = getComponentById(vehicle.installedComponents.roof)?.shortLabel ?? 'Clean';
+      const bumperLabel = getComponentById(vehicle.installedComponents.front_bumper)?.shortLabel ?? 'Stock';
 
       const paxPct = Math.round((vehicle.passengersOnBoard / vehicle.capacity) * 100);
       const condPct = Math.round((vehicle.condition / vehicle.maxCondition) * 100);
@@ -485,6 +657,12 @@ export class GameHud {
         <div class="inspector-badges">
           <span class="status-pill status-${vehicle.status}">${vehicle.status === 'boarding' ? 'BOARDING AT RANK' : 'IN TRANSIT'}</span>
           <span class="route-tag">${route?.name ?? vehicle.assignedRouteId}</span>
+        </div>
+
+        <div class="installed-summary">
+          <span>Wheels: <b>${wheelsLabel}</b></span>
+          <span>Roof: <b>${roofLabel}</b></span>
+          <span>Front: <b>${bumperLabel}</b></span>
         </div>
 
         <div class="meter-group">
@@ -518,12 +696,13 @@ export class GameHud {
         <div class="stats-mini-grid">
           <div class="stat-cell"><span>Trips Today</span><strong>${vehicle.tripsCompletedToday}</strong></div>
           <div class="stat-cell"><span>Revenue</span><strong class="pos">+$${vehicle.revenueToday.toFixed(2)}</strong></div>
-          <div class="stat-cell"><span>Fare</span><strong>$${(route?.baseFare ?? 1).toFixed(2)}</strong></div>
-          <div class="stat-cell"><span>Heading</span><strong>${vehicle.heading}</strong></div>
         </div>
 
-        <div class="inspector-actions">
-          <button class="primary-btn ${isFollowing ? 'following' : ''}" id="btn-follow-kombi" data-testid="btn-follow-kombi">
+        <div class="inspector-actions-stack">
+          <button class="primary-btn" id="btn-inspect-3d" data-testid="btn-inspect-3d">
+            Inspect &amp; Customize in 3D Garage
+          </button>
+          <button class="secondary-btn ${isFollowing ? 'following' : ''}" id="btn-follow-kombi" data-testid="btn-follow-kombi">
             ${isFollowing ? 'Stop Following Camera' : 'Follow Kombi'}
           </button>
         </div>
@@ -532,6 +711,9 @@ export class GameHud {
       this.inspectorEl
         .querySelector('#btn-close-inspector')!
         .addEventListener('click', () => this.callbacks.onClearSelection());
+      this.inspectorEl
+        .querySelector('#btn-inspect-3d')!
+        .addEventListener('click', () => this.callbacks.onOpenGarage(vehicle.id));
       this.inspectorEl
         .querySelector('#btn-follow-kombi')!
         .addEventListener('click', () =>
@@ -542,8 +724,12 @@ export class GameHud {
 
     if (selection.kind === 'rank') {
       const rank = snapshot.rank;
+      const spec = RANK_LEVEL_SPECS[rank.level];
+      const nextSpec = getNextRankUpgradeSpec(rank.level);
+      const canAfford = nextSpec ? snapshot.company.finances.cash >= nextSpec.upgradeCost : false;
+
       const key =
-        `r|${rank.dailyDepartures}|` +
+        `r|L${rank.level}|${rank.dailyDepartures}|${Math.floor(snapshot.company.finances.cash)}|` +
         rank.bays
           .map((b) => `${b.bayNumber}:${Math.floor(b.waitingPassengers)}:${b.occupiedByVehicleId ?? ''}`)
           .join(',');
@@ -559,10 +745,36 @@ export class GameHud {
         <div class="panel-header">
           <div>
             <h3 data-testid="inspector-title">${rank.name}</h3>
-            <span class="panel-sub">${rank.district} · ${rank.marshalStatus}</span>
+            <span class="panel-sub">${spec.title}</span>
           </div>
           <button class="close-btn" id="btn-close-inspector" aria-label="Close Inspector">×</button>
         </div>
+
+        <div class="rank-level-strip">
+          <span class="rank-lvl-badge" data-testid="rank-level-badge">LEVEL ${rank.level} / 3</span>
+          <span class="rank-bonus-tag">Boarding ${spec.boardingSpeedMultiplier.toFixed(2)}× · Cap ${spec.maxQueuePerBay * 3}</span>
+        </div>
+
+        <ul class="rank-features-list">
+          ${spec.featuresSummary.map((f) => `<li>${f}</li>`).join('')}
+        </ul>
+
+        ${
+          nextSpec
+            ? `
+            <div class="rank-upgrade-box">
+              <div class="rank-upgrade-head">
+                <strong>Next: ${nextSpec.title}</strong>
+                <span>$${nextSpec.upgradeCost.toLocaleString()}</span>
+              </div>
+              <p class="route-desc">Expands capacity to ${nextSpec.maxQueuePerBay * 3} pax &amp; ${nextSpec.boardingSpeedMultiplier.toFixed(2)}× boarding speed.</p>
+              <button class="primary-btn" id="btn-upgrade-rank" data-testid="btn-upgrade-rank" ${!canAfford ? 'disabled' : ''}>
+                ${canAfford ? `Upgrade Central Rank ($${nextSpec.upgradeCost.toLocaleString()})` : `Need $${nextSpec.upgradeCost.toLocaleString()} to Upgrade`}
+              </button>
+            </div>
+          `
+            : `<div class="rank-max-badge">Major Harare Terminal Fully Upgraded (Level 3)</div>`
+        }
 
         <div class="stats-mini-grid">
           <div class="stat-cell"><span>Waiting Commuters</span><strong>${totalWaiting}</strong></div>
@@ -601,12 +813,90 @@ export class GameHud {
         .querySelector('#btn-close-inspector')!
         .addEventListener('click', () => this.callbacks.onClearSelection());
       this.inspectorEl
+        .querySelector('#btn-upgrade-rank')
+        ?.addEventListener('click', () => this.callbacks.onUpgradeRank());
+      this.inspectorEl
         .querySelectorAll<HTMLButtonElement>('[data-jump-kombi]')
         .forEach((btn) => {
           btn.addEventListener('click', () =>
             this.callbacks.onSelectVehicle(btn.dataset.jumpKombi!, true)
           );
         });
+      return;
+    }
+
+    if (selection.kind === 'structure') {
+      const s = snapshot.placedStructures.find((item) => item.instanceId === selection.id);
+      if (!s) {
+        this.inspectorEl.classList.add('hidden');
+        return;
+      }
+      const def = getStructureDefinition(s.structureId);
+      if (!def) return;
+
+      const key = `s|${s.instanceId}|${s.state}|${s.level}|${Math.round(s.constructionProgress * 100)}|${Math.floor(snapshot.company.finances.cash)}`;
+      if (key === this.lastInspectorKey) return;
+      this.lastInspectorKey = key;
+
+      const curLevelSpec = def.levels.find((l) => l.level === s.level) ?? def.levels[0];
+      const nextLevelSpec = def.levels.find((l) => l.level === s.level + 1);
+      const canUpgrade =
+        s.state === 'operational' &&
+        Boolean(nextLevelSpec) &&
+        snapshot.company.finances.cash >= (nextLevelSpec?.upgradeCost ?? Infinity);
+      const refund = Math.round(getStructureTotalBuildCost(def) * def.demolishRefundRatio);
+
+      this.inspectorEl.classList.remove('hidden');
+      this.inspectorEl.innerHTML = `
+        <div class="panel-header">
+          <div>
+            <h3 data-testid="inspector-title">${def.displayName}</h3>
+            <span class="panel-sub">${curLevelSpec.title} · Level ${s.level}/${def.maxLevel}</span>
+          </div>
+          <button class="close-btn" id="btn-close-inspector" aria-label="Close Inspector">×</button>
+        </div>
+
+        <div class="inspector-badges">
+          <span class="status-pill ${s.state === 'operational' ? 'status-boarding' : ''}">
+            ${s.state === 'operational' ? 'OPERATIONAL' : `BUILDING ${Math.round(s.constructionProgress * 100)}%`}
+          </span>
+          <span class="route-tag">Plot (${s.gridX}, ${s.gridY}) · ${def.footprintWidth}×${def.footprintDepth}</span>
+        </div>
+
+        <p class="route-desc">${curLevelSpec.description}</p>
+
+        <div class="stats-mini-grid">
+          <div class="stat-cell"><span>Daily Maint.</span><strong>$${curLevelSpec.dailyMaintenance}/day</strong></div>
+          <div class="stat-cell"><span>Category</span><strong style="text-transform:capitalize">${def.category}</strong></div>
+        </div>
+
+        <div class="inspector-actions-stack">
+          ${
+            nextLevelSpec
+              ? `<button class="primary-btn" id="btn-upgrade-struct" data-testid="btn-upgrade-struct" ${!canUpgrade ? 'disabled' : ''}>
+                  Upgrade to L${nextLevelSpec.level}: ${nextLevelSpec.title} ($${nextLevelSpec.upgradeCost})
+                </button>`
+              : ''
+          }
+          ${
+            def.canDemolish
+              ? `<button class="secondary-btn danger-outline" id="btn-demolish-struct" data-testid="btn-demolish-struct">
+                  Demolish Structure (+$${refund} Refund)
+                </button>`
+              : ''
+          }
+        </div>
+      `;
+
+      this.inspectorEl
+        .querySelector('#btn-close-inspector')!
+        .addEventListener('click', () => this.callbacks.onClearSelection());
+      this.inspectorEl
+        .querySelector('#btn-upgrade-struct')
+        ?.addEventListener('click', () => this.callbacks.onUpgradeStructure(s.instanceId));
+      this.inspectorEl
+        .querySelector('#btn-demolish-struct')
+        ?.addEventListener('click', () => this.callbacks.onDemolishStructure(s.instanceId));
     }
   }
 }

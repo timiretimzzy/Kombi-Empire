@@ -1,4 +1,5 @@
 import './style.css';
+import type { RotationDeg } from './game/construction/manager';
 import { createSaveSnapshot } from './game/persistence/serializer';
 import {
   loadGameFromLocalStore,
@@ -6,8 +7,10 @@ import {
 } from './game/persistence/storage';
 import { HarareThreeScene } from './game/rendering/three/scene/harareThreeScene';
 import type { SelectionState3D } from './game/rendering/three/selection/raycastSelector';
+import type { InspectorCameraPreset } from './game/rendering/three/vehicles/vehicleInspector3d';
 import { SimulationEngine } from './game/simulation/engine';
 import type { SimSpeed } from './game/simulation/types';
+import { GarageModal, type GarageSlotTab } from './game/ui/garageModal';
 import { GameHud } from './game/ui/hud';
 
 export interface KombiPerfMetrics {
@@ -30,12 +33,23 @@ declare global {
       isReady: () => boolean;
       selectVehicle: (id: string, focusCamera?: boolean) => void;
       selectRank: (focusCamera?: boolean) => void;
+      selectStructure: (id: string, focusCamera?: boolean) => void;
       clearSelection: () => void;
       getSelection: () => SelectionState3D;
       saveNow: () => Promise<void>;
       setCameraView: (x: number, y: number, z: number, zoom: number, azimuthDeg?: number) => void;
       focusKombiCloseUp: (vehicleId: string, zoom?: number, azimuthDeg?: number) => void;
       setTimeMinutes: (minuteOfDay: number) => void;
+      // KE-D1 Garage, Construction & Rank Progression hooks
+      openGarage: (vehicleId?: string, mode?: 'inspect' | 'dealership') => void;
+      closeGarage: () => void;
+      setGarageSlot: (slot: GarageSlotTab) => void;
+      setInspectorAngle: (preset: InspectorCameraPreset, immediate?: boolean) => void;
+      enterBuildMode: (definitionId: string) => void;
+      setBuildPreview: (gx: number, gy: number, rotationDeg?: RotationDeg) => void;
+      confirmBuildAt: (gx: number, gy: number, rotationDeg?: RotationDeg) => boolean;
+      cancelBuildMode: () => void;
+      upgradeRank: () => boolean;
     };
   }
 }
@@ -45,9 +59,15 @@ class KombiEmpireApp {
   private readonly engine: SimulationEngine;
   private readonly threeScene: HarareThreeScene;
   private readonly hud: GameHud;
+  private readonly garageModal: GarageModal;
 
   private selection: SelectionState3D = { kind: null, id: null };
   private followingVehicleId: string | null = null;
+
+  // KE-D1 Interactive 3D Construction Mode State
+  private buildModeDefId: string | null = null;
+  private buildRotation: RotationDeg = 0;
+  private buildHoverTile: { x: number; y: number } = { x: 10, y: 10 };
 
   // Pointer & keyboard state
   private isDragging = false;
@@ -115,7 +135,90 @@ class KombiEmpireApp {
         this.hud.setFollowingVehicle(this.followingVehicleId);
         this.forceHudUpdate();
       },
+      onOpenGarage: (vehicleId) => {
+        this.cancelBuildMode();
+        const targetId =
+          vehicleId ??
+          (this.selection.kind === 'vehicle' && this.selection.id
+            ? this.selection.id
+            : undefined);
+        this.garageModal.open(targetId, 'inspect');
+      },
+      onStartBuildStructure: (definitionId) => {
+        this.enterBuildMode(definitionId);
+      },
+      onRotateBuildPreview: () => {
+        this.rotateBuildMode();
+      },
+      onCancelBuildMode: () => {
+        this.cancelBuildMode();
+      },
+      onUpgradeRank: () => {
+        const res = this.engine.upgradeCentralRank();
+        this.hud.showToast(res.ok ? res.message : res.error);
+        this.forceHudUpdate();
+      },
+      onUpgradeStructure: (structureId) => {
+        const res = this.engine.upgradePlacedStructure(structureId);
+        this.hud.showToast(res.ok ? res.message : res.error);
+        this.forceHudUpdate();
+      },
+      onDemolishStructure: (structureId) => {
+        const res = this.engine.demolishStructure(structureId);
+        this.hud.showToast(res.ok ? res.message : res.error);
+        if (res.ok && this.selection.kind === 'structure' && this.selection.id === structureId) {
+          this.selection = { kind: null, id: null };
+        }
+        this.forceHudUpdate();
+      },
       onSaveGame: () => this.saveGame(true),
+    });
+
+    this.garageModal = new GarageModal(hudRoot, {
+      getSnapshot: () => this.engine.getSnapshot(),
+      getAssets: () => this.threeScene.getAssets(),
+      onBuyVehicle: (archetypeId, routeId) => {
+        const res = this.engine.buyVehicle(archetypeId, routeId);
+        this.hud.showToast(res.ok ? res.message : res.error);
+        this.forceHudUpdate();
+      },
+      onSellVehicle: (vehicleId) => {
+        const res = this.engine.sellVehicle(vehicleId);
+        this.hud.showToast(res.ok ? res.message : res.error);
+        if (res.ok && this.selection.id === vehicleId) {
+          this.selection = { kind: null, id: null };
+        }
+        this.forceHudUpdate();
+      },
+      onInstallComponent: (vehicleId, componentId) => {
+        const res = this.engine.buyAndInstallVehicleComponent(vehicleId, componentId);
+        this.hud.showToast(res.ok ? res.message : res.error);
+        this.forceHudUpdate();
+      },
+      onApplyPaint: (vehicleId, preset) => {
+        const res = this.engine.customizeVehiclePaint(
+          vehicleId,
+          preset.primaryColor,
+          preset.stripeColor,
+          preset.accentColor,
+          preset.id
+        );
+        this.hud.showToast(res.ok ? res.message : res.error);
+        this.forceHudUpdate();
+      },
+      onRepairVehicle: (vehicleId) => {
+        const res = this.engine.repairVehicle(vehicleId);
+        this.hud.showToast(res.ok ? res.message : res.error);
+        this.forceHudUpdate();
+      },
+      onRefuelVehicle: (vehicleId) => {
+        const res = this.engine.refuelVehicle(vehicleId);
+        this.hud.showToast(res.ok ? res.message : res.error);
+        this.forceHudUpdate();
+      },
+      onClose: () => {
+        this.forceHudUpdate();
+      },
     });
 
     this.bindEvents();
@@ -129,6 +232,7 @@ class KombiEmpireApp {
     await this.threeScene.initialize(this.engine.map, this.engine.getSnapshot());
     document.getElementById('loading-overlay')?.classList.add('done');
     this.forceHudUpdate();
+    this.lastFrameTime = performance.now();
     requestAnimationFrame(this.frameLoop);
   }
 
@@ -158,6 +262,87 @@ class KombiEmpireApp {
         this.hud.showToast('Unable to save in this browser context');
       }
     }
+  }
+
+  private enterBuildMode(definitionId: string): void {
+    this.buildModeDefId = definitionId;
+    this.buildRotation = 0;
+    this.selection = { kind: null, id: null };
+    this.followingVehicleId = null;
+    this.hud.setFollowingVehicle(null);
+    this.syncBuildPreview();
+    this.forceHudUpdate();
+  }
+
+  private rotateBuildMode(): void {
+    if (!this.buildModeDefId) return;
+    this.buildRotation = (((this.buildRotation + 90) % 360) as RotationDeg);
+    this.syncBuildPreview();
+  }
+
+  private cancelBuildMode(): void {
+    if (!this.buildModeDefId) return;
+    this.buildModeDefId = null;
+    this.threeScene.updateBuildPreview(null);
+    this.hud.setBuildBanner({
+      active: false,
+      definitionId: null,
+      rotationDeg: 0,
+      valid: false,
+    });
+    this.forceHudUpdate();
+  }
+
+  private syncBuildPreview(): void {
+    if (!this.buildModeDefId) {
+      this.threeScene.updateBuildPreview(null);
+      return;
+    }
+    const validation = this.engine.validatePlacement(
+      this.buildModeDefId,
+      this.buildHoverTile.x,
+      this.buildHoverTile.y,
+      this.buildRotation
+    );
+    this.threeScene.updateBuildPreview({
+      active: true,
+      definitionId: this.buildModeDefId,
+      originX: this.buildHoverTile.x,
+      originY: this.buildHoverTile.y,
+      rotationDeg: this.buildRotation,
+      valid: validation.valid,
+    });
+    this.hud.setBuildBanner({
+      active: true,
+      definitionId: this.buildModeDefId,
+      rotationDeg: this.buildRotation,
+      valid: validation.valid,
+      reason: validation.reason,
+    });
+  }
+
+  private confirmBuildAt(
+    gx: number,
+    gy: number,
+    rotationDeg: RotationDeg = this.buildRotation
+  ): boolean {
+    if (!this.buildModeDefId) return false;
+    const res = this.engine.constructStructure(
+      this.buildModeDefId,
+      gx,
+      gy,
+      rotationDeg
+    );
+    this.hud.showToast(res.ok ? res.message : res.error);
+    if (res.ok && res.data) {
+      this.cancelBuildMode();
+      this.hud.closeDrawer();
+      this.selection = { kind: 'structure', id: res.data.instanceId };
+      this.forceHudUpdate();
+      return true;
+    }
+    this.syncBuildPreview();
+    return false;
   }
 
   private selectVehicle(vehicleId: string, focusCamera: boolean): void {
@@ -191,6 +376,25 @@ class KombiEmpireApp {
     this.forceHudUpdate();
   }
 
+  private selectStructure(structureId: string, focusCamera: boolean): void {
+    const struct = this.engine
+      .getSnapshot()
+      .placedStructures.find((s) => s.instanceId === structureId);
+    if (!struct) return;
+    this.selection = { kind: 'structure', id: structureId };
+    this.followingVehicleId = null;
+    this.hud.setFollowingVehicle(null);
+    if (focusCamera) {
+      this.threeScene.cameraController.focusOnGrid(
+        struct.gridX + 1,
+        struct.gridY + 1,
+        false,
+        1.85
+      );
+    }
+    this.forceHudUpdate();
+  }
+
   private forceHudUpdate(): void {
     this.hud.update(this.engine.getSnapshot(), this.selection);
   }
@@ -201,7 +405,12 @@ class KombiEmpireApp {
 
   private bindEvents(): void {
     window.addEventListener('resize', this.handleResize);
-    this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    this.canvas.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      if (this.buildModeDefId) {
+        this.cancelBuildMode();
+      }
+    });
 
     this.canvas.addEventListener('pointerdown', (e) => {
       this.canvas.setPointerCapture(e.pointerId);
@@ -260,8 +469,17 @@ class KombiEmpireApp {
         this.lastPointerX = e.clientX;
         this.lastPointerY = e.clientY;
       } else if (this.threeScene.getReadyState()) {
-        const hover = this.threeScene.pickAt(e.clientX, e.clientY);
-        this.canvas.classList.toggle('pointer-hover', Boolean(hover.kind));
+        if (this.buildModeDefId) {
+          const tile = this.threeScene.pickGroundTileAt(e.clientX, e.clientY);
+          if (tile) {
+            this.buildHoverTile = tile;
+            this.syncBuildPreview();
+          }
+          this.canvas.classList.add('pointer-hover');
+        } else {
+          const hover = this.threeScene.pickAt(e.clientX, e.clientY);
+          this.canvas.classList.toggle('pointer-hover', Boolean(hover.kind));
+        }
       }
     });
 
@@ -277,11 +495,22 @@ class KombiEmpireApp {
         this.isRotating = false;
         this.canvas.classList.remove('dragging');
         if (wasClick) {
+          if (this.buildModeDefId) {
+            const tile = this.threeScene.pickGroundTileAt(e.clientX, e.clientY);
+            if (tile) {
+              this.buildHoverTile = tile;
+              this.confirmBuildAt(tile.x, tile.y, this.buildRotation);
+            }
+            return;
+          }
+
           const hit = this.threeScene.pickAt(e.clientX, e.clientY);
           if (hit.kind === 'vehicle' && hit.id) {
             this.selectVehicle(hit.id, false);
           } else if (hit.kind === 'rank') {
             this.selectRank(false);
+          } else if (hit.kind === 'structure' && hit.id) {
+            this.selectStructure(hit.id, false);
           } else {
             this.selection = { kind: null, id: null };
             this.followingVehicleId = null;
@@ -311,6 +540,19 @@ class KombiEmpireApp {
       }
       this.pressedKeys.add(e.code);
 
+      if (e.code === 'Escape') {
+        if (this.garageModal.getIsOpen()) {
+          this.garageModal.close();
+          return;
+        }
+        if (this.buildModeDefId) {
+          this.cancelBuildMode();
+          return;
+        }
+      }
+
+      if (this.garageModal.getIsOpen()) return;
+
       if (e.code === 'Space') {
         e.preventDefault();
         this.engine.togglePause();
@@ -332,9 +574,13 @@ class KombiEmpireApp {
       } else if (e.code === 'KeyE') {
         this.threeScene.cameraController.rotateByDegrees(45);
       } else if (e.code === 'KeyR') {
-        this.followingVehicleId = null;
-        this.hud.setFollowingVehicle(null);
-        this.threeScene.cameraController.resetView(window.innerWidth);
+        if (this.buildModeDefId) {
+          this.rotateBuildMode();
+        } else {
+          this.followingVehicleId = null;
+          this.hud.setFollowingVehicle(null);
+          this.threeScene.cameraController.resetView(window.innerWidth);
+        }
       }
     });
 
@@ -368,6 +614,8 @@ class KombiEmpireApp {
       selectVehicle: (id: string, focusCamera = true) =>
         this.selectVehicle(id, focusCamera),
       selectRank: (focusCamera = true) => this.selectRank(focusCamera),
+      selectStructure: (id: string, focusCamera = true) =>
+        this.selectStructure(id, focusCamera),
       clearSelection: () => {
         this.selection = { kind: null, id: null };
         this.followingVehicleId = null;
@@ -396,7 +644,33 @@ class KombiEmpireApp {
       setTimeMinutes: (minuteOfDay: number) => {
         const cur = this.engine.getClock().getState();
         this.engine.getClock().setState({ ...cur, minuteOfDay });
+        this.threeScene.renderer.shadowMap.needsUpdate = true;
         this.forceHudUpdate();
+      },
+      openGarage: (vehicleId, mode = 'inspect') => {
+        this.cancelBuildMode();
+        this.garageModal.open(vehicleId, mode);
+      },
+      closeGarage: () => this.garageModal.close(),
+      setGarageSlot: (slot) => this.garageModal.setSlot(slot),
+      setInspectorAngle: (preset, immediate = true) =>
+        this.garageModal.setCameraPreset(preset, immediate),
+      enterBuildMode: (definitionId) => {
+        this.hud.openBuildDrawer();
+        this.enterBuildMode(definitionId);
+      },
+      setBuildPreview: (gx, gy, rotationDeg = 0) => {
+        this.buildHoverTile = { x: gx, y: gy };
+        this.buildRotation = rotationDeg;
+        this.syncBuildPreview();
+      },
+      confirmBuildAt: (gx, gy, rotationDeg = 0) =>
+        this.confirmBuildAt(gx, gy, rotationDeg),
+      cancelBuildMode: () => this.cancelBuildMode(),
+      upgradeRank: () => {
+        const res = this.engine.upgradeCentralRank();
+        this.forceHudUpdate();
+        return res.ok;
       },
     };
   }
@@ -407,20 +681,21 @@ class KombiEmpireApp {
     const dtSeconds = Math.max(0, Math.min(0.1, rawDtMs / 1000));
     this.elapsedSeconds += dtSeconds;
 
-    // Keyboard WASD / Arrow smooth pan
-    const panRate = 24 * dtSeconds;
-    let rightDelta = 0;
-    let forwardDelta = 0;
-    if (this.pressedKeys.has('KeyA') || this.pressedKeys.has('ArrowLeft')) rightDelta -= panRate;
-    if (this.pressedKeys.has('KeyD') || this.pressedKeys.has('ArrowRight')) rightDelta += panRate;
-    if (this.pressedKeys.has('KeyW') || this.pressedKeys.has('ArrowUp')) forwardDelta += panRate;
-    if (this.pressedKeys.has('KeyS') || this.pressedKeys.has('ArrowDown')) forwardDelta -= panRate;
-    if (rightDelta !== 0 || forwardDelta !== 0) {
-      if (this.followingVehicleId) {
-        this.followingVehicleId = null;
-        this.hud.setFollowingVehicle(null);
+    if (!this.garageModal.getIsOpen()) {
+      const panRate = 24 * dtSeconds;
+      let rightDelta = 0;
+      let forwardDelta = 0;
+      if (this.pressedKeys.has('KeyA') || this.pressedKeys.has('ArrowLeft')) rightDelta -= panRate;
+      if (this.pressedKeys.has('KeyD') || this.pressedKeys.has('ArrowRight')) rightDelta += panRate;
+      if (this.pressedKeys.has('KeyW') || this.pressedKeys.has('ArrowUp')) forwardDelta += panRate;
+      if (this.pressedKeys.has('KeyS') || this.pressedKeys.has('ArrowDown')) forwardDelta -= panRate;
+      if (rightDelta !== 0 || forwardDelta !== 0) {
+        if (this.followingVehicleId) {
+          this.followingVehicleId = null;
+          this.hud.setFollowingVehicle(null);
+        }
+        this.threeScene.cameraController.panByAxes(rightDelta, forwardDelta);
       }
-      this.threeScene.cameraController.panByAxes(rightDelta, forwardDelta);
     }
 
     // 1. Tick authoritative pure TypeScript simulation
@@ -459,25 +734,27 @@ class KombiEmpireApp {
 
     // 5. Real WebGL Performance & Memory Telemetry
     this.totalFrames += 1;
-    if (rawDtMs > 0 && rawDtMs < 250) {
+    if (rawDtMs > 0 && rawDtMs < 2000) {
       this.frameTimesMs.push(rawDtMs);
       if (this.frameTimesMs.length > 60) {
         this.frameTimesMs.shift();
       }
-      const avgMs =
-        this.frameTimesMs.reduce((a, b) => a + b, 0) / this.frameTimesMs.length;
-      const info = this.threeScene.renderer.info;
-      window.__KOMBI_PERF__ = {
-        fps: Math.round(1000 / Math.max(1, avgMs)),
-        avgFrameMs: Number(avgMs.toFixed(2)),
-        frameCount: this.totalFrames,
-        lastTickMs: Number(simElapsedMs.toFixed(3)),
-        drawCalls: info.render.calls,
-        triangles: info.render.triangles,
-        geometries: info.memory.geometries,
-        textures: info.memory.textures,
-      };
     }
+    const avgMs =
+      this.frameTimesMs.length > 0
+        ? this.frameTimesMs.reduce((a, b) => a + b, 0) / this.frameTimesMs.length
+        : Math.max(16.6, rawDtMs);
+    const info = this.threeScene.renderer.info;
+    window.__KOMBI_PERF__ = {
+      fps: Math.round(1000 / Math.max(1, avgMs)),
+      avgFrameMs: Number(avgMs.toFixed(2)),
+      frameCount: this.totalFrames,
+      lastTickMs: Number(simElapsedMs.toFixed(3)),
+      drawCalls: info.render.calls,
+      triangles: info.render.triangles,
+      geometries: info.memory.geometries,
+      textures: info.memory.textures,
+    };
 
     requestAnimationFrame(this.frameLoop);
   };
