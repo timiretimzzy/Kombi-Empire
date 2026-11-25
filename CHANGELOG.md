@@ -5,6 +5,21 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Refined — Assignment KE-D1-VR (Hero Vehicle Visual Refinement)
+- **Full Sculpted Re-authoring of All 3 Toyota HiAce Generations in Blender 4.2.16 LTS (`build_kombis_modular.py`):**
+  - Replaced blocky low-poly shells with Catmull-Clark subdivided automotive bodies featuring compound tumblehome curvature, boolean-carved semicircular wheel wells with inner arch liners & sculpted eyebrow lips, recessed flush windshields & side windows with rubber gaskets/mullions, detailed visible RHD interiors (multi-tier dashboard, 3-spoke steering wheel, gear shifter, door trim cards, sculpted seats with twin chrome headrest posts), and properly oriented front & rear `AEK 4821` registration plates.
+  - `hiace_old_h100.glb` (`10,362` tris, `593.6 KB`): bulbous cab-over H100 High-Roof with chrome slatted grille, square halogens + wrap-around amber corners, deep black bumper, twin roof brow lamps, twin upper skylights, vertical B-pillar vent, and 2 large rounded side windows.
+  - `hiace_standard_h200.glb` (`10,943` tris, `622.5 KB`): long-wheelbase `5.32 m` H200 Siyaya with stepped nose, 2-bar chrome grille, tall crystal headlights, stepped cab door glass, swept leading passenger glass across 4 sliding bays, stainless side step rail, chrome mirrors, and realistic metallic-satin lime paint (`#5DA62A`).
+  - `hiace_newer_quantum.glb` (`12,070` tris, `710.5 KB`): true semi-bonnet modern Quantum (`5.26 m L × 1.92 m W × 2.02 m H`) with forward front axle, swept angular LED DRL headlights, two-tier chrome wing bar + wide gloss-black trapezoid grille, tall vertical fog/DRL cheek bezels, 3-pane executive glasshouse, roof antenna, and rear roof spoiler with red third brake light.
+- **Revolved 32-Segment Automotive Wheels & Accessory Refinement:**
+  - Re-authored `wheel_steel.glb` (`2,084` tris), `wheel_alloy.glb` (`2,484` tris, deep-dish chrome + whitewall ring), and `wheel_premium.glb` (`2,412` tris, 10-spoke bi-tone machined executive alloy + ventilated brake disc & caliper) with contoured bulging sidewalls, tread grooves, concave rim dishes, hubs, and lug nuts.
+- **Automotive PBR Shading, Studio IBL & Wheel Instancing (`modularKombiAssembler.ts`, `vehicleInspector3d.ts`, `harareThreeScene.ts`):**
+  - Upgraded body paint (`Kombi_PrimaryPaint`, `Kombi_StripePaint`) and cabin glass (`Kombi_Glass`) to `MeshPhysicalMaterial` with automotive clearcoat & studio/city `RoomEnvironment` PMREM reflections, and separated static/component meshes into Matte Rubber vs Gleaming Chrome (`metalness: 0.96`) vs true Emissive buckets (fixing glTF default `emissiveIntensity = 1` on black-emissive materials).
+  - Mounted all 4 wheels per kombi via `THREE.InstancedMesh` (2 draw calls total per kombi instead of 8), maintaining **103 draw calls** on Desktop Chrome & Firefox and **87 draw calls** on Mobile Viewport Chrome (well below the `< 120` performance budget).
+  - Extended 3D Inspection Studio camera presets to 6 angles (`Front | Front 3/4 | Side | Rear 3/4 | Rear | Interior`, Perspective + Orthographic) and added a 3-van side-by-side comparison showcase mode without redesigning the Garage UI.
+- **Visual Verification & Session Report:**
+  - Added Blender Cycles 3-generation comparison harness (`render_ke_d1_vr_previews.py` → 4 source comparison renders) and Playwright live-WebGL evidence capture (`tests/browser/ke_d1_vr_vehicles.spec.ts` → 22 browser screenshots across all 6 views × 3 generations + comparison sheets + city close-up), documented in `docs/reports/KE-D1-VR_SESSION_REPORT.md`.
+
 ### Added & Optimized — Assignment KE-D1 (Modular Vehicles, 3D Inspection, World Construction & Draw-Call Optimization)
 - **Three Distinct Blender-Modeled Toyota HiAce Generations (`build_kombis_modular.py`):**
   - `hiace_old_h100.glb` (1998 H100 High-Roof — flat nose, matte bumper, amber corners, domed roof + twin brow lamps).

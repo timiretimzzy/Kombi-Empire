@@ -1,13 +1,13 @@
-# 06 — Asset & Dependency Register (`KE-D1`)
+# 06 — Asset & Dependency Register (`KE-D1` / `KE-D1-VR`)
 
 Every runtime dependency, dev dependency, 3D model (31 `.glb` assets + editable `.blend` sources), and authored PNG texture in **Kombi Empire** is tracked below with verified provenance and license.
 
 ## 1. Runtime Dependencies
 | Package | Version (Pinned) | License | Justification |
 | --- | --- | --- | --- |
-| `three` | `0.187.0` | MIT | Approved WebGL 3D renderer, OrthographicCamera, GLTFLoader, AnimationMixer, Raycaster, PCFSoftShadowMap, BufferGeometryUtils (ADR-005) |
+| `three` | `0.187.0` | MIT | Approved WebGL 3D renderer, OrthographicCamera, GLTFLoader, RoomEnvironment/PMREMGenerator, AnimationMixer, Raycaster, PCFSoftShadowMap, BufferGeometryUtils (ADR-005) |
 
-*No new runtime or dev npm dependencies were introduced in `KE-D1`.*
+*No new runtime or dev npm dependencies were introduced in `KE-D1` or `KE-D1-VR`.*
 
 ## 2. Development & Testing Dependencies
 | Package | Version | License | Justification |
@@ -26,23 +26,24 @@ Every runtime dependency, dev dependency, 3D model (31 `.glb` assets + editable 
 ## 4. Authored 3D Models (31 Original Blender `.blend` + glTF 2.0 `.glb` Exports)
 *All 31 3D models are originally authored in Blender 4.2.16 LTS for Kombi Empire with zero copyrighted third-party meshes and zero AI-generated assets.*
 
-### 4.1 Hero Modular Toyota HiAce Fleet (`assets/source/blender/scripts/build_kombis_modular.py`)
-| Asset ID | Category | Editable Source (`.blend`) | Runtime Asset (`.glb`) | Tris / Size | Author / License |
+### 4.1 Hero Modular Toyota HiAce Fleet (`assets/source/blender/scripts/build_kombis_modular.py` — Refined in `KE-D1-VR`)
+*Preview Cycles verification harness: `assets/source/blender/scripts/render_ke_d1_vr_previews.py`.*
+| Asset ID | Category | Editable Source (`.blend`) | Runtime Asset (`.glb`) | Tris / Mats / Size | Author / License |
 | --- | --- | --- | --- | --- | --- |
-| `hiace_old_h100` | Hero Vehicle (1998 H100) | `assets/source/blender/vehicles/hiace_old_h100.blend` | `public/assets/models/vehicles/hiace_old_h100.glb` | 2,692 / 197.6 KB | Original Kombi Empire Asset |
-| `hiace_standard_h200` | Hero Vehicle (2007 H200 Siyaya) | `assets/source/blender/vehicles/hiace_standard_h200.blend` | `public/assets/models/vehicles/hiace_standard_h200.glb` | 3,128 / 229.6 KB | Original Kombi Empire Asset |
-| `hiace_newer_quantum` | Hero Vehicle (2018+ Quantum) | `assets/source/blender/vehicles/hiace_newer_quantum.blend` | `public/assets/models/vehicles/hiace_newer_quantum.glb` | 4,628 / 341.9 KB | Original Kombi Empire Asset |
+| `hiace_old_h100` | Hero Vehicle (1998 H100 High-Roof) | `assets/source/blender/vehicles/hiace_old_h100.blend` | `public/assets/models/vehicles/hiace_old_h100.glb` | 10,362 / 19 / 593.6 KB | Original Kombi Empire Asset |
+| `hiace_standard_h200` | Hero Vehicle (2007 H200 Siyaya / Commuter) | `assets/source/blender/vehicles/hiace_standard_h200.blend` | `public/assets/models/vehicles/hiace_standard_h200.glb` | 10,943 / 19 / 622.5 KB | Original Kombi Empire Asset |
+| `hiace_newer_quantum` | Hero Vehicle (2018+ Quantum Semi-Bonnet) | `assets/source/blender/vehicles/hiace_newer_quantum.blend` | `public/assets/models/vehicles/hiace_newer_quantum.glb` | 12,070 / 20 / 710.5 KB | Original Kombi Empire Asset |
 
-### 4.2 Swappable 3D Modular Vehicle Components
-| Asset ID | Category | Editable Source (`.blend`) | Runtime Asset (`.glb`) | Tris / Size | Author / License |
+### 4.2 Swappable 3D Modular Vehicle Components (`KE-D1-VR` Revolved Automotive Wheels & Accessories)
+| Asset ID | Category | Editable Source (`.blend`) | Runtime Asset (`.glb`) | Tris / Mats / Size | Author / License |
 | --- | --- | --- | --- | --- | --- |
-| `wheel_steel` | Wheel Component | `assets/source/blender/components/wheel_steel.blend` | `public/assets/models/components/wheel_steel.glb` | 956 / 37.0 KB | Original Kombi Empire Asset |
-| `wheel_alloy` | Deep-Dish Whitewall Alloy | `assets/source/blender/components/wheel_alloy.blend` | `public/assets/models/components/wheel_alloy.glb` | 1,204 / 48.1 KB | Original Kombi Empire Asset |
-| `wheel_premium` | Bi-Tone Executive Alloy | `assets/source/blender/components/wheel_premium.blend` | `public/assets/models/components/wheel_premium.glb` | 1,284 / 56.2 KB | Original Kombi Empire Asset |
-| `roof_rack` | Utility Roof Rack & Spare | `assets/source/blender/components/roof_rack.blend` | `public/assets/models/components/roof_rack.glb` | 460 / 28.4 KB | Original Kombi Empire Asset |
-| `roof_expedition` | Expedition Basket & LED Bar | `assets/source/blender/components/roof_expedition.blend` | `public/assets/models/components/roof_expedition.glb` | 596 / 37.2 KB | Original Kombi Empire Asset |
-| `bumper_nudge` | Chrome Nudge Bar | `assets/source/blender/components/bumper_nudge.blend` | `public/assets/models/components/bumper_nudge.glb` | 188 / 11.1 KB | Original Kombi Empire Asset |
-| `bumper_guard` | Matte-Black Bullbar & LEDs | `assets/source/blender/components/bumper_guard.blend` | `public/assets/models/components/bumper_guard.glb` | 220 / 19.0 KB | Original Kombi Empire Asset |
+| `wheel_steel` | Stamped Commercial Steel Wheel (32-seg revolved) | `assets/source/blender/components/wheel_steel.blend` | `public/assets/models/components/wheel_steel.glb` | 2,084 / 4 / 80.7 KB | Original Kombi Empire Asset |
+| `wheel_alloy` | Deep-Dish Chrome Whitewall Alloy (32-seg revolved) | `assets/source/blender/components/wheel_alloy.blend` | `public/assets/models/components/wheel_alloy.glb` | 2,484 / 4 / 93.4 KB | Original Kombi Empire Asset |
+| `wheel_premium` | 10-Spoke Bi-Tone Machined Executive Alloy + Brake Disc | `assets/source/blender/components/wheel_premium.blend` | `public/assets/models/components/wheel_premium.glb` | 2,412 / 4 / 106.9 KB | Original Kombi Empire Asset |
+| `roof_rack` | Utility Roof Rack & Spare Tyre | `assets/source/blender/components/roof_rack.blend` | `public/assets/models/components/roof_rack.glb` | 536 / 5 / 32.4 KB | Original Kombi Empire Asset |
+| `roof_expedition` | Expedition Basket & LED Bar | `assets/source/blender/components/roof_expedition.blend` | `public/assets/models/components/roof_expedition.glb` | 668 / 4 / 41.2 KB | Original Kombi Empire Asset |
+| `bumper_nudge` | Chrome Tubular Nudge Bar | `assets/source/blender/components/bumper_nudge.blend` | `public/assets/models/components/bumper_nudge.glb` | 276 / 2 / 15.2 KB | Original Kombi Empire Asset |
+| `bumper_guard` | Matte-Black Bullbar & Twin LED Pods | `assets/source/blender/components/bumper_guard.blend` | `public/assets/models/components/bumper_guard.glb` | 356 / 3 / 26.9 KB | Original Kombi Empire Asset |
 
 ### 4.3 Central Rank Visual Progression (Level 1 → Level 2 → Level 3) & Buildable Structures
 | Asset ID | Category | Editable Source (`.blend`) | Runtime Asset (`.glb`) | Tris / Size | Author / License |
