@@ -25,7 +25,16 @@ export interface SimNotification {
   id: string;
   day: number;
   timeText: string;
-  category: 'revenue' | 'operations' | 'rank' | 'info' | 'construction';
+  category:
+    | 'revenue'
+    | 'operations'
+    | 'rank'
+    | 'info'
+    | 'construction'
+    | 'staff'
+    | 'finance'
+    | 'event'
+    | 'progression';
   message: string;
 }
 

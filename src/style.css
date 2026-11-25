@@ -2250,19 +2250,25 @@ body,
     left: 8px;
     right: 8px;
     flex-direction: row;
-    justify-content: space-between;
+    justify-content: flex-start;
+    overflow-x: auto;
+    scrollbar-width: none;
     padding: 4px;
     gap: 2px;
     border-left: 2px solid var(--ke-charcoal-deep);
     border-top: 3px solid var(--ke-terracotta);
   }
 
+  .hud-nav-rail::-webkit-scrollbar {
+    display: none;
+  }
+
   .nav-btn {
-    flex: 1;
+    flex: 1 0 54px;
     width: auto;
-    min-width: 0;
+    min-width: 52px;
     height: 48px;
-    padding: 2px 1px;
+    padding: 2px 4px;
     border-left: none;
     border-bottom: 3px solid transparent;
     gap: 3px;
@@ -2642,4 +2648,259 @@ body,
   .city-transport-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+
+/* --- KE-D4 STAFF RECRUITMENT, SHIFTS, FATIGUE & INCIDENTS UI (KE-VD1 Compliant) --- */
+.nav-btn {
+  position: relative;
+}
+
+.nav-alert-badge {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--ke-status-danger);
+  color: var(--ke-ivory-bright);
+  font-family: var(--ke-font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}
+
+.nav-alert-badge.hidden {
+  display: none;
+}
+
+.drawer-subtabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.subtab-btn {
+  padding: 7px 6px;
+  border-radius: var(--ke-radius-xs);
+  border: 1px solid var(--ke-border-light-strong);
+  background: var(--ke-ivory-soft);
+  color: var(--ke-text-on-light-secondary);
+  font-family: var(--ke-font-display);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+}
+
+.subtab-btn.active {
+  background: var(--ke-charcoal);
+  border-color: var(--ke-charcoal);
+  color: var(--ke-amber);
+}
+
+.staff-card {
+  padding: 10px 12px;
+  border-radius: var(--ke-radius-sm);
+  background: var(--ke-ivory-bright);
+  border: 1px solid var(--ke-border-light);
+  border-left: 4px solid var(--ke-charcoal);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-bottom: 8px;
+}
+
+.staff-card.incident-open {
+  border-left-color: var(--ke-status-danger);
+  background: #fff7f4;
+}
+
+.staff-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.staff-card-head strong {
+  font-family: var(--ke-font-display);
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--ke-text-on-light);
+  margin-right: 6px;
+}
+
+.staff-role-pill {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: var(--ke-radius-xs);
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: capitalize;
+  background: var(--ke-ivory-soft);
+  color: var(--ke-text-on-light);
+}
+
+.staff-role-pill.role-driver {
+  background: var(--ke-amber-tint);
+  color: var(--ke-status-warning-ink);
+}
+
+.staff-role-pill.role-conductor {
+  background: var(--ke-green-tint);
+  color: var(--ke-green-deep);
+}
+
+.staff-role-pill.role-mechanic {
+  background: #e8e2d8;
+  color: var(--ke-terracotta-deep);
+}
+
+.staff-wage-tag {
+  font-family: var(--ke-font-mono);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ke-terracotta-deep);
+}
+
+.staff-status-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--ke-text-on-light-secondary);
+}
+
+.status-staff-working {
+  background: var(--ke-green-tint);
+  color: var(--ke-green-deep);
+}
+
+.status-staff-available,
+.status-staff-resting {
+  background: var(--ke-amber-tint);
+  color: var(--ke-status-warning-ink);
+}
+
+.status-staff-fatigued,
+.status-staff-suspended {
+  background: rgba(181, 58, 45, 0.16);
+  color: var(--ke-status-danger);
+}
+
+.status-staff-off_shift {
+  background: #e6dfd2;
+  color: var(--ke-text-on-light-secondary);
+}
+
+.staff-traits-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.staff-trait-chip {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: var(--ke-radius-xs);
+  background: var(--ke-ivory-soft);
+  border: 1px solid var(--ke-border-light);
+  color: var(--ke-text-on-light);
+}
+
+.staff-fatigue-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--ke-text-on-light-secondary);
+}
+
+.staff-fatigue-row .meter-track {
+  flex: 1;
+}
+
+.staff-fatigue-row strong {
+  font-family: var(--ke-font-mono);
+  font-size: 12px;
+  color: var(--ke-text-on-light);
+}
+
+.staff-attrs-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+  font-size: 13px;
+  color: var(--ke-text-on-light-secondary);
+}
+
+.staff-attrs-grid b {
+  color: var(--ke-text-on-light);
+  font-family: var(--ke-font-mono);
+}
+
+.staff-controls-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.staff-assign-select {
+  flex: 1;
+  min-width: 120px;
+  padding: 5px 8px;
+  border-radius: var(--ke-radius-xs);
+  border: 1px solid var(--ke-border-light-strong);
+  background: #ffffff;
+  color: var(--ke-text-on-light);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.staff-depot-note {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ke-status-positive-ink);
+  width: 100%;
+}
+
+.staff-resolved-section {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--ke-border-light);
+}
+
+.staff-resolved-section h4 {
+  font-family: var(--ke-font-display);
+  font-size: 15px;
+  margin-bottom: 6px;
+  color: var(--ke-text-on-light);
+}
+
+.staff-resolved-row {
+  font-size: 13px;
+  color: var(--ke-text-on-light-secondary);
+  padding: 4px 0;
+}
+
+.crew-warning-note {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ke-status-danger);
+  background: rgba(181, 58, 45, 0.1);
+  padding: 4px 7px;
+  border-radius: var(--ke-radius-xs);
+}
+
+.crew-effect-note {
+  font-family: var(--ke-font-mono);
+  font-size: 12px;
+  color: var(--ke-status-positive-ink);
 }

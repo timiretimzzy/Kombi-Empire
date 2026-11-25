@@ -9,7 +9,12 @@ import {
   getNextRankUpgradeSpec,
   type RotationDeg,
 } from '../construction/manager';
-import { getStaffDailyWages } from '../employees/roster';
+import {
+  computeVehicleCrewEffects,
+  STAFF_CONFIG,
+  TRAIT_LABELS,
+} from '../employees/staffManager';
+import type { ShiftPattern } from '../employees/types';
 import type { SelectionState3D as SelectionState } from '../rendering/three/selection/raycastSelector';
 import type { SimulationSnapshot } from '../simulation/engine';
 import {
@@ -27,7 +32,8 @@ import { getVehicleArchetype } from '../vehicles/catalog';
 import { getComponentById } from '../vehicles/components';
 import { ICONS } from './icons';
 
-export type NavTab = 'city' | 'fleet' | 'routes' | 'rank' | 'finance' | 'build';
+export type NavTab = 'city' | 'fleet' | 'routes' | 'staff' | 'rank' | 'finance' | 'build';
+export type StaffSubTab = 'roster' | 'recruit' | 'incidents';
 
 export interface ActiveBuildBannerState {
   active: boolean;
@@ -60,6 +66,14 @@ export interface HudCallbacks {
   onUpgradeRank: () => void;
   onUpgradeStructure: (structureId: string) => void;
   onDemolishStructure: (structureId: string) => void;
+  onHireCandidate: (candidateId: string) => void;
+  onRejectCandidate: (candidateId: string) => void;
+  onRefreshCandidates: () => void;
+  onDismissEmployee: (employeeId: string) => void;
+  onAssignEmployee: (employeeId: string, vehicleId: string | null) => void;
+  onSetEmployeeShift: (employeeId: string, shift: ShiftPattern) => void;
+  onRestEmployee: (employeeId: string) => void;
+  onResolveIncident: (incidentId: string, optionId: string) => void;
   onSaveGame: () => Promise<void>;
 }
 
@@ -67,6 +81,7 @@ export class GameHud {
   private readonly root: HTMLElement;
   private readonly callbacks: HudCallbacks;
   private activeTab: NavTab = 'city';
+  private activeStaffSubTab: StaffSubTab = 'roster';
   private followingVehicleId: string | null = null;
   private routeOverlayEnabled = true;
   private saveBannerText = '';
@@ -312,6 +327,11 @@ export class GameHud {
           <span class="nav-icon">${ICONS.route}</span>
           <span class="nav-label">Routes</span>
         </button>
+        <button class="nav-btn" data-tab="staff" title="Staff, Shifts & Payroll" data-testid="nav-staff">
+          <span class="nav-icon">${ICONS.staff}</span>
+          <span class="nav-label">Staff</span>
+          <span class="nav-alert-badge hidden" id="nav-staff-badge" data-testid="nav-staff-badge">0</span>
+        </button>
         <button class="nav-btn" data-tab="rank" title="Central Commuter Rank" data-testid="nav-rank">
           <span class="nav-icon">${ICONS.rank}</span>
           <span class="nav-label">Rank</span>
@@ -490,8 +510,23 @@ export class GameHud {
       this.saveStatusEl.textContent = this.saveBannerText;
     }
 
+    const staffBadgeEl = this.root.querySelector('#nav-staff-badge');
+    if (staffBadgeEl) {
+      const openCount = snapshot.openIncidentCount;
+      staffBadgeEl.textContent = String(openCount);
+      staffBadgeEl.classList.toggle('hidden', openCount <= 0);
+    }
+
     this.renderDrawerIfNeeded(snapshot, selection);
     this.renderInspectorIfNeeded(snapshot, selection);
+  }
+
+  public openStaffDrawer(subTab: StaffSubTab = 'roster'): void {
+    this.activeTab = 'staff';
+    this.activeStaffSubTab = subTab;
+    this.lastDrawerKey = '';
+    this.drawerEl.classList.remove('hidden');
+    this.updateNavStyles();
   }
 
   private renderDrawerIfNeeded(
@@ -505,6 +540,8 @@ export class GameHud {
 
     const key =
       this.activeTab +
+      ':' +
+      this.activeStaffSubTab +
       '|' +
       selection.kind +
       ':' +
@@ -526,7 +563,15 @@ export class GameHud {
       '|' +
       snapshot.routeStates.map((r) => `${r.routeId}:${r.owned ? 1 : 0}:${r.currentFare.toFixed(2)}:${r.tripsCompleted}:${r.passengersServedToday}`).join(',') +
       '|' +
-      snapshot.fleet.map((v) => `${v.id}:${v.assignedRouteId}:${v.status}:${v.awaitingDispatch ? 1 : 0}:${v.passengersOnBoard}`).join(',');
+      snapshot.fleet.map((v) => `${v.id}:${v.assignedRouteId}:${v.status}:${v.awaitingDispatch ? 1 : 0}:${v.passengersOnBoard}:${v.driverId ?? ''}:${v.conductorId ?? ''}`).join(',') +
+      '|' +
+      snapshot.employees.map((e) => `${e.id}:${e.assignedVehicleId ?? ''}:${e.shift}:${e.status}:${Math.round(e.fatigue)}:${Math.round(e.morale)}:${e.dailyWage}`).join(',') +
+      '|' +
+      snapshot.staffState.candidates.map((c) => c.candidateId).join(',') +
+      '|' +
+      snapshot.staffState.incidents.map((i) => `${i.id}:${i.status}`).join(',') +
+      '|' +
+      snapshot.dailyPayrollEstimate.totalPayroll.toFixed(2);
 
     if (key === this.lastDrawerKey) return;
     this.lastDrawerKey = key;
@@ -733,13 +778,292 @@ export class GameHud {
             this.callbacks.onSelectRoute(rid, true);
           });
         });
+    } else if (this.activeTab === 'staff') {
+      const payroll = snapshot.dailyPayrollEstimate;
+      const openIncidents = snapshot.staffState.incidents.filter((i) => i.status === 'open');
+      const resolvedIncidents = snapshot.staffState.incidents.filter((i) => i.status === 'resolved');
+      const driversCount = snapshot.employees.filter((e) => e.role === 'driver').length;
+      const conductorsCount = snapshot.employees.filter((e) => e.role === 'conductor').length;
+      const mechanicsCount = snapshot.employees.filter((e) => e.role === 'mechanic').length;
+      const cash = snapshot.company.finances.cash;
+
+      this.drawerEl.innerHTML = `
+        <div class="panel-header">
+          <div>
+            <h3>Harare Staff &amp; Crew</h3>
+            <span class="panel-sub">${snapshot.employees.length} Staff · ${driversCount}D / ${conductorsCount}C / ${mechanicsCount}M</span>
+          </div>
+          <button class="close-btn" data-close-drawer aria-label="Close">×</button>
+        </div>
+        <div class="panel-body">
+          <div class="city-transport-strip" data-testid="staff-payroll-summary">
+            <div><span>Base Pay</span><strong>US$${payroll.baseWages.toFixed(0)}/d</strong></div>
+            <div><span>Overtime</span><strong>US$${payroll.overtimePay.toFixed(2)}</strong></div>
+            <div><span>Total Due</span><strong>US$${payroll.totalPayroll.toFixed(0)}</strong></div>
+            <div><span>Incidents</span><strong class="${openIncidents.length > 0 ? 'cong-heavy' : 'cong-free'}">${openIncidents.length} Open</strong></div>
+          </div>
+
+          <div class="drawer-subtabs" role="tablist">
+            <button class="subtab-btn ${this.activeStaffSubTab === 'roster' ? 'active' : ''}" data-staff-subtab="roster" data-testid="staff-subtab-roster">
+              Roster (${snapshot.employees.length})
+            </button>
+            <button class="subtab-btn ${this.activeStaffSubTab === 'recruit' ? 'active' : ''}" data-staff-subtab="recruit" data-testid="staff-subtab-recruit">
+              Recruit (${snapshot.staffState.candidates.length})
+            </button>
+            <button class="subtab-btn ${this.activeStaffSubTab === 'incidents' ? 'active' : ''}" data-staff-subtab="incidents" data-testid="staff-subtab-incidents">
+              Incidents (${openIncidents.length})
+            </button>
+          </div>
+
+          ${
+            this.activeStaffSubTab === 'roster'
+              ? `
+                <div class="drawer-list" data-testid="staff-roster-list">
+                  ${snapshot.employees
+                    .map((emp) => {
+                      const fatPct = Math.round(emp.fatigue);
+                      const fatClass =
+                        fatPct >= STAFF_CONFIG.fatigueWarningThreshold
+                          ? 'fill-terracotta'
+                          : fatPct >= 50
+                            ? 'fill-ochre'
+                            : 'fill-green';
+                      const shiftChoices: ShiftPattern[] = ['morning', 'afternoon', 'full_day', 'night'];
+                      const nextShift =
+                        shiftChoices[(shiftChoices.indexOf(emp.shift) + 1) % shiftChoices.length];
+                      const traitBadges = emp.traits
+                        .map((t) => `<span class="staff-trait-chip">${TRAIT_LABELS[t]}</span>`)
+                        .join('');
+                      return `
+                        <div class="staff-card" data-testid="staff-card-${emp.id}">
+                          <div class="staff-card-head">
+                            <div>
+                              <strong>${emp.fullName}</strong>
+                              <span class="staff-role-pill role-${emp.role}">${emp.role}</span>
+                            </div>
+                            <span class="staff-wage-tag">US$${emp.dailyWage}/d</span>
+                          </div>
+                          <div class="staff-status-line">
+                            <span class="status-pill status-staff-${emp.status}">${emp.status.replace('_', ' ')}</span>
+                            <span>Shift: <b>${emp.shift.replace('_', ' ')}</b> · ${emp.hoursWorkedToday.toFixed(1)}h</span>
+                            <span>Morale <b>${Math.round(emp.morale)}%</b></span>
+                          </div>
+                          ${traitBadges ? `<div class="staff-traits-row">${traitBadges}</div>` : ''}
+                          <div class="staff-fatigue-row">
+                            <span>Fatigue</span>
+                            <div class="meter-track"><div class="meter-fill ${fatClass}" style="width:${fatPct}%"></div></div>
+                            <strong>${fatPct}%</strong>
+                          </div>
+                          <div class="staff-controls-row">
+                            ${
+                              emp.role === 'mechanic'
+                                ? `<span class="staff-depot-note">Depot-wide maintenance &amp; repair savings</span>`
+                                : `<select class="staff-assign-select" data-assign-emp="${emp.id}" data-testid="assign-select-${emp.id}" aria-label="Assign ${emp.fullName}">
+                                    <option value="">Standby Pool</option>
+                                    ${snapshot.fleet
+                                      .map(
+                                        (v) =>
+                                          `<option value="${v.id}" ${emp.assignedVehicleId === v.id ? 'selected' : ''}>${v.name}</option>`
+                                      )
+                                      .join('')}
+                                  </select>`
+                            }
+                            <button class="mini-jump-btn" data-shift-emp="${emp.id}" data-next-shift="${nextShift}" data-testid="btn-shift-${emp.id}">
+                              Shift → ${nextShift.replace('_', ' ')}
+                            </button>
+                            <button class="mini-jump-btn" data-rest-emp="${emp.id}" data-testid="btn-rest-${emp.id}">
+                              Rest
+                            </button>
+                            <button class="mini-jump-btn danger-outline" data-dismiss-emp="${emp.id}" data-testid="btn-dismiss-${emp.id}">
+                              Dismiss
+                            </button>
+                          </div>
+                        </div>
+                      `;
+                    })
+                    .join('')}
+                </div>
+              `
+              : this.activeStaffSubTab === 'recruit'
+                ? `
+                  <div class="route-overlay-bar">
+                    <span class="route-desc" style="margin:0">Harare Recruitment Pool</span>
+                    <button class="mini-jump-btn" id="btn-refresh-candidates" data-testid="btn-refresh-candidates" ${cash < STAFF_CONFIG.candidateRefreshCost ? 'disabled' : ''}>
+                      Refresh Pool ($${STAFF_CONFIG.candidateRefreshCost})
+                    </button>
+                  </div>
+                  <div class="drawer-list" data-testid="staff-candidates-list">
+                    ${
+                      snapshot.staffState.candidates.length === 0
+                        ? `<p class="route-empty-note">All current candidates reviewed. Refresh pool or wait for tomorrow's intake.</p>`
+                        : snapshot.staffState.candidates
+                            .map((cand) => {
+                              const canAfford = cash >= cand.recruitmentFee;
+                              const traitBadges = cand.traits
+                                .map((t) => `<span class="staff-trait-chip">${TRAIT_LABELS[t]}</span>`)
+                                .join('');
+                              return `
+                                <div class="staff-card" data-testid="candidate-card-${cand.candidateId}">
+                                  <div class="staff-card-head">
+                                    <div>
+                                      <strong>${cand.fullName}</strong>
+                                      <span class="staff-role-pill role-${cand.role}">${cand.role}</span>
+                                    </div>
+                                    <span class="staff-wage-tag">US$${cand.dailyWage}/d</span>
+                                  </div>
+                                  <div class="staff-attrs-grid">
+                                    <span>Exp <b>${cand.attributes.experience}</b></span>
+                                    <span>Rel <b>${cand.attributes.reliability}</b></span>
+                                    <span>${cand.role === 'driver' ? 'Drive' : cand.role === 'conductor' ? 'Service' : 'Disc'} <b>${cand.role === 'driver' ? cand.attributes.drivingSkill : cand.role === 'conductor' ? cand.attributes.customerService : cand.attributes.discipline}</b></span>
+                                    <span>Shift <b>${cand.preferredShift.replace('_', ' ')}</b></span>
+                                  </div>
+                                  ${traitBadges ? `<div class="staff-traits-row">${traitBadges}</div>` : ''}
+                                  <div class="staff-controls-row">
+                                    <button class="mini-dispatch-btn" data-hire-cand="${cand.candidateId}" data-testid="btn-hire-${cand.candidateId}" ${!canAfford ? 'disabled' : ''}>
+                                      Hire (Fee $${cand.recruitmentFee})
+                                    </button>
+                                    <button class="mini-jump-btn" data-reject-cand="${cand.candidateId}" data-testid="btn-reject-${cand.candidateId}">
+                                      Pass
+                                    </button>
+                                  </div>
+                                </div>
+                              `;
+                            })
+                            .join('')
+                    }
+                  </div>
+                `
+                : `
+                  <div class="drawer-list" data-testid="staff-incidents-list">
+                    ${
+                      openIncidents.length === 0
+                        ? `<p class="route-empty-note">No active staff disputes or burnout alerts. Keep shifts balanced and morale high.</p>`
+                        : openIncidents
+                            .map(
+                              (inc) => `
+                                <div class="staff-card incident-open" data-testid="incident-card-${inc.id}">
+                                  <div class="staff-card-head">
+                                    <strong>${inc.title}</strong>
+                                    <span class="status-pill status-staff-fatigued">${inc.severity}</span>
+                                  </div>
+                                  <p class="route-desc">${inc.description}</p>
+                                  <div class="inspector-actions-stack">
+                                    ${inc.options
+                                      .map(
+                                        (opt) => `
+                                          <button class="mini-dispatch-btn"
+                                            data-resolve-inc="${inc.id}"
+                                            data-resolve-opt="${opt.id}"
+                                            data-testid="btn-resolve-${inc.id}-${opt.id}"
+                                            ${opt.cashCost > cash ? 'disabled' : ''}>
+                                            ${opt.label}
+                                          </button>
+                                        `
+                                      )
+                                      .join('')}
+                                  </div>
+                                </div>
+                              `
+                            )
+                            .join('')
+                    }
+                    ${
+                      resolvedIncidents.length > 0
+                        ? `<div class="staff-resolved-section">
+                            <h4>Recently Resolved (${resolvedIncidents.length})</h4>
+                            ${resolvedIncidents
+                              .slice(0, 5)
+                              .map(
+                                (inc) => `
+                                  <div class="staff-resolved-row">
+                                    <strong>${inc.title}</strong> (${inc.employeeName}) — <span>${inc.resolutionNote ?? 'Resolved'}</span>
+                                  </div>
+                                `
+                              )
+                              .join('')}
+                          </div>`
+                        : ''
+                    }
+                  </div>
+                `
+          }
+        </div>
+      `;
+
+      this.drawerEl
+        .querySelectorAll<HTMLButtonElement>('[data-staff-subtab]')
+        .forEach((btn) => {
+          btn.addEventListener('click', () => {
+            this.activeStaffSubTab = btn.dataset.staffSubtab as StaffSubTab;
+            this.lastDrawerKey = '';
+            this.renderDrawerIfNeeded(snapshot, selection);
+          });
+        });
+
+      this.drawerEl
+        .querySelector('#btn-refresh-candidates')
+        ?.addEventListener('click', () => this.callbacks.onRefreshCandidates());
+
+      this.drawerEl
+        .querySelectorAll<HTMLButtonElement>('[data-hire-cand]')
+        .forEach((btn) => {
+          btn.addEventListener('click', () =>
+            this.callbacks.onHireCandidate(btn.dataset.hireCand!)
+          );
+        });
+      this.drawerEl
+        .querySelectorAll<HTMLButtonElement>('[data-reject-cand]')
+        .forEach((btn) => {
+          btn.addEventListener('click', () =>
+            this.callbacks.onRejectCandidate(btn.dataset.rejectCand!)
+          );
+        });
+      this.drawerEl
+        .querySelectorAll<HTMLSelectElement>('[data-assign-emp]')
+        .forEach((sel) => {
+          sel.addEventListener('change', () => {
+            const vid = sel.value.trim() ? sel.value : null;
+            this.callbacks.onAssignEmployee(sel.dataset.assignEmp!, vid);
+          });
+        });
+      this.drawerEl
+        .querySelectorAll<HTMLButtonElement>('[data-shift-emp]')
+        .forEach((btn) => {
+          btn.addEventListener('click', () =>
+            this.callbacks.onSetEmployeeShift(
+              btn.dataset.shiftEmp!,
+              btn.dataset.nextShift as ShiftPattern
+            )
+          );
+        });
+      this.drawerEl
+        .querySelectorAll<HTMLButtonElement>('[data-rest-emp]')
+        .forEach((btn) => {
+          btn.addEventListener('click', () =>
+            this.callbacks.onRestEmployee(btn.dataset.restEmp!)
+          );
+        });
+      this.drawerEl
+        .querySelectorAll<HTMLButtonElement>('[data-dismiss-emp]')
+        .forEach((btn) => {
+          btn.addEventListener('click', () =>
+            this.callbacks.onDismissEmployee(btn.dataset.dismissEmp!)
+          );
+        });
+      this.drawerEl
+        .querySelectorAll<HTMLButtonElement>('[data-resolve-inc]')
+        .forEach((btn) => {
+          btn.addEventListener('click', () =>
+            this.callbacks.onResolveIncident(
+              btn.dataset.resolveInc!,
+              btn.dataset.resolveOpt!
+            )
+          );
+        });
     } else if (this.activeTab === 'finance') {
       const fin = snapshot.company.finances;
       const bonuses = computeConstructionBonuses(snapshot.placedStructures);
-      const estimatedDailyWages = snapshot.fleet.reduce(
-        (sum, v) => sum + getStaffDailyWages(snapshot.employees, v.id).totalWage,
-        0
-      );
+      const estimatedDailyWages = snapshot.dailyPayrollEstimate.totalPayroll;
       const netIntraday = fin.dailyRevenue - fin.dailyFuelCost;
       const revMax = Math.max(100, fin.dailyRevenue, fin.dailyFuelCost + estimatedDailyWages);
       const revPct = Math.min(100, Math.round((fin.dailyRevenue / revMax) * 100));
@@ -816,7 +1140,9 @@ export class GameHud {
 
       const boardingNow = countManifestBoarding(vehicle.manifest);
       const alightingNow = countManifestAlighting(vehicle.manifest);
-      const key = `v|${vehicle.id}|${vehicle.assignedRouteId}|${vehicle.status}|${vehicle.routeDirection}|${vehicle.awaitingDispatch}|${vehicle.currentRoadName}|${vehicle.passengersOnBoard}|${boardingNow}|${alightingNow}|${vehicle.manifest.tripRevenueEarned.toFixed(2)}|${vehicle.manifest.leftBehindLastDeparture}|${Math.round(vehicle.condition)}|${Math.round(vehicle.fuelLevelLitres)}|${vehicle.tripsCompletedToday}|${this.followingVehicleId}|${Object.values(vehicle.installedComponents).join(',')}`;
+      const drv = snapshot.employees.find((e) => e.id === vehicle.driverId);
+      const cond = snapshot.employees.find((e) => e.id === vehicle.conductorId);
+      const key = `v|${vehicle.id}|${vehicle.assignedRouteId}|${vehicle.status}|${vehicle.routeDirection}|${vehicle.awaitingDispatch}|${vehicle.currentRoadName}|${vehicle.passengersOnBoard}|${boardingNow}|${alightingNow}|${vehicle.manifest.tripRevenueEarned.toFixed(2)}|${vehicle.manifest.leftBehindLastDeparture}|${Math.round(vehicle.condition)}|${Math.round(vehicle.fuelLevelLitres)}|${vehicle.tripsCompletedToday}|${vehicle.driverId ?? ''}:${Math.round(drv?.fatigue ?? 0)}|${vehicle.conductorId ?? ''}:${Math.round(cond?.fatigue ?? 0)}|${this.followingVehicleId}|${Object.values(vehicle.installedComponents).join(',')}`;
       if (key === this.lastInspectorKey) return;
       this.lastInspectorKey = key;
 
@@ -824,6 +1150,11 @@ export class GameHud {
       const route = snapshot.routes.find((r) => r.id === vehicle.assignedRouteId);
       const driver = snapshot.employees.find((e) => e.id === vehicle.driverId);
       const conductor = snapshot.employees.find((e) => e.id === vehicle.conductorId);
+      const crewEffects = computeVehicleCrewEffects({
+        vehicle,
+        employees: snapshot.employees,
+        period: snapshot.timePeriod,
+      });
       const isFollowing = this.followingVehicleId === vehicle.id;
 
       const wheelsLabel = getComponentById(vehicle.installedComponents.wheels)?.shortLabel ?? 'Steel';
@@ -921,13 +1252,18 @@ export class GameHud {
             <div class="crew-row">
               <span class="crew-role">Driver</span>
               <strong>${driver?.fullName ?? 'Unassigned'}</strong>
-              <span class="trait-tag">${driver?.personality ?? ''}</span>
+              <span class="trait-tag">${driver ? `${Math.round(driver.fatigue)}% fat` : 'Needed'}</span>
             </div>
             <div class="crew-row">
               <span class="crew-role">Conductor</span>
               <strong>${conductor?.fullName ?? 'Unassigned'}</strong>
-              <span class="trait-tag">${conductor?.personality ?? ''}</span>
+              <span class="trait-tag">${conductor ? `${Math.round(conductor.fatigue)}% fat` : 'Solo'}</span>
             </div>
+            ${
+              crewEffects.statusWarning
+                ? `<div class="crew-warning-note" data-testid="vehicle-crew-warning">${crewEffects.statusWarning}</div>`
+                : `<div class="crew-effect-note">Speed ${Math.round(crewEffects.speedMultiplier * 100)}% · Board ${Math.round(crewEffects.boardingSpeedMultiplier * 100)}% · Fuel ${Math.round(crewEffects.fuelMultiplier * 100)}%</div>`
+            }
           </div>
 
           <div class="stats-mini-grid">

@@ -5,6 +5,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added — Assignment KE-D4 (Staff Recruitment, Shifts, Fatigue, Payroll & Incidents)
+- **Deterministic Staff Simulation (`src/game/employees/types.ts`, `roster.ts`, `staffManager.ts`):**
+  - Expanded staff roles (`driver`, `conductor`, `mechanic`), 12 traits, 4 shift windows (`morning`, `afternoon`, `full_day`, `night` with midnight wrap), fatigue accumulation/recovery, overtime accrual past `8.5h/day`, and `SeededRng` candidate pool generation.
+  - Wired real operational crew effects (`computeVehicleCrewEffects`) into `SimulationEngine`: driver skill/traits/fatigue govern transit speed, fuel burn, and wear (missing/suspended drivers hold departures cleanly); conductors govern boarding speed and fare collection efficiency; depot mechanics reduce fleet wear and discount repair costs.
+  - Added condition-driven staff incidents (burnout alerts, reckless driving complaints, wage disputes) with player-selectable resolutions affecting cash, morale, fatigue, wages, and reputation.
+  - Integrated full company payroll settlement (base wages + overtime) and daily candidate pool refresh into `settleOperatingDay()`.
+- **Save Schema V5 & `KE-VD1` Staff Interface (`serializer.ts`, `storage.ts`, `hud.ts`, `main.ts`, `style.css`):**
+  - Upgraded persistence to `SAVE_SCHEMA_VERSION = 5` (`SaveSnapshotV5`) with seamless V1/V2/V3/V4 → V5 migrations.
+  - Added `Staff` navigation tab with live open-incident alert badge, 3-tab drawer (`Roster`, `Recruit`, `Incidents`), payroll summary strip, live crew telemetry in Vehicle Inspector, and horizontally scrollable mobile nav rail (`390×844` and `360×800`, zero overflow).
+- **Verification & Documentation:**
+  - Added `tests/unit/staffManagement.test.ts`, `tests/integration/staffOperations.test.ts`, extended `serialization.test.ts` (**64/64 Vitest tests passing across 14 files**), and added `tests/browser/ke_d4_staff.spec.ts` (desktop + mobile `390×844` & `360×800`, `< 120` draw calls, fresh screenshots in `docs/reports/screenshots/ke-d4/`).
+  - Published [docs/KE-D4_IMPLEMENTATION.md](file:///c:/Users/TIMIRE/Desktop/KOMBI%20EMPIRE/docs/KE-D4_IMPLEMENTATION.md), [ADR-009](file:///c:/Users/TIMIRE/Desktop/KOMBI%20EMPIRE/docs/architecture/ADR-009_KE_D4_STAFF_SYSTEM.md), and [docs/reports/KE-D4_SESSION_REPORT.md](file:///c:/Users/TIMIRE/Desktop/KOMBI%20EMPIRE/docs/reports/KE-D4_SESSION_REPORT.md).
+
 ### Added — Assignment KE-D3 (Passenger Demand, Rank Queues & Transport Simulation)
 - **Deterministic Seeded Demand & Centralized Balancing Config (`src/game/simulation/prng.ts`, `src/game/simulation/transportConfig.ts`):**
   - Replaced uncontrolled random/counter stubs with a serializable `Mulberry32` seeded PRNG (`SeededRng`) and centralized corridor-specific demand profiles for all 5 Harare corridors (`mbare-cbd`, `glen-view-cbd`, `chitungwiza-cbd`, `warren-park-cbd`, `avondale-cbd`) featuring distinct morning inbound / evening outbound / midday / night curves, fare elasticity exponents, patience thresholds, cohort size weights, and willingness-to-pay ceilings.

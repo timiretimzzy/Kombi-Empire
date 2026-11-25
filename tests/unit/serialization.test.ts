@@ -155,6 +155,41 @@ describe('Data serialization, Save Schema V2 round-trip & V1->V2 migration', () 
     expect(reloadedV4.verifyPassengerConservation().valid).toBe(true);
   });
 
+  it('migrates KE-D3 schemaVersion 4 saves cleanly to schemaVersion 5 and preserves KE-D4 staff state', () => {
+    const engine = new SimulationEngine({ seed: 6060 });
+    const cand = engine.getStaffState().candidates[0];
+    expect(engine.hireStaffCandidate(cand.candidateId).ok).toBe(true);
+
+    const v5 = createSaveSnapshot(engine, 'ke-d4-v5');
+    // Simulate a legacy V4 save without staffState or employee traits/shift/fatigue fields
+    const legacyV4 = {
+      ...v5,
+      schemaVersion: 4,
+      employees: v5.employees.map((e) => {
+        const copy = { ...e } as Record<string, unknown>;
+        delete copy.traits;
+        delete copy.shift;
+        delete copy.status;
+        delete copy.fatigue;
+        delete copy.morale;
+        return copy;
+      }),
+    } as Record<string, unknown>;
+    delete legacyV4.staffState;
+
+    const migratedV4 = deserializeSnapshot(JSON.stringify(legacyV4));
+    expect(migratedV4.schemaVersion).toBe(SAVE_SCHEMA_VERSION);
+    expect(migratedV4.employees).toHaveLength(v5.employees.length);
+    expect(migratedV4.employees[0].shift).toBe('full_day');
+    expect(migratedV4.staffState.candidates.length).toBeGreaterThan(0);
+
+    const restored = new SimulationEngine();
+    restored.restoreFromState(deserializeSnapshot(serializeSnapshot(v5)));
+    expect(restored.getEmployees()).toHaveLength(v5.employees.length);
+    expect(restored.getStaffState().candidates).toHaveLength(v5.staffState.candidates.length);
+    expect(restored.verifyPassengerConservation().valid).toBe(true);
+  });
+
   it('rejects malformed JSON and unsupported schema versions', () => {
     expect(() => deserializeSnapshot('{not-valid-json')).toThrow(/valid JSON/i);
     expect(() =>

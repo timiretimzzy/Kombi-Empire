@@ -1,7 +1,7 @@
 import {
   deserializeSnapshot,
   serializeSnapshot,
-  type SaveSnapshotV4,
+  type SaveSnapshotV5,
 } from './serializer';
 
 const DB_NAME = 'kombi-empire-db';
@@ -28,7 +28,7 @@ function openSaveDb(): Promise<IDBDatabase> {
 }
 
 export async function saveGameToLocalStore(
-  snapshot: SaveSnapshotV4
+  snapshot: SaveSnapshotV5
 ): Promise<'indexeddb' | 'localstorage'> {
   const raw = serializeSnapshot(snapshot);
   try {
@@ -52,7 +52,7 @@ export async function saveGameToLocalStore(
 
 export async function loadGameFromLocalStore(
   slotId: string = 'autosave'
-): Promise<SaveSnapshotV4 | null> {
+): Promise<SaveSnapshotV5 | null> {
   try {
     const db = await openSaveDb();
     const raw = await new Promise<string | undefined>((resolve, reject) => {

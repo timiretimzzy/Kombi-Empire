@@ -16,8 +16,32 @@ import {
   DEFAULT_FUEL_PRICE_PER_LITRE,
   roundCurrency,
 } from '../economy/finance';
-import { createInitialEmployees, getStaffDailyWages } from '../employees/roster';
-import type { Employee } from '../employees/types';
+import { createInitialEmployees } from '../employees/roster';
+import {
+  assignStaffToVehicle,
+  calculateCompanyDailyPayroll,
+  cloneStaffSystemState,
+  computeVehicleCrewEffects,
+  createInitialStaffSystemState,
+  dismissStaffMember,
+  hireStaffCandidate,
+  refreshCandidatePool,
+  rejectStaffCandidate,
+  resetDailyStaffCounters,
+  resolveStaffIncident,
+  sendEmployeeToRest,
+  setEmployeeShift,
+  STAFF_CONFIG,
+  tickStaffOperations,
+  type StaffActionResult,
+} from '../employees/staffManager';
+import type {
+  Employee,
+  ShiftPattern,
+  StaffIncident,
+  StaffSystemState,
+  VehicleCrewEffects,
+} from '../employees/types';
 import {
   getRouteById,
   HARARE_ROUTES,
@@ -122,6 +146,14 @@ export interface SimulationSnapshot {
   routeCoverage: RouteCoverageSummary;
   roadGraph: RoadGraph;
   employees: Employee[];
+  /** KE-D4 authoritative staff recruitment, shifts, fatigue, incidents & payroll */
+  staffState: StaffSystemState;
+  dailyPayrollEstimate: {
+    baseWages: number;
+    overtimePay: number;
+    totalPayroll: number;
+  };
+  openIncidentCount: number;
   placedStructures: PlacedStructure[];
   constructionBonuses: ConstructionAggregateBonuses;
   pedestrians: PedestrianAgent[];
@@ -148,6 +180,7 @@ export class SimulationEngine {
   private fleet: FleetVehicle[];
   private routeStates: RouteRuntimeState[];
   private employees: Employee[];
+  private staffState: StaffSystemState;
   private placedStructures: PlacedStructure[];
   private pedestrians: PedestrianAgent[];
   private notifications: SimNotification[];
@@ -167,6 +200,10 @@ export class SimulationEngine {
     });
 
     this.employees = createInitialEmployees();
+    this.staffState = createInitialStaffSystemState(
+      options?.seed ? options.seed + 404 : 20260404,
+      64
+    );
     this.routeStates = createInitialRouteStates(options?.starterOwnedRouteIds);
     this.fleet = createInitialFleet();
     this.placedStructures = [];
@@ -371,6 +408,134 @@ export class SimulationEngine {
 
   public getEmployees(): readonly Employee[] {
     return this.employees;
+  }
+
+  public getStaffState(): StaffSystemState {
+    return cloneStaffSystemState(this.staffState);
+  }
+
+  public getVehicleCrewEffects(vehicleId: string): VehicleCrewEffects | null {
+    const vehicle = this.getVehicleById(vehicleId);
+    if (!vehicle) return null;
+    return computeVehicleCrewEffects({
+      vehicle,
+      employees: this.employees,
+      period: this.clock.getTimePeriod(),
+    });
+  }
+
+  // =========================================================================
+  // STAFF RECRUITMENT, SHIFTS, FATIGUE, INCIDENTS & PAYROLL ACTIONS (KE-D4)
+  // =========================================================================
+
+  public hireStaffCandidate(candidateId: string): StaffActionResult<{ employee: Employee }> {
+    const res = hireStaffCandidate({
+      state: this.staffState,
+      employees: this.employees,
+      candidateId,
+      availableCash: this.company.finances.cash,
+      currentDay: this.clock.getDay(),
+    });
+    if (!res.ok) return res;
+
+    this.company.finances.cash = roundCurrency(this.company.finances.cash - res.cost);
+    this.pushNotification('staff', res.message);
+    return res;
+  }
+
+  public rejectStaffCandidate(candidateId: string): StaffActionResult {
+    const res = rejectStaffCandidate(this.staffState, candidateId);
+    if (res.ok) {
+      this.pushNotification('staff', res.message);
+    }
+    return res;
+  }
+
+  public refreshStaffCandidates(): StaffActionResult {
+    const cost = STAFF_CONFIG.candidateRefreshCost;
+    if (this.company.finances.cash < cost) {
+      return {
+        ok: false,
+        cost: 0,
+        message: '',
+        error: `Need US$${cost} to advertise and refresh the recruitment pool.`,
+      };
+    }
+    this.company.finances.cash = roundCurrency(this.company.finances.cash - cost);
+    refreshCandidatePool(this.staffState, this.clock.getDay(), this.company.reputation);
+    const msg = `Published Harare recruitment call: 5 fresh candidates arrived (-US$${cost}).`;
+    this.pushNotification('staff', msg);
+    return { ok: true, cost, message: msg };
+  }
+
+  public dismissStaffMember(employeeId: string): StaffActionResult {
+    const res = dismissStaffMember({
+      employees: this.employees,
+      fleet: this.fleet,
+      employeeId,
+    });
+    if (res.ok) {
+      this.pushNotification('staff', res.message);
+    }
+    return res;
+  }
+
+  public assignStaffToVehicle(
+    employeeId: string,
+    vehicleId: string | null
+  ): StaffActionResult<{ employeeId: string; vehicleId: string | null }> {
+    const res = assignStaffToVehicle({
+      employees: this.employees,
+      fleet: this.fleet,
+      employeeId,
+      vehicleId,
+    });
+    if (res.ok) {
+      this.pushNotification('staff', res.message);
+    }
+    return res;
+  }
+
+  public setStaffShift(employeeId: string, shift: ShiftPattern): StaffActionResult {
+    const res = setEmployeeShift(this.employees, employeeId, shift);
+    if (res.ok) {
+      this.pushNotification('staff', res.message);
+    }
+    return res;
+  }
+
+  public restStaffMember(employeeId: string): StaffActionResult {
+    const res = sendEmployeeToRest(this.employees, employeeId);
+    if (res.ok) {
+      this.pushNotification('staff', res.message);
+    }
+    return res;
+  }
+
+  public resolveStaffIncident(
+    incidentId: string,
+    optionId: string
+  ): StaffActionResult<{ incident: StaffIncident; reputationDelta: number }> {
+    const res = resolveStaffIncident({
+      state: this.staffState,
+      employees: this.employees,
+      incidentId,
+      optionId,
+      availableCash: this.company.finances.cash,
+    });
+    if (!res.ok) return res;
+
+    if (res.cost > 0) {
+      this.company.finances.cash = roundCurrency(this.company.finances.cash - res.cost);
+    }
+    if (res.data && res.data.reputationDelta !== 0) {
+      this.company.reputation = Math.max(
+        10,
+        Math.min(100, roundCurrency(this.company.reputation + res.data.reputationDelta))
+      );
+    }
+    this.pushNotification('staff', res.message);
+    return res;
   }
 
   public getRank(): CommuterRankState {
@@ -690,6 +855,12 @@ export class SimulationEngine {
     }
     const vehicle = this.fleet[idx];
     returnVehiclePassengersToOriginQueues(this.passengerState, vehicle);
+    for (const emp of this.employees) {
+      if (emp.assignedVehicleId === vehicleId) {
+        emp.assignedVehicleId = null;
+        if (emp.status === 'working') emp.status = 'available';
+      }
+    }
     const refund = computeVehicleResaleValue(vehicle);
     this.fleet.splice(idx, 1);
 
@@ -757,7 +928,14 @@ export class SimulationEngine {
     if (!vehicle) return { ok: false, error: 'Vehicle not found.' };
 
     const bonuses = this.getConstructionBonuses();
-    const cost = computeRepairCost(vehicle, bonuses.hasMaintenanceWorkshop);
+    const crewEffects = computeVehicleCrewEffects({
+      vehicle,
+      employees: this.employees,
+      period: this.clock.getTimePeriod(),
+    });
+    const baseRepairCost = computeRepairCost(vehicle, bonuses.hasMaintenanceWorkshop);
+    const mechanicMultiplier = Math.max(0.75, 1 - crewEffects.depotRepairDiscountBonus);
+    const cost = roundCurrency(baseRepairCost * mechanicMultiplier);
     if (cost <= 0) {
       return { ok: false, error: `${vehicle.name} is already at maximum condition.` };
     }
@@ -1024,8 +1202,12 @@ export class SimulationEngine {
       roadGraph: this.roadGraph,
       employees: this.employees.map((e) => ({
         ...e,
+        traits: [...e.traits],
         attributes: { ...e.attributes },
       })),
+      staffState: cloneStaffSystemState(this.staffState),
+      dailyPayrollEstimate: calculateCompanyDailyPayroll(this.employees, this.staffState),
+      openIncidentCount: this.staffState.incidents.filter((i) => i.status === 'open').length,
       placedStructures: this.placedStructures.map((s) => ({ ...s })),
       constructionBonuses: this.getConstructionBonuses(),
       pedestrians: this.pedestrians,
@@ -1047,6 +1229,7 @@ export class SimulationEngine {
     fleet: FleetVehicle[];
     routeStates?: RouteRuntimeState[];
     employees: Employee[];
+    staffState?: StaffSystemState;
     placedStructures: PlacedStructure[];
     notifications: SimNotification[];
     passengerState?: PassengerSimulationState;
@@ -1077,8 +1260,19 @@ export class SimulationEngine {
     }));
     this.employees = payload.employees.map((e) => ({
       ...e,
+      traits: Array.isArray(e.traits) ? [...e.traits] : [],
+      shift: e.shift ?? 'full_day',
+      status: e.status ?? 'working',
+      fatigue: typeof e.fatigue === 'number' ? e.fatigue : 10,
+      morale: typeof e.morale === 'number' ? e.morale : 78,
+      hoursWorkedToday: typeof e.hoursWorkedToday === 'number' ? e.hoursWorkedToday : 0,
+      overtimeHoursToday: typeof e.overtimeHoursToday === 'number' ? e.overtimeHoursToday : 0,
+      hiredOnDay: typeof e.hiredOnDay === 'number' ? e.hiredOnDay : 1,
       attributes: { ...e.attributes },
     }));
+    this.staffState = payload.staffState
+      ? cloneStaffSystemState(payload.staffState)
+      : createInitialStaffSystemState(20260404, this.company.reputation);
     this.placedStructures = payload.placedStructures.map((s) => ({ ...s }));
     this.notifications = [...payload.notifications];
 
@@ -1180,11 +1374,25 @@ export class SimulationEngine {
     this.syncRankBayCountersFromQueues();
     this.congestion = this.recomputeCongestion();
 
+    // 2b. Advance KE-D4 staff shift schedules, fatigue, overtime & condition-driven incidents
+    const staffTick = tickStaffOperations({
+      state: this.staffState,
+      employees: this.employees,
+      fleet: this.fleet,
+      dtSimMinutes: dtSim,
+      minuteOfDay: this.clock.getState().minuteOfDay,
+      currentDay: this.clock.getDay(),
+      formattedTime: this.clock.getFormattedTime(),
+    });
+    for (const inc of staffTick.newIncidents) {
+      this.pushNotification('staff', `${inc.title}: ${inc.employeeName} — open Staff tab to resolve.`);
+    }
+
     // 3. Advance every active kombi (boarding, congested transit, alighting, turnaround & return legs)
     const baseBoardingMult =
       this.rank.boardingSpeedMultiplier + bonuses.extraBoardingSpeed;
     for (const vehicle of this.fleet) {
-      this.tickVehicle(vehicle, dtSim, baseBoardingMult);
+      this.tickVehicle(vehicle, dtSim, baseBoardingMult, period);
     }
 
     // 4. Refresh CBD bay counters & congestion after vehicle transitions
@@ -1195,18 +1403,20 @@ export class SimulationEngine {
   private tickVehicle(
     vehicle: FleetVehicle,
     dtSimMinutes: number,
-    baseBoardingMult: number
+    baseBoardingMult: number,
+    period: ReturnType<GameClock['getTimePeriod']>
   ): void {
     const route = getRouteById(vehicle.assignedRouteId);
     if (!route) return;
 
     const archetype = getVehicleArchetype(vehicle.archetypeId);
     const derived = computeEffectiveVehicleStats(archetype, vehicle.installedComponents);
-    const conductor = this.employees.find((e) => e.id === vehicle.conductorId);
-    const conductorFactor = conductor
-      ? 0.9 + (conductor.attributes.customerService / 100) * 0.25
-      : 1.0;
-    const effectiveBoardingMult = baseBoardingMult * conductorFactor;
+    const crew = computeVehicleCrewEffects({
+      vehicle,
+      employees: this.employees,
+      period,
+    });
+    const effectiveBoardingMult = baseBoardingMult * crew.boardingSpeedMultiplier;
 
     const bay =
       vehicle.routeDirection === 'outbound'
@@ -1237,8 +1447,8 @@ export class SimulationEngine {
 
       vehicle.dwellTimerSimMinutes = Math.max(0, vehicle.dwellTimerSimMinutes - dtSimMinutes);
 
-      // NEVER depart while passengers are actively mid-boarding transfer!
-      if (boardRes.stillBoarding) {
+      // NEVER depart while passengers are actively mid-boarding transfer or when no active driver is assigned!
+      if (boardRes.stillBoarding || !crew.hasActiveDriver) {
         return;
       }
 
@@ -1283,7 +1493,7 @@ export class SimulationEngine {
         state: this.passengerState,
         vehicle,
         dtSimMinutes,
-        revenueMultiplier: derived.revenueMultiplier,
+        revenueMultiplier: derived.revenueMultiplier * crew.fareCollectionMultiplier,
       });
 
       if (alightRes.completedCount > 0) {
@@ -1302,7 +1512,7 @@ export class SimulationEngine {
       }
 
       // Deduct half-round-trip (one-way leg) fuel & wear cleanly on arrival completion
-      this.applyLegOperatingCosts(vehicle, route, derived);
+      this.applyLegOperatingCosts(vehicle, route, derived, crew);
 
       if (vehicle.routeDirection === 'outbound') {
         // Flip to return journey & begin boarding return passengers waiting at suburban terminal!
@@ -1351,7 +1561,7 @@ export class SimulationEngine {
     }
 
     // --- STATE C: IN TRANSIT ALONG CONGESTED HARARE ROAD GRAPH ---
-    if (vehicle.status !== 'in_transit' || vehicle.awaitingDispatch) {
+    if (vehicle.status !== 'in_transit' || vehicle.awaitingDispatch || !crew.hasActiveDriver) {
       return;
     }
 
@@ -1364,7 +1574,7 @@ export class SimulationEngine {
       return;
     }
 
-    // Apply live deterministic congestion speed reduction (Workstream G)
+    // Apply live deterministic congestion + driver skill/fatigue speed multiplier
     const segId = resolveVehicleCurrentSegmentId(vehicle, route, this.roadGraph);
     const segSpeedMult =
       (segId ? this.congestion.segments[segId]?.speedMultiplier : undefined) ??
@@ -1378,7 +1588,8 @@ export class SimulationEngine {
     const effectiveSpeed =
       vehicle.speedTilesPerSimMin *
       TRANSPORT_SIM_CONFIG.roadSpeedScale *
-      combinedSpeedMult;
+      combinedSpeedMult *
+      crew.speedMultiplier;
 
     const step = advanceAlongRoadPolyline(
       activePath.polyline,
@@ -1454,13 +1665,15 @@ export class SimulationEngine {
   private applyLegOperatingCosts(
     vehicle: FleetVehicle,
     route: RouteDefinition,
-    derived: ReturnType<typeof computeEffectiveVehicleStats>
+    derived: ReturnType<typeof computeEffectiveVehicleStats>,
+    crew: VehicleCrewEffects
   ): void {
     const legDistanceKm = route.distanceKm * 0.5;
-    const fuelLitresUsed = legDistanceKm * derived.fuelConsumptionLPerKm;
+    const effectiveConsumption = derived.fuelConsumptionLPerKm * crew.fuelMultiplier;
+    const fuelLitresUsed = legDistanceKm * effectiveConsumption;
     const fuelCost = calculateFuelCost(
       legDistanceKm,
-      derived.fuelConsumptionLPerKm,
+      effectiveConsumption,
       this.company.finances.fuelPricePerLitre
     );
 
@@ -1475,7 +1688,8 @@ export class SimulationEngine {
     vehicle.condition = Math.max(
       35,
       roundCurrency(
-        vehicle.condition - 0.18 * (1.2 - vehicle.reliability) * derived.wearMultiplier
+        vehicle.condition -
+          0.18 * (1.2 - vehicle.reliability) * derived.wearMultiplier * crew.wearMultiplier
       )
     );
 
@@ -1488,15 +1702,14 @@ export class SimulationEngine {
   }
 
   private settleOperatingDay(): void {
-    let totalWages = 0;
+    const payroll = calculateCompanyDailyPayroll(this.employees, this.staffState);
+    const totalWages = payroll.totalPayroll;
     let totalMaint = 0;
     let totalRankFees = 0;
 
     for (const vehicle of this.fleet) {
       const archetype = getVehicleArchetype(vehicle.archetypeId);
       const route = getRouteById(vehicle.assignedRouteId);
-      const staff = getStaffDailyWages(this.employees, vehicle.id);
-      totalWages += staff.totalWage;
       totalMaint += archetype.maintenanceCostPerDay;
       totalRankFees += route?.rankFeePerDay ?? 10;
 
@@ -1522,6 +1735,10 @@ export class SimulationEngine {
     this.company.finances.cash = roundCurrency(
       this.company.finances.cash + passiveRev - dailyFixedCosts
     );
+    this.staffState.lastDailyPayrollTotal = totalWages;
+    resetDailyStaffCounters(this.employees, this.staffState);
+    refreshCandidatePool(this.staffState, this.clock.getDay(), this.company.reputation);
+
     const netDay = roundCurrency(
       this.company.finances.dailyRevenue +
         passiveRev -
@@ -1531,7 +1748,7 @@ export class SimulationEngine {
 
     this.pushNotification(
       'revenue',
-      `Day ${this.clock.getDay() - 1} settled: Net ${netDay >= 0 ? '+' : ''}$${netDay.toFixed(2)} (Kiosk rent +$${passiveRev}, costs -$${dailyFixedCosts}).`
+      `Day ${this.clock.getDay() - 1} settled: Net ${netDay >= 0 ? '+' : ''}$${netDay.toFixed(2)} (Payroll -$${totalWages.toFixed(0)}, Kiosk +$${passiveRev}, fixed -$${dailyFixedCosts.toFixed(0)}).`
     );
 
     this.company.finances.dailyRevenue = 0;

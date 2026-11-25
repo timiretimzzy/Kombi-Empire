@@ -217,6 +217,46 @@ class KombiEmpireApp {
         }
         this.forceHudUpdate();
       },
+      onHireCandidate: (candidateId) => {
+        const res = this.engine.hireStaffCandidate(candidateId);
+        this.hud.showToast(res.ok ? res.message : (res.error ?? 'Unable to hire candidate'));
+        this.forceHudUpdate();
+      },
+      onRejectCandidate: (candidateId) => {
+        const res = this.engine.rejectStaffCandidate(candidateId);
+        this.hud.showToast(res.ok ? res.message : (res.error ?? 'Unable to pass candidate'));
+        this.forceHudUpdate();
+      },
+      onRefreshCandidates: () => {
+        const res = this.engine.refreshStaffCandidates();
+        this.hud.showToast(res.ok ? res.message : (res.error ?? 'Unable to refresh pool'));
+        this.forceHudUpdate();
+      },
+      onDismissEmployee: (employeeId) => {
+        const res = this.engine.dismissStaffMember(employeeId);
+        this.hud.showToast(res.ok ? res.message : (res.error ?? 'Unable to dismiss staff'));
+        this.forceHudUpdate();
+      },
+      onAssignEmployee: (employeeId, vehicleId) => {
+        const res = this.engine.assignStaffToVehicle(employeeId, vehicleId);
+        this.hud.showToast(res.ok ? res.message : (res.error ?? 'Unable to assign staff'));
+        this.forceHudUpdate();
+      },
+      onSetEmployeeShift: (employeeId, shift) => {
+        const res = this.engine.setStaffShift(employeeId, shift);
+        this.hud.showToast(res.ok ? res.message : (res.error ?? 'Unable to update shift'));
+        this.forceHudUpdate();
+      },
+      onRestEmployee: (employeeId) => {
+        const res = this.engine.restStaffMember(employeeId);
+        this.hud.showToast(res.ok ? res.message : (res.error ?? 'Unable to rest staff'));
+        this.forceHudUpdate();
+      },
+      onResolveIncident: (incidentId, optionId) => {
+        const res = this.engine.resolveStaffIncident(incidentId, optionId);
+        this.hud.showToast(res.ok ? res.message : (res.error ?? 'Unable to resolve incident'));
+        this.forceHudUpdate();
+      },
       onSaveGame: () => this.saveGame(true),
     });
 

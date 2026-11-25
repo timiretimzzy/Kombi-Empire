@@ -1,7 +1,11 @@
 import { RANK_LEVEL_SPECS } from '../construction/catalog';
 import type { PlacedStructure } from '../construction/manager';
 import { roundCurrency } from '../economy/finance';
-import type { Employee } from '../employees/types';
+import {
+  cloneStaffSystemState,
+  createInitialStaffSystemState,
+} from '../employees/staffManager';
+import type { Employee, StaffSystemState } from '../employees/types';
 import { getRouteById, HARARE_ROUTES } from '../routes/harareRoutes';
 import {
   createInitialRouteStates,
@@ -31,9 +35,9 @@ import { syncVehicleDerivedStats } from '../vehicles/catalog';
 import { DEFAULT_INSTALLED_COMPONENTS } from '../vehicles/components';
 import type { FleetVehicle } from '../vehicles/types';
 
-export const SAVE_SCHEMA_VERSION = 4 as const;
+export const SAVE_SCHEMA_VERSION = 5 as const;
 
-export interface SaveSnapshotV4 {
+export interface SaveSnapshotV5 {
   schemaVersion: typeof SAVE_SCHEMA_VERSION;
   savedAtIso: string;
   slotId: string;
@@ -43,25 +47,33 @@ export interface SaveSnapshotV4 {
   fleet: FleetVehicle[];
   routeStates: RouteRuntimeState[];
   employees: Employee[];
+  staffState: StaffSystemState;
   placedStructures: PlacedStructure[];
   notifications: SimNotification[];
   passengerState: PassengerSimulationState;
 }
 
-export type SaveSnapshotV3 = Omit<SaveSnapshotV4, 'schemaVersion' | 'passengerState'> & {
+export type SaveSnapshotV4 = Omit<SaveSnapshotV5, 'schemaVersion' | 'staffState'> & {
+  schemaVersion: 4;
+};
+
+export type SaveSnapshotV3 = Omit<
+  SaveSnapshotV5,
+  'schemaVersion' | 'passengerState' | 'staffState'
+> & {
   schemaVersion: 3;
 };
 
 export type SaveSnapshotV2 = Omit<
-  SaveSnapshotV4,
-  'schemaVersion' | 'routeStates' | 'passengerState'
+  SaveSnapshotV5,
+  'schemaVersion' | 'routeStates' | 'passengerState' | 'staffState'
 > & {
   schemaVersion: 2;
 };
 
 export type SaveSnapshotV1 = Omit<
-  SaveSnapshotV4,
-  'schemaVersion' | 'placedStructures' | 'routeStates' | 'passengerState'
+  SaveSnapshotV5,
+  'schemaVersion' | 'placedStructures' | 'routeStates' | 'passengerState' | 'staffState'
 > & {
   schemaVersion: 1;
 };
@@ -69,7 +81,7 @@ export type SaveSnapshotV1 = Omit<
 export function createSaveSnapshot(
   engine: SimulationEngine,
   slotId: string = 'autosave'
-): SaveSnapshotV4 {
+): SaveSnapshotV5 {
   const snap = engine.getSnapshot();
   return {
     schemaVersion: SAVE_SCHEMA_VERSION,
@@ -81,21 +93,22 @@ export function createSaveSnapshot(
     fleet: snap.fleet,
     routeStates: snap.routeStates,
     employees: snap.employees,
+    staffState: snap.staffState,
     placedStructures: snap.placedStructures,
     notifications: snap.notifications,
     passengerState: snap.passengerState,
   };
 }
 
-export function serializeSnapshot(snapshot: SaveSnapshotV4): string {
+export function serializeSnapshot(snapshot: SaveSnapshotV5): string {
   return JSON.stringify(snapshot);
 }
 
 /**
- * Deserializes SaveSnapshotV4 OR seamlessly migrates legacy V1 / V2 / V3 saves
- * without discarding player progress (routes, fares, manifests, vehicles, rank, structures, cash).
+ * Deserializes SaveSnapshotV5 OR seamlessly migrates legacy V1 / V2 / V3 / V4 saves
+ * without discarding player progress (routes, fares, manifests, staff, vehicles, rank, structures, cash).
  */
-export function deserializeSnapshot(rawJson: string): SaveSnapshotV4 {
+export function deserializeSnapshot(rawJson: string): SaveSnapshotV5 {
   let parsed: unknown;
   try {
     parsed = JSON.parse(rawJson);
@@ -114,6 +127,7 @@ export function deserializeSnapshot(rawJson: string): SaveSnapshotV4 {
     version !== 1 &&
     version !== 2 &&
     version !== 3 &&
+    version !== 4 &&
     version !== SAVE_SCHEMA_VERSION
   ) {
     throw new Error(`Unsupported save schema version: ${String(version)}`);
@@ -313,6 +327,54 @@ export function deserializeSnapshot(rawJson: string): SaveSnapshotV4 {
     }
   }
 
+  // 5. Migrate Employees & KE-D4 StaffSystemState (V1/V2/V3/V4 -> V5)
+  const migratedEmployees: Employee[] = (candidate.employees as Partial<Employee>[]).map((e) => ({
+    ...(e as Employee),
+    traits: Array.isArray(e.traits) ? [...e.traits] : [],
+    shift:
+      e.shift === 'morning' ||
+      e.shift === 'afternoon' ||
+      e.shift === 'full_day' ||
+      e.shift === 'night'
+        ? e.shift
+        : 'full_day',
+    status:
+      e.status === 'working' ||
+      e.status === 'available' ||
+      e.status === 'resting' ||
+      e.status === 'fatigued' ||
+      e.status === 'off_shift' ||
+      e.status === 'suspended'
+        ? e.status
+        : e.assignedVehicleId
+          ? 'working'
+          : 'available',
+    fatigue: typeof e.fatigue === 'number' ? e.fatigue : 10,
+    morale: typeof e.morale === 'number' ? e.morale : 78,
+    hoursWorkedToday: typeof e.hoursWorkedToday === 'number' ? e.hoursWorkedToday : 0,
+    overtimeHoursToday: typeof e.overtimeHoursToday === 'number' ? e.overtimeHoursToday : 0,
+    hiredOnDay: typeof e.hiredOnDay === 'number' ? e.hiredOnDay : 1,
+    attributes: {
+      experience: e.attributes?.experience ?? 60,
+      reliability: e.attributes?.reliability ?? 65,
+      drivingSkill: e.attributes?.drivingSkill ?? 50,
+      discipline: e.attributes?.discipline ?? 65,
+      customerService: e.attributes?.customerService ?? 65,
+      loyalty: e.attributes?.loyalty ?? 70,
+    },
+  }));
+
+  const rawStaff = candidate.staffState as Partial<StaffSystemState> | undefined;
+  const companyRep = (candidate.company as Partial<CompanyProfile>)?.reputation ?? 64;
+  const migratedStaffState: StaffSystemState =
+    rawStaff &&
+    typeof rawStaff === 'object' &&
+    Array.isArray(rawStaff.candidates) &&
+    Array.isArray(rawStaff.incidents) &&
+    rawStaff.rngState
+      ? cloneStaffSystemState(rawStaff as StaffSystemState)
+      : createInitialStaffSystemState(20260404, companyRep);
+
   const placedStructures: PlacedStructure[] = Array.isArray(candidate.placedStructures)
     ? (candidate.placedStructures as PlacedStructure[])
     : [];
@@ -329,7 +391,8 @@ export function deserializeSnapshot(rawJson: string): SaveSnapshotV4 {
     rank: migratedRank,
     fleet: migratedFleet,
     routeStates: migratedRouteStates,
-    employees: candidate.employees as Employee[],
+    employees: migratedEmployees,
+    staffState: migratedStaffState,
     placedStructures,
     notifications: Array.isArray(candidate.notifications)
       ? (candidate.notifications as SimNotification[])
