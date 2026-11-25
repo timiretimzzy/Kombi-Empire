@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import type { SimulationSnapshot } from '../../../simulation/engine';
 import type { HarareMapData } from '../../../simulation/harareMap';
 import type { FleetVehicle } from '../../../vehicles/types';
@@ -45,6 +46,7 @@ export class HarareThreeScene {
   private readonly assetLoader = new ThreeAssetLoader();
   private readonly lighting: HarareLightingRig;
   private readonly selector: RaycastSelector3D;
+  private readonly envRT: THREE.WebGLRenderTarget;
 
   private assets: LoadedAssetBundle | null = null;
   private pedestrians3d: PedestrianSystem3D | null = null;
@@ -73,6 +75,15 @@ export class HarareThreeScene {
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#273D5C');
+
+    // Subtle PMREM environment reflections so automotive clearcoat paint, chrome grilles & glass gleam in Harare sun
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const roomEnv = new RoomEnvironment();
+    this.envRT = pmrem.fromScene(roomEnv, 0.04);
+    this.scene.environment = this.envRT.texture;
+    this.scene.environmentIntensity = 0.52;
+    roomEnv.dispose();
+    pmrem.dispose();
 
     this.cameraController = new IsoOrthoCameraController(
       window.innerWidth,
@@ -174,6 +185,7 @@ export class HarareThreeScene {
           rebuilt.currentYaw = prevYaw;
           rebuilt.wheelSpinAngle = prevSpin;
           rebuilt.assembled.root.rotation.y = prevYaw;
+          rebuilt.assembled.setWheelSpin(prevSpin);
         }
         changed = true;
       }
@@ -289,11 +301,7 @@ export class HarareThreeScene {
 
       if (moving) {
         inst.wheelSpinAngle += dtSeconds * 8.5 * Math.min(2.5, snapshot.clock.speed);
-        for (let i = 0; i < inst.assembled.wheelNodes.length; i += 1) {
-          // Left wheels (even) and right wheels (odd, rotated PI around Y) spin forward cleanly
-          const dir = i % 2 === 0 ? 1 : -1;
-          inst.assembled.wheelNodes[i].rotation.x = inst.wheelSpinAngle * dir;
-        }
+        inst.assembled.setWheelSpin(inst.wheelSpinAngle);
       }
 
       for (const m of inst.assembled.headlightMats) {
@@ -363,6 +371,7 @@ export class HarareThreeScene {
     }
     this.kombis.clear();
     this.assetLoader.dispose();
+    this.envRT.dispose();
     this.scene.traverse((obj) => {
       if (obj instanceof THREE.Mesh) {
         obj.geometry.dispose();

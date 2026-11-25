@@ -1,53 +1,53 @@
 {
   "hiace_old_h100": {
-    "tris": 2692,
-    "materials": 14,
-    "size_kb": 197.6
+    "tris": 10362,
+    "materials": 19,
+    "size_kb": 593.6
   },
   "hiace_standard_h200": {
-    "tris": 3128,
-    "materials": 14,
-    "size_kb": 229.6
+    "tris": 10943,
+    "materials": 19,
+    "size_kb": 622.5
   },
   "hiace_newer_quantum": {
-    "tris": 4628,
-    "materials": 15,
-    "size_kb": 341.9
+    "tris": 12070,
+    "materials": 20,
+    "size_kb": 710.5
   },
   "wheel_steel": {
-    "tris": 956,
-    "materials": 3,
-    "size_kb": 37.0
+    "tris": 2084,
+    "materials": 4,
+    "size_kb": 80.7
   },
   "wheel_alloy": {
-    "tris": 1204,
+    "tris": 2484,
     "materials": 4,
-    "size_kb": 48.1
+    "size_kb": 93.4
   },
   "wheel_premium": {
-    "tris": 1284,
+    "tris": 2412,
     "materials": 4,
-    "size_kb": 56.2
+    "size_kb": 106.9
   },
   "roof_rack": {
-    "tris": 460,
+    "tris": 536,
     "materials": 5,
-    "size_kb": 28.4
+    "size_kb": 32.4
   },
   "roof_expedition": {
-    "tris": 596,
-    "materials": 3,
-    "size_kb": 37.2
+    "tris": 668,
+    "materials": 4,
+    "size_kb": 41.2
   },
   "bumper_nudge": {
-    "tris": 188,
+    "tris": 276,
     "materials": 2,
-    "size_kb": 11.1
+    "size_kb": 15.2
   },
   "bumper_guard": {
-    "tris": 220,
+    "tris": 356,
     "materials": 3,
-    "size_kb": 19.0
+    "size_kb": 26.9
   },
   "harare_central_rank_lvl2": {
     "tris": 3572,

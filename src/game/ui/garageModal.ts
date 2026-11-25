@@ -50,11 +50,12 @@ const SLOT_TABS: { key: GarageSlotTab; label: string }[] = [
 ];
 
 const CAMERA_ANGLES: { key: InspectorCameraPreset; label: string }[] = [
+  { key: 'frontOrtho', label: 'Front' },
   { key: 'front34', label: 'Front 3/4' },
-  { key: 'side', label: 'Side Profile' },
+  { key: 'side', label: 'Side' },
   { key: 'rear34', label: 'Rear 3/4' },
-  { key: 'elevated', label: 'Top / Roof' },
-  { key: 'cabin', label: 'Cabin' },
+  { key: 'rearOrtho', label: 'Rear' },
+  { key: 'cabin', label: 'Interior' },
 ];
 
 /**
@@ -139,6 +140,11 @@ export class GarageModal {
     this.overlayEl.querySelectorAll<HTMLButtonElement>('[data-angle]').forEach((b) => {
       b.classList.toggle('active', b.dataset.angle === preset);
     });
+  }
+
+  public showComparisonLineup(layout: 'abreast' | 'tandem' = 'abreast'): void {
+    const snap = this.callbacks.getSnapshot();
+    this.studio3d?.setComparisonLineup(snap.fleet.slice(0, 3), layout);
   }
 
   public refresh(): void {

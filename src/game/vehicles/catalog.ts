@@ -357,9 +357,9 @@ export function createInitialFleet(): FleetVehicle[] {
       conductorId: 'emp-cnd-2',
       status: 'boarding',
       customization: {
-        primaryColor: '#7BE028',
-        stripeColor: '#F2B824',
-        accentColor: '#132036',
+        primaryColor: '#5DA62A',
+        stripeColor: '#E8A824',
+        accentColor: '#172840',
         rimStyle: 'alloy',
         headlightStyle: 'warm_led',
         hasRoofRack: false,

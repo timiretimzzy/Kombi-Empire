@@ -45,6 +45,7 @@ declare global {
       closeGarage: () => void;
       setGarageSlot: (slot: GarageSlotTab) => void;
       setInspectorAngle: (preset: InspectorCameraPreset, immediate?: boolean) => void;
+      showStudioComparison: (layout?: 'abreast' | 'tandem') => void;
       enterBuildMode: (definitionId: string) => void;
       setBuildPreview: (gx: number, gy: number, rotationDeg?: RotationDeg) => void;
       confirmBuildAt: (gx: number, gy: number, rotationDeg?: RotationDeg) => boolean;
@@ -655,6 +656,8 @@ class KombiEmpireApp {
       setGarageSlot: (slot) => this.garageModal.setSlot(slot),
       setInspectorAngle: (preset, immediate = true) =>
         this.garageModal.setCameraPreset(preset, immediate),
+      showStudioComparison: (layout = 'abreast') =>
+        this.garageModal.showComparisonLineup(layout),
       enterBuildMode: (definitionId) => {
         this.hud.openBuildDrawer();
         this.enterBuildMode(definitionId);

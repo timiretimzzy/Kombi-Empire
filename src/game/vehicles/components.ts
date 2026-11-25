@@ -435,10 +435,10 @@ export const PAINT_LIVERY_PRESETS: PaintLiveryPreset[] = [
   },
   {
     id: 'livery_siyaya_lime',
-    name: 'Siyaya Lime Flash',
-    primaryColor: '#7BE028',
-    stripeColor: '#F2B824',
-    accentColor: '#132036',
+    name: 'Siyaya Lime Metallic',
+    primaryColor: '#5DA62A',
+    stripeColor: '#E8A824',
+    accentColor: '#172840',
     cost: 180,
   },
   {
