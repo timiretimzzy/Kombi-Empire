@@ -84,30 +84,75 @@ describe('Data serialization, Save Schema V2 round-trip & V1->V2 migration', () 
     const assign = engine.assignVehicleToRoute('kombi-1', 'warren-park-cbd', true);
     expect(assign.ok).toBe(true);
 
-    const v3 = createSaveSnapshot(engine, 'ke-d2-slot');
-    const restored = deserializeSnapshot(serializeSnapshot(v3));
-    expect(restored.schemaVersion).toBe(3);
+    const v4 = createSaveSnapshot(engine, 'ke-d2-slot');
+    const restored = deserializeSnapshot(serializeSnapshot(v4));
+    expect(restored.schemaVersion).toBe(SAVE_SCHEMA_VERSION);
     expect(restored.routeStates.find((r) => r.routeId === 'warren-park-cbd')?.owned).toBe(true);
     expect(restored.fleet.find((v) => v.id === 'kombi-1')?.assignedRouteId).toBe('warren-park-cbd');
 
-    // Simulate legacy V2 save without routeStates or routeDirection
+    // Simulate legacy V2 save without routeStates, routeDirection, or passengerState
     const legacyV2 = {
-      ...v3,
+      ...v4,
       schemaVersion: 2,
-      fleet: v3.fleet.map((v) => {
+      fleet: v4.fleet.map((v) => {
         const copy = { ...v } as Record<string, unknown>;
         delete copy.routeDirection;
         delete copy.awaitingDispatch;
         delete copy.currentRoadName;
+        delete copy.manifest;
         return copy;
       }),
     } as Record<string, unknown>;
     delete legacyV2.routeStates;
+    delete legacyV2.passengerState;
 
     const migratedV2 = deserializeSnapshot(JSON.stringify(legacyV2));
-    expect(migratedV2.schemaVersion).toBe(3);
+    expect(migratedV2.schemaVersion).toBe(SAVE_SCHEMA_VERSION);
     expect(migratedV2.routeStates.find((r) => r.routeId === 'warren-park-cbd')?.owned).toBe(true);
     expect(migratedV2.fleet[0].routeDirection).toBe('outbound');
+    expect(migratedV2.passengerState).toBeDefined();
+    expect(Object.keys(migratedV2.passengerState.queues).length).toBe(10);
+  });
+
+  it('migrates KE-D2 schemaVersion 3 saves cleanly to schemaVersion 4 and preserves passenger conservation on V4 reload', () => {
+    const engine = new SimulationEngine({ seed: 4242 });
+    engine.acquireRoute('chitungwiza-cbd');
+    engine.setRouteFare('mbare-cbd', 1.25);
+    engine.setSpeed(4);
+    for (let i = 0; i < 40; i += 1) {
+      engine.tick(0.1);
+    }
+
+    const v4 = createSaveSnapshot(engine, 'ke-d3-v4');
+    // Simulate legacy V3 save lacking passengerState and vehicle.manifest
+    const legacyV3 = {
+      ...v4,
+      schemaVersion: 3,
+      fleet: v4.fleet.map((v) => {
+        const copy = { ...v } as Record<string, unknown>;
+        delete copy.manifest;
+        return copy;
+      }),
+    } as Record<string, unknown>;
+    delete legacyV3.passengerState;
+
+    const migratedV3 = deserializeSnapshot(JSON.stringify(legacyV3));
+    expect(migratedV3.schemaVersion).toBe(SAVE_SCHEMA_VERSION);
+    expect(migratedV3.routeStates.find((r) => r.routeId === 'chitungwiza-cbd')?.owned).toBe(true);
+    expect(migratedV3.passengerState.accounting.totalGenerated).toBeGreaterThan(0);
+
+    // Reload migrated V3 into a fresh SimulationEngine and verify strict passenger conservation!
+    const restoredFromV3 = new SimulationEngine();
+    restoredFromV3.restoreFromState(migratedV3);
+    expect(restoredFromV3.verifyPassengerConservation().valid).toBe(true);
+
+    // Round-trip V4 directly and verify zero duplication of queues, manifests, trips, or cash
+    const reloadedV4 = new SimulationEngine();
+    reloadedV4.restoreFromState(deserializeSnapshot(serializeSnapshot(v4)));
+    expect(reloadedV4.getRouteFare('mbare-cbd')).toBe(1.25);
+    expect(reloadedV4.getCompany().finances.cash).toBe(engine.getCompany().finances.cash);
+    expect(reloadedV4.getPassengerState().accounting).toEqual(engine.getPassengerState().accounting);
+    expect(reloadedV4.verifyPassengerConservation().valid).toBe(true);
   });
 
   it('rejects malformed JSON and unsupported schema versions', () => {
