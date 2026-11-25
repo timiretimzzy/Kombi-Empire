@@ -95,6 +95,7 @@ export interface HudCallbacks {
   onDeleteSlot: (slotId: SaveSlotId) => Promise<void>;
   onRefreshSaveSlots: () => Promise<void>;
   onRespondToEvent: (optionId: string) => void;
+  onToggleAudioMute: () => boolean;
   onSaveGame: () => Promise<void>;
 }
 
@@ -324,6 +325,9 @@ export class GameHud {
             <span class="btn-icon">${ICONS.save}</span>
             <span class="btn-label">Save</span>
           </button>
+          <button class="hud-action-btn hud-icon-only" id="btn-toggle-audio" title="Toggle Harare Audio" aria-label="Toggle Audio" data-testid="btn-toggle-audio">
+            <span class="btn-icon" id="audio-icon-slot">${ICONS.audioOn}</span>
+          </button>
         </div>
       </header>
 
@@ -464,6 +468,21 @@ export class GameHud {
     this.root.querySelector('#btn-save-game')!.addEventListener('click', () => {
       void this.callbacks.onSaveGame();
     });
+    const audioBtn = this.root.querySelector<HTMLButtonElement>('#btn-toggle-audio')!;
+    audioBtn.addEventListener('click', () => {
+      const muted = this.callbacks.onToggleAudioMute();
+      this.setAudioMutedVisual(muted);
+    });
+  }
+
+  public setAudioMutedVisual(muted: boolean): void {
+    const slot = this.root.querySelector('#audio-icon-slot');
+    if (slot) {
+      slot.innerHTML = muted ? ICONS.audioOff : ICONS.audioOn;
+    }
+    const btn = this.root.querySelector('#btn-toggle-audio');
+    btn?.classList.toggle('is-muted', muted);
+    btn?.setAttribute('aria-pressed', String(muted));
   }
 
   private handleNavClick(tab: NavTab): void {
@@ -586,70 +605,63 @@ export class GameHud {
       return;
     }
 
-    const key =
-      this.activeTab +
-      ':' +
-      this.activeStaffSubTab +
-      ':' +
-      this.activeFinanceSubTab +
-      ':' +
-      this.activeMarketSubTab +
-      '|' +
-      selection.kind +
-      ':' +
-      selection.id +
-      '|' +
-      this.routeOverlayEnabled +
-      '|' +
-      Math.floor(snapshot.company.finances.cash) +
-      '|' +
-      snapshot.placedStructures.length +
-      '|' +
-      this.buildBannerState.definitionId +
-      '|' +
-      snapshot.cityTransportStats.totalWaitingPassengers +
-      ':' +
-      snapshot.cityTransportStats.totalCompletedJourneys +
-      ':' +
-      snapshot.cityTransportStats.cityCongestionSeverity +
-      '|' +
-      snapshot.routeStates.map((r) => `${r.routeId}:${r.owned ? 1 : 0}:${r.currentFare.toFixed(2)}:${r.tripsCompleted}:${r.passengersServedToday}`).join(',') +
-      '|' +
-      snapshot.fleet.map((v) => `${v.id}:${v.assignedRouteId}:${v.status}:${v.awaitingDispatch ? 1 : 0}:${v.passengersOnBoard}:${v.driverId ?? ''}:${v.conductorId ?? ''}`).join(',') +
-      '|' +
-      snapshot.employees.map((e) => `${e.id}:${e.assignedVehicleId ?? ''}:${e.shift}:${e.status}:${Math.round(e.fatigue)}:${Math.round(e.morale)}:${e.dailyWage}`).join(',') +
-      '|' +
-      snapshot.staffState.candidates.map((c) => c.candidateId).join(',') +
-      '|' +
-      snapshot.staffState.incidents.map((i) => `${i.id}:${i.status}`).join(',') +
-      '|' +
-      snapshot.dailyPayrollEstimate.totalPayroll.toFixed(2) +
-      '|' +
-      snapshot.financeLedger.nextTxSeq +
-      ':' +
-      snapshot.financeLedger.dailyHistory.length +
-      ':' +
-      snapshot.creditSummary.totalDebt.toFixed(2) +
-      ':' +
-      snapshot.creditFacility.creditScore +
-      '|' +
-      (snapshot.eventState.activeEvent?.instanceId ?? 'none') +
-      ':' +
-      (snapshot.eventState.activeEvent?.chosenOptionId ?? '') +
-      ':' +
-      Math.floor(snapshot.eventState.activeEvent?.remainingSimMinutes ?? 0) +
-      ':' +
-      snapshot.eventState.history.length +
-      '|' +
-      snapshot.reputationBreakdown.overallScore +
-      ':' +
-      snapshot.reputationBreakdown.marketShareAvgPct +
-      '|' +
-      snapshot.progression.currentTierId +
-      ':' +
-      snapshot.progression.milestones.filter((m) => m.completed).length +
-      '|' +
-      this.saveSlots.map((s) => `${s.slotId}:${s.exists ? (s.savedAtIso ?? '1') : '0'}`).join(',');
+    let key = `${this.activeTab}|`;
+    if (this.activeTab === 'fleet') {
+      key +=
+        `${selection.kind}:${selection.id}|` +
+        snapshot.fleet
+          .map(
+            (v) =>
+              `${v.id}:${v.assignedRouteId}:${v.status}:${v.awaitingDispatch ? 1 : 0}:${v.passengersOnBoard}:${Math.floor(v.revenueToday)}`
+          )
+          .join(',');
+    } else if (this.activeTab === 'build') {
+      key += `${Math.floor(snapshot.company.finances.cash / 50)}|${snapshot.placedStructures.length}|${this.buildBannerState.definitionId ?? ''}`;
+    } else if (this.activeTab === 'routes') {
+      key +=
+        `${selection.kind}:${selection.id}|${this.routeOverlayEnabled}|` +
+        `${snapshot.cityTransportStats.totalWaitingPassengers}:${snapshot.cityTransportStats.totalCompletedJourneys}:${snapshot.cityTransportStats.cityCongestionSeverity}|` +
+        snapshot.routeStates
+          .map(
+            (r) =>
+              `${r.routeId}:${r.owned ? 1 : 0}:${r.currentFare.toFixed(2)}:${r.tripsCompleted}:${r.passengersServedToday}`
+          )
+          .join(',');
+    } else if (this.activeTab === 'staff') {
+      key +=
+        `${this.activeStaffSubTab}|${Math.floor(snapshot.company.finances.cash / 20)}|` +
+        `${Math.round(snapshot.dailyPayrollEstimate.totalPayroll)}|` +
+        snapshot.employees
+          .map(
+            (e) =>
+              `${e.id}:${e.assignedVehicleId ?? ''}:${e.shift}:${e.status}:${Math.floor(e.fatigue / 10)}:${Math.floor(e.morale / 5)}:${e.dailyWage}`
+          )
+          .join(',') +
+        '|' +
+        snapshot.staffState.candidates.map((c) => c.candidateId).join(',') +
+        '|' +
+        snapshot.staffState.incidents.map((i) => `${i.id}:${i.status}`).join(',');
+    } else if (this.activeTab === 'market') {
+      const ev = snapshot.eventState.activeEvent;
+      key +=
+        `${this.activeMarketSubTab}|${Math.floor(snapshot.company.finances.cash / 20)}|` +
+        `${ev?.instanceId ?? 'none'}:${ev?.chosenOptionId ?? ''}:${Math.floor((ev?.remainingSimMinutes ?? 0) / 10)}:` +
+        `${snapshot.eventState.history.length}|` +
+        `${snapshot.reputationBreakdown.overallScore}:${snapshot.reputationBreakdown.marketShareAvgPct}:${snapshot.competitorState.lastEvaluatedDay}`;
+    } else if (this.activeTab === 'empire') {
+      const ownedCount = snapshot.routeStates.filter((r) => r.owned).length;
+      const doneMs = snapshot.progression.milestones.filter((m) => m.completed).length;
+      key += `${snapshot.progression.currentTierId}|${doneMs}|${snapshot.fleet.length}|${ownedCount}|${snapshot.rank.level}|${Math.round(snapshot.company.reputation)}`;
+    } else if (this.activeTab === 'finance') {
+      key +=
+        `${this.activeFinanceSubTab}|${Math.floor(snapshot.company.finances.cash / 10)}|` +
+        `${snapshot.financeLedger.dailyHistory.length}:${snapshot.creditSummary.totalDebt.toFixed(0)}:${snapshot.creditFacility.creditScore}|` +
+        (this.activeFinanceSubTab === 'ledger'
+          ? String(snapshot.financeLedger.nextTxSeq)
+          : this.activeFinanceSubTab === 'saves'
+            ? this.saveSlots.map((s) => `${s.slotId}:${s.exists ? (s.savedAtIso ?? '1') : '0'}`).join(',')
+            : `${Math.floor(snapshot.company.finances.dailyRevenue / 10)}:${Math.floor(snapshot.company.finances.dailyFuelCost / 10)}`);
+    }
 
     if (key === this.lastDrawerKey) return;
     this.lastDrawerKey = key;

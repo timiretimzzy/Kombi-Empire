@@ -1,4 +1,5 @@
 import './style.css';
+import { HarareAudioEngine } from './game/audio/harareAudio';
 import type { RotationDeg } from './game/construction/manager';
 import { createSaveSnapshot } from './game/persistence/serializer';
 import {
@@ -79,6 +80,7 @@ class KombiEmpireApp {
   private readonly threeScene: HarareThreeScene;
   private readonly hud: GameHud;
   private readonly garageModal: GarageModal;
+  private readonly audio: HarareAudioEngine;
 
   private selection: SelectionState3D = { kind: null, id: null };
   private followingVehicleId: string | null = null;
@@ -117,6 +119,7 @@ class KombiEmpireApp {
 
     this.canvas = canvas;
     this.engine = new SimulationEngine();
+    this.audio = new HarareAudioEngine();
     this.threeScene = new HarareThreeScene(canvas);
 
     this.hud = new GameHud(hudRoot, {
@@ -147,16 +150,19 @@ class KombiEmpireApp {
       },
       onAcquireRoute: (routeId) => {
         const res = this.engine.acquireRoute(routeId);
+        if (res.ok) this.audio.playMilestone();
         this.hud.showToast(res.ok ? res.message : (res.error ?? 'Unable to acquire route'));
         this.forceHudUpdate();
       },
       onAssignVehicleToRoute: (vehicleId, routeId) => {
         const res = this.engine.assignVehicleToRoute(vehicleId, routeId, false);
+        if (res.ok) this.audio.playClick();
         this.hud.showToast(res.ok ? res.message : (res.error ?? 'Unable to assign vehicle'));
         this.forceHudUpdate();
       },
       onDispatchVehicle: (vehicleId) => {
         const res = this.engine.dispatchVehicle(vehicleId);
+        if (res.ok) this.audio.playDispatchHorn();
         this.hud.showToast(res.ok ? res.message : (res.error ?? 'Unable to dispatch vehicle'));
         this.forceHudUpdate();
       },
@@ -204,11 +210,13 @@ class KombiEmpireApp {
       },
       onUpgradeRank: () => {
         const res = this.engine.upgradeCentralRank();
+        if (res.ok) this.audio.playMilestone();
         this.hud.showToast(res.ok ? res.message : res.error);
         this.forceHudUpdate();
       },
       onUpgradeStructure: (structureId) => {
         const res = this.engine.upgradePlacedStructure(structureId);
+        if (res.ok) this.audio.playConstruction();
         this.hud.showToast(res.ok ? res.message : res.error);
         this.forceHudUpdate();
       },
@@ -284,8 +292,14 @@ class KombiEmpireApp {
       onRefreshSaveSlots: () => this.refreshSaveSlots(),
       onRespondToEvent: (optionId) => {
         const res = this.engine.respondToEvent(optionId);
+        if (res.ok) this.audio.playAlert();
         this.hud.showToast(res.ok ? res.message : (res.error ?? 'Unable to respond to event'));
         this.forceHudUpdate();
+      },
+      onToggleAudioMute: () => {
+        const muted = this.audio.toggleMuted();
+        this.hud.showToast(muted ? 'Audio muted' : 'Harare soundscape enabled');
+        return muted;
       },
       onSaveGame: () => this.saveGame(true),
     });
@@ -339,6 +353,7 @@ class KombiEmpireApp {
 
     this.bindEvents();
     this.exposeTestHooks();
+    this.hud.setAudioMutedVisual(this.audio.isMuted());
     this.forceHudUpdate();
     void this.bootAsync();
   }
