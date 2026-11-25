@@ -5,6 +5,23 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added — Assignment KE-D2 (Road Network & Route Management — "The Roads of Harare")
+- **Interconnected Harare Road Graph (`src/game/routes/roadGraph.ts`):**
+  - Replaced isolated hardcoded route loops with a unified, validated 25-node / 32-segment bidirectional road graph (`HARARE_ROAD_GRAPH`) linking the CBD Central Rank interchange to all 5 Harare corridors (**Mbare–CBD**, **Glen View–CBD**, **Chitungwiza–CBD**, **Warren Park–CBD**, **Avondale–CBD**) across 14 named intersections and distinct major/minor road classes.
+- **Deterministic Road Pathfinding & Bidirectional Movement (`src/game/routes/pathfinding.ts`, `src/game/routes/harareRoutes.ts`, `src/game/simulation/engine.ts`):**
+  - Implemented zero-GC preallocated typed-array BFS (`findShortestNodePathBFS`) and weighted multi-leg Dijkstra (`findOptimalRoadPath`) with Zimbabwean left-hand-traffic lane separation, 3-point intersection corner fillets, automatic intersection deceleration (`0.65×`), destination terminal turnaround dwell (`alighting`), and deterministic reverse return legs back to CBD.
+- **Commercial Route Acquisition, Fleet Assignment & Dispatch (`src/game/routes/routeManager.ts`, `engine.ts`):**
+  - Added authoritative per-route ownership (`RouteRuntimeState`), defensible corridor acquisition pricing (`US$1,200–US$2,800`, with Warren Park & Chitungwiza initially available to acquire), affordability & duplicate checks, fleet-to-route assignment rules (blocking unowned routes and maintenance vehicles), explicit vehicle dispatch, and live route coverage & fleet capacity summaries.
+- **Extended 3D Harare Road Network & Toggleable Corridor Overlay (`harareMap.ts`, `groundBuilder.ts`, `harareSliceBuilder.ts`, `routeOverlay3d.ts`):**
+  - Rendered connected asphalt roadways, narrower concrete-curbed minor streets, intersection stop lines, zebra crossings, 5 district terminal stop bays, and distinct surroundings for all 5 corridors within the `< 120` draw-call budget (**`107`** DC Desktop Chrome/Firefox, **`93`** DC Mobile Chrome).
+  - Built `RouteOverlay3D` displaying toggleable outbound & return directional ribbons, instanced chevrons, and pulsing Origin/Destination terminal beacons.
+- **`KE-VD1` Routes Management Interface & Save Schema V3 (`hud.ts`, `garageModal.ts`, `style.css`, `serializer.ts`):**
+  - Built Warm Ivory Routes drawer (5 corridors, coverage summary, overlay toggle) and Contextual Route Inspector (road connections, commercial specs, route acquisition CTA, assigned kombis, reassignment & dispatch controls) with full mobile (`390×844`) support.
+  - Upgraded persistence to `SAVE_SCHEMA_VERSION = 3` (`SaveSnapshotV3`) retaining acquired routes and directional vehicle route state while seamlessly migrating legacy V1 & V2 saves.
+- **Verification & Documentation:**
+  - Added `tests/unit/roadNetworkAndRoutes.test.ts` (8 tests), `tests/integration/routeOperations.test.ts` (1 end-to-end test), extended `serialization.test.ts` (**43/43 Vitest tests passing**), and added `tests/browser/ke_d2_routes.spec.ts` (**6/6 active Playwright suites passing**, 12-shot visual review package).
+  - Added [docs/16_ROAD_NETWORK_AND_ROUTE_MANAGEMENT.md](file:///c:/Users/TIMIRE/Desktop/KOMBI%20EMPIRE/docs/16_ROAD_NETWORK_AND_ROUTE_MANAGEMENT.md), ADR-006, and [docs/reports/KE-D2_SESSION_REPORT.md](file:///c:/Users/TIMIRE/Desktop/KOMBI%20EMPIRE/docs/reports/KE-D2_SESSION_REPORT.md).
+
 ### Added & Refactored — Directive KE-VD1 (Global Visual Identity & UI Design System)
 - **Self-Hosted Typography (`public/fonts/`, `src/styles/fonts.css`):**
   - Bundled verified SIL OFL 1.1 WOFF2 files for **Barlow Condensed** (`600/700/800`), **Inter** (`400–700` variable), and **IBM Plex Mono** (`400/500/600/700`) with zero external runtime CDN dependencies and zero new npm dependencies.

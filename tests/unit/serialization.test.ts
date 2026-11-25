@@ -68,11 +68,46 @@ describe('Data serialization, Save Schema V2 round-trip & V1->V2 migration', () 
     };
 
     const migrated = deserializeSnapshot(JSON.stringify(legacyV1Payload));
-    expect(migrated.schemaVersion).toBe(2);
+    expect(migrated.schemaVersion).toBe(SAVE_SCHEMA_VERSION);
     expect(migrated.rank.level).toBe(1);
     expect(migrated.placedStructures).toEqual([]);
     expect(migrated.fleet[0].installedComponents.wheels).toBe('wheel_steel');
     expect(migrated.fleet[0].ownedComponentIds.length).toBeGreaterThanOrEqual(9);
+    expect(migrated.routeStates).toHaveLength(5);
+    expect(migrated.routeStates.find((r) => r.routeId === 'mbare-cbd')?.owned).toBe(true);
+  });
+
+  it('migrates KE-D1 schemaVersion 2 saves cleanly to schemaVersion 3 and persists KE-D2 route acquisitions', () => {
+    const engine = new SimulationEngine();
+    const acq = engine.acquireRoute('warren-park-cbd');
+    expect(acq.ok).toBe(true);
+    const assign = engine.assignVehicleToRoute('kombi-1', 'warren-park-cbd', true);
+    expect(assign.ok).toBe(true);
+
+    const v3 = createSaveSnapshot(engine, 'ke-d2-slot');
+    const restored = deserializeSnapshot(serializeSnapshot(v3));
+    expect(restored.schemaVersion).toBe(3);
+    expect(restored.routeStates.find((r) => r.routeId === 'warren-park-cbd')?.owned).toBe(true);
+    expect(restored.fleet.find((v) => v.id === 'kombi-1')?.assignedRouteId).toBe('warren-park-cbd');
+
+    // Simulate legacy V2 save without routeStates or routeDirection
+    const legacyV2 = {
+      ...v3,
+      schemaVersion: 2,
+      fleet: v3.fleet.map((v) => {
+        const copy = { ...v } as Record<string, unknown>;
+        delete copy.routeDirection;
+        delete copy.awaitingDispatch;
+        delete copy.currentRoadName;
+        return copy;
+      }),
+    } as Record<string, unknown>;
+    delete legacyV2.routeStates;
+
+    const migratedV2 = deserializeSnapshot(JSON.stringify(legacyV2));
+    expect(migratedV2.schemaVersion).toBe(3);
+    expect(migratedV2.routeStates.find((r) => r.routeId === 'warren-park-cbd')?.owned).toBe(true);
+    expect(migratedV2.fleet[0].routeDirection).toBe('outbound');
   });
 
   it('rejects malformed JSON and unsupported schema versions', () => {

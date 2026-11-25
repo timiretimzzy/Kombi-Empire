@@ -277,10 +277,10 @@ test.describe('Kombi Empire KE-D1 — Modular Vehicles, 3D Inspection, Construct
         const ok4 = app.confirmBuildAt(10, 12, 0);
         app.cancelBuildMode();
 
-        // Advance simulation cleanly until all structures finish building -> operational
+        // Advance simulation cleanly until all structures finish building & kombis complete a full road-network round-trip
         app.engine.setPaused(false);
         app.engine.setSpeed(4);
-        for (let i = 0; i < 65; i += 1) {
+        for (let i = 0; i < 140; i += 1) {
           app.engine.tick(0.2);
         }
         app.engine.setPaused(true);
