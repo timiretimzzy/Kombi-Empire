@@ -8,7 +8,11 @@ import {
 import type { ModelAssetKey } from '../assets/assetRegistry';
 import { gridToWorld3D, TILE_METERS } from '../coords';
 import type { LoadedAssetBundle } from '../loaders/assetLoader';
-import { buildBatchedStaticEnvironment } from './staticEnvironmentBatcher';
+import {
+  buildBatchedStaticEnvironment,
+  disposeBatchedStaticGroup,
+  type StaticModelPlacement,
+} from './staticEnvironmentBatcher';
 
 export interface BuildPreviewState3D {
   active: boolean;
@@ -19,13 +23,23 @@ export interface BuildPreviewState3D {
   valid: boolean;
 }
 
-interface MountedStructure3D {
+interface StructureMeta3D {
   id: string;
-  signature: string;
-  root: THREE.Group;
   worldCenter: THREE.Vector3;
   footprintWidth: number;
   footprintDepth: number;
+}
+
+interface HitVolume3D {
+  kind: 'rank' | 'structure';
+  id: string;
+  box: THREE.Box3;
+}
+
+export interface InfrastructurePickHit {
+  kind: 'rank' | 'structure';
+  id: string;
+  distance: number;
 }
 
 /**
@@ -33,17 +47,24 @@ interface MountedStructure3D {
  *  1. Central Commuter Rank Level 1 -> Level 2 -> Level 3 modular model swapping
  *  2. Player-constructed structures (Construction Site scaffolding -> Operational 3D model)
  *  3. Real-time 3D translucent Construction Placement Ghost (Green valid / Red invalid)
+ *
+ * Draw-call architecture (KE-D2 optimization):
+ * Combines the Central Commuter Rank (L1/L2/L3) and all placed player structures into a
+ * single static material-batched group (`buildBatchedStaticEnvironment`), rebuilding only
+ * when rank level or structure state/membership changes. Individual entity raycast picking
+ * is preserved with zero extra meshes via exact transformed 3D `Box3` hit volumes.
  */
 export class ConstructionRenderer3D {
   private readonly scene: THREE.Scene;
   private readonly assets: LoadedAssetBundle;
 
-  private readonly rankGroup = new THREE.Group();
-  private currentRankLevel: 0 | 1 | 2 | 3 = 0;
-  private rankRoot: THREE.Object3D | null = null;
-
-  private readonly structuresGroup = new THREE.Group();
-  private readonly mountedStructures = new Map<string, MountedStructure3D>();
+  private readonly infrastructureGroup = new THREE.Group();
+  private batchedInfrastructureRoot: THREE.Group | null = null;
+  private lastWorldSignature = '';
+  private readonly structureMeta = new Map<string, StructureMeta3D>();
+  private hitVolumes: HitVolume3D[] = [];
+  private readonly modelLocalBoundsCache = new WeakMap<THREE.Object3D, THREE.Box3>();
+  private readonly rayHitPoint = new THREE.Vector3();
 
   private readonly ghostGroup = new THREE.Group();
   private ghostSignature = '';
@@ -58,8 +79,7 @@ export class ConstructionRenderer3D {
     this.scene = scene;
     this.assets = assets;
 
-    this.rankGroup.name = 'DynamicCentralRank3D';
-    this.structuresGroup.name = 'PlayerStructures3D';
+    this.infrastructureGroup.name = 'PlayerInfrastructureBatched3D';
     this.ghostGroup.name = 'ConstructionPlacementGhost3D';
     this.ghostGroup.visible = false;
 
@@ -94,154 +114,186 @@ export class ConstructionRenderer3D {
       side: THREE.DoubleSide,
     });
 
-    this.scene.add(this.rankGroup);
-    this.scene.add(this.structuresGroup);
+    this.scene.add(this.infrastructureGroup);
     this.scene.add(this.ghostGroup);
   }
 
   /**
-   * Syncs Central Rank Level (1/2/3) and all player-built structures.
-   * Returns true if pickable objects changed (so HarareThreeScene updates Raycaster list).
+   * Syncs Central Rank Level (1/2/3) and all player-built structures into one unified static batch.
+   * Returns true if world infrastructure changed (so shadow map & pick volumes refresh).
    */
   public sync(
     rankLevel: 1 | 2 | 3,
     structures: readonly PlacedStructure[]
   ): boolean {
-    let pickablesChanged = false;
-
-    // 1. Central Rank visual level swap
-    if (this.currentRankLevel !== rankLevel) {
-      this.mountCentralRank(rankLevel);
-      pickablesChanged = true;
+    const structSig = structures
+      .map((s) => `${s.instanceId}:${s.structureId}:${s.gridX},${s.gridY}:${s.rotationDeg}:${s.state}:${s.level}`)
+      .join('|');
+    const worldSig = `L${rankLevel}#${structSig}`;
+    if (worldSig === this.lastWorldSignature) {
+      return false;
     }
 
-    // 2. Sync dynamic placed structures
-    const seenIds = new Set<string>();
-    for (const s of structures) {
-      seenIds.add(s.instanceId);
-      const sig = `${s.structureId}|${s.gridX}|${s.gridY}|${s.rotationDeg}|${s.state}|${s.level}`;
-      const existing = this.mountedStructures.get(s.instanceId);
-
-      if (!existing || existing.signature !== sig) {
-        if (existing) {
-          this.structuresGroup.remove(existing.root);
-          this.mountedStructures.delete(s.instanceId);
-        }
-        const mounted = this.createMountedStructure(s, sig);
-        this.structuresGroup.add(mounted.root);
-        this.mountedStructures.set(s.instanceId, mounted);
-        pickablesChanged = true;
-      }
-    }
-
-    // Remove demolished structures
-    for (const [id, inst] of this.mountedStructures.entries()) {
-      if (!seenIds.has(id)) {
-        this.structuresGroup.remove(inst.root);
-        this.mountedStructures.delete(id);
-        pickablesChanged = true;
-      }
-    }
-
-    return pickablesChanged;
+    this.lastWorldSignature = worldSig;
+    this.rebuildUnifiedInfrastructure(rankLevel, structures);
+    return true;
   }
 
-  private mountCentralRank(level: 1 | 2 | 3): void {
-    this.rankGroup.clear();
-    this.currentRankLevel = level;
+  private rebuildUnifiedInfrastructure(
+    rankLevel: 1 | 2 | 3,
+    structures: readonly PlacedStructure[]
+  ): void {
+    if (this.batchedInfrastructureRoot) {
+      this.infrastructureGroup.remove(this.batchedInfrastructureRoot);
+      disposeBatchedStaticGroup(this.batchedInfrastructureRoot);
+      this.batchedInfrastructureRoot = null;
+    }
+    this.structureMeta.clear();
+    this.hitVolumes = [];
 
-    const modelKey: ModelAssetKey =
-      level === 1
+    const placements: StaticModelPlacement[] = [];
+
+    // 1. Central Commuter Rank (Level 1 / 2 / 3)
+    const rankModelKey: ModelAssetKey =
+      rankLevel === 1
         ? 'rankLvl1Basic'
-        : level === 2
+        : rankLevel === 2
           ? 'harareCentralRank'
           : 'rankLvl3Terminal';
-
-    const batched = buildBatchedStaticEnvironment(
-      [
-        {
-          sourceRoot: this.assets.models[modelKey].scene,
-          position: gridToWorld3D(8.5, 6.95, 0.02),
-          rotYDeg: 0,
-          scale: 1,
-        },
-      ],
-      `Landmark_HarareCentralRank_L${level}`
-    );
-
-    batched.traverse((child) => {
-      child.userData.selectableKind = 'rank';
-      child.userData.selectableId = 'rank-harare-central';
+    const rankPos = gridToWorld3D(8.5, 6.95, 0.02);
+    const rankSource = this.assets.models[rankModelKey].scene;
+    placements.push({
+      sourceRoot: rankSource,
+      position: rankPos,
+      rotYDeg: 0,
+      scale: 1,
+    });
+    this.hitVolumes.push({
+      kind: 'rank',
+      id: 'rank-harare-central',
+      box: this.computeWorldBox(rankSource, rankPos, 0, new THREE.Vector3(1, 1, 1)),
     });
 
-    this.rankGroup.add(batched);
-    this.rankRoot = batched;
-  }
+    // 2. All Player-Constructed Structures (operational + under_construction)
+    for (const s of structures) {
+      const def = getStructureDefinition(s.structureId);
+      const footprint = def
+        ? getRotatedFootprint(def, s.rotationDeg)
+        : { width: 1, depth: 1 };
 
-  private createMountedStructure(
-    s: PlacedStructure,
-    signature: string
-  ): MountedStructure3D {
-    const def = getStructureDefinition(s.structureId);
-    const footprint = def
-      ? getRotatedFootprint(def, s.rotationDeg)
-      : { width: 1, depth: 1 };
+      const centerGx = s.gridX + footprint.width / 2;
+      const centerGy = s.gridY + footprint.depth / 2;
+      const worldCenter = gridToWorld3D(centerGx, centerGy, 0.16);
+      const rotYDeg = -s.rotationDeg;
 
-    const centerGx = s.gridX + footprint.width / 2;
-    const centerGy = s.gridY + footprint.depth / 2;
-    const worldCenter = gridToWorld3D(centerGx, centerGy, 0.16);
+      let sourceRoot: THREE.Object3D;
+      let scaleVec: THREE.Vector3;
 
-    const root = new THREE.Group();
-    root.name = `Structure_${s.instanceId}_${s.state}`;
-    root.position.copy(worldCenter);
-    root.rotation.y = -THREE.MathUtils.degToRad(s.rotationDeg);
-
-    if (s.state === 'under_construction') {
-      const siteBatched = buildBatchedStaticEnvironment(
-        [
-          {
-            sourceRoot: this.assets.models.constructionSite.scene,
-            position: new THREE.Vector3(0, 0, 0),
-          },
-        ],
-        `Site_${s.instanceId}`
-      );
-      const sx = Math.max(0.65, (footprint.width * TILE_METERS) / 7.2);
-      const sz = Math.max(0.65, (footprint.depth * TILE_METERS) / 7.2);
-      siteBatched.scale.set(sx, 1.0, sz);
-      root.add(siteBatched);
-    } else {
-      const assetKey = (def?.modelAssetKey ?? 'structKiosk') as ModelAssetKey;
-      const modelGltf = this.assets.models[assetKey] ?? this.assets.models.structKiosk;
-      const structBatched = buildBatchedStaticEnvironment(
-        [
-          {
-            sourceRoot: modelGltf.scene,
-            position: new THREE.Vector3(0, 0, 0),
-          },
-        ],
-        `Struct_${s.instanceId}`
-      );
-
-      if (s.level >= 2) {
-        structBatched.scale.set(1.04, 1.08, 1.04);
+      if (s.state === 'under_construction') {
+        sourceRoot = this.assets.models.constructionSite.scene;
+        const sx = Math.max(0.65, (footprint.width * TILE_METERS) / 7.2);
+        const sz = Math.max(0.65, (footprint.depth * TILE_METERS) / 7.2);
+        scaleVec = new THREE.Vector3(sx, 1.0, sz);
+      } else {
+        const assetKey = (def?.modelAssetKey ?? 'structKiosk') as ModelAssetKey;
+        const modelGltf = this.assets.models[assetKey] ?? this.assets.models.structKiosk;
+        sourceRoot = modelGltf.scene;
+        scaleVec =
+          s.level >= 2
+            ? new THREE.Vector3(1.04, 1.08, 1.04)
+            : new THREE.Vector3(1, 1, 1);
       }
-      root.add(structBatched);
+
+      placements.push({
+        sourceRoot,
+        position: worldCenter,
+        rotYDeg,
+        scaleVec,
+      });
+
+      this.structureMeta.set(s.instanceId, {
+        id: s.instanceId,
+        worldCenter,
+        footprintWidth: footprint.width,
+        footprintDepth: footprint.depth,
+      });
+
+      this.hitVolumes.push({
+        kind: 'structure',
+        id: s.instanceId,
+        box: this.computeWorldBox(sourceRoot, worldCenter, rotYDeg, scaleVec),
+      });
     }
 
-    root.traverse((child) => {
-      child.userData.selectableKind = 'structure';
-      child.userData.selectableId = s.instanceId;
+    const batched = buildBatchedStaticEnvironment(
+      placements,
+      `PlayerInfrastructure_L${rankLevel}_S${structures.length}`
+    );
+    this.infrastructureGroup.add(batched);
+    this.batchedInfrastructureRoot = batched;
+  }
+
+  private getModelLocalBounds(sourceRoot: THREE.Object3D): THREE.Box3 {
+    const cached = this.modelLocalBoundsCache.get(sourceRoot);
+    if (cached) return cached;
+    sourceRoot.updateMatrixWorld(true);
+    const rootInv = sourceRoot.matrixWorld.clone().invert();
+    const box = new THREE.Box3();
+    const localMat = new THREE.Matrix4();
+    const meshBox = new THREE.Box3();
+
+    sourceRoot.traverse((child) => {
+      if (!(child instanceof THREE.Mesh) || !child.geometry) return;
+      if (!child.geometry.boundingBox) {
+        child.geometry.computeBoundingBox();
+      }
+      if (!child.geometry.boundingBox) return;
+      localMat.copy(rootInv).multiply(child.matrixWorld);
+      meshBox.copy(child.geometry.boundingBox).applyMatrix4(localMat);
+      box.union(meshBox);
     });
 
-    return {
-      id: s.instanceId,
-      signature,
-      root,
-      worldCenter,
-      footprintWidth: footprint.width,
-      footprintDepth: footprint.depth,
-    };
+    if (box.isEmpty()) {
+      box.set(new THREE.Vector3(-1.5, 0, -1.5), new THREE.Vector3(1.5, 3, 1.5));
+    }
+    this.modelLocalBoundsCache.set(sourceRoot, box);
+    return box;
+  }
+
+  private computeWorldBox(
+    sourceRoot: THREE.Object3D,
+    position: THREE.Vector3,
+    rotYDeg: number,
+    scaleVec: THREE.Vector3
+  ): THREE.Box3 {
+    const localBox = this.getModelLocalBounds(sourceRoot);
+    const quat = new THREE.Quaternion().setFromAxisAngle(
+      new THREE.Vector3(0, 1, 0),
+      THREE.MathUtils.degToRad(rotYDeg)
+    );
+    const mat = new THREE.Matrix4().compose(position, quat, scaleVec);
+    return localBox.clone().applyMatrix4(mat);
+  }
+
+  /**
+   * Intersects a world ray against exact Central Rank and placed-structure 3D bounding volumes,
+   * preserving full click-to-inspect behavior with zero extra meshes or draw calls.
+   */
+  public pickRay(ray: THREE.Ray): InfrastructurePickHit | null {
+    let closest: InfrastructurePickHit | null = null;
+    for (const vol of this.hitVolumes) {
+      const hit = ray.intersectBox(vol.box, this.rayHitPoint);
+      if (!hit) continue;
+      const distance = ray.origin.distanceTo(hit);
+      if (!closest || distance < closest.distance) {
+        closest = {
+          kind: vol.kind,
+          id: vol.id,
+          distance,
+        };
+      }
+    }
+    return closest;
   }
 
   public updateGhost(preview: BuildPreviewState3D | null): void {
@@ -287,7 +339,6 @@ export class ConstructionRenderer3D {
     baseWidthTiles: number,
     baseDepthTiles: number
   ): void {
-    // Clean previous border geometry
     if (this.ghostBorderMesh) {
       this.ghostBorderMesh.geometry.dispose();
       this.ghostBorderMesh = null;
@@ -307,7 +358,6 @@ export class ConstructionRenderer3D {
     });
     this.ghostGroup.add(clone);
 
-    // Crisp translucent ground footprint pad showing exact occupied tiles
     const padW = baseWidthTiles * TILE_METERS - 0.14;
     const padD = baseDepthTiles * TILE_METERS - 0.14;
     const padGeo = new THREE.PlaneGeometry(padW, padD);
@@ -318,28 +368,22 @@ export class ConstructionRenderer3D {
     this.ghostBorderMesh = pad;
   }
 
-  public getPickableObjects(): THREE.Object3D[] {
-    const list: THREE.Object3D[] = [];
-    if (this.rankRoot) {
-      list.push(this.rankRoot);
-    }
-    for (const m of this.mountedStructures.values()) {
-      list.push(m.root);
-    }
-    return list;
-  }
-
   public getStructureWorldPosition(structureId: string): THREE.Vector3 | null {
-    return this.mountedStructures.get(structureId)?.worldCenter.clone() ?? null;
+    return this.structureMeta.get(structureId)?.worldCenter.clone() ?? null;
   }
 
   public getStructureFootprintRadius(structureId: string): number {
-    const inst = this.mountedStructures.get(structureId);
+    const inst = this.structureMeta.get(structureId);
     if (!inst) return 1.2;
     return Math.max(inst.footprintWidth, inst.footprintDepth) * 0.85;
   }
 
   public dispose(): void {
+    if (this.batchedInfrastructureRoot) {
+      this.infrastructureGroup.remove(this.batchedInfrastructureRoot);
+      disposeBatchedStaticGroup(this.batchedInfrastructureRoot);
+      this.batchedInfrastructureRoot = null;
+    }
     if (this.ghostBorderMesh) {
       this.ghostBorderMesh.geometry.dispose();
     }
@@ -347,9 +391,9 @@ export class ConstructionRenderer3D {
     this.ghostInvalidMat.dispose();
     this.ghostBorderMatValid.dispose();
     this.ghostBorderMatInvalid.dispose();
-    this.rankGroup.clear();
-    this.structuresGroup.clear();
+    this.infrastructureGroup.clear();
     this.ghostGroup.clear();
-    this.mountedStructures.clear();
+    this.structureMeta.clear();
+    this.hitVolumes = [];
   }
 }

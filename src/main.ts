@@ -21,6 +21,9 @@ export interface KombiPerfMetrics {
   frameCount: number;
   lastTickMs: number;
   drawCalls: number;
+  steadyDrawCalls: number;
+  shadowPassDrawCalls: number;
+  lastFrameRanShadowPass: boolean;
   triangles: number;
   geometries: number;
   textures: number;
@@ -59,6 +62,8 @@ declare global {
       assignVehicleToRoute: (vehicleId: string, routeId: string, dispatch?: boolean) => boolean;
       dispatchVehicle: (vehicleId: string) => boolean;
       setRouteOverlayEnabled: (enabled: boolean) => void;
+      setPerfOverlayVisible: (visible: boolean) => void;
+      getRenderDiagnostics: () => ReturnType<HarareThreeScene['getRenderDiagnostics']>;
     };
   }
 }
@@ -636,6 +641,9 @@ class KombiEmpireApp {
       frameCount: 0,
       lastTickMs: 0,
       drawCalls: 0,
+      steadyDrawCalls: 0,
+      shadowPassDrawCalls: 0,
+      lastFrameRanShadowPass: false,
       triangles: 0,
       geometries: 0,
       textures: 0,
@@ -734,6 +742,24 @@ class KombiEmpireApp {
         this.hud.setRouteOverlayEnabled(enabled);
         this.forceHudUpdate();
       },
+      setPerfOverlayVisible: (visible) => {
+        this.hud.setPerfOverlayVisible(visible);
+        if (visible && window.__KOMBI_PERF__) {
+          const snap = this.engine.getSnapshot();
+          this.hud.updatePerfOverlay({
+            steadyDrawCalls: window.__KOMBI_PERF__.steadyDrawCalls,
+            drawCalls: window.__KOMBI_PERF__.drawCalls,
+            triangles: window.__KOMBI_PERF__.triangles,
+            geometries: window.__KOMBI_PERF__.geometries,
+            fps: window.__KOMBI_PERF__.fps,
+            rankLevel: snap.rank.level,
+            operationalStructures: snap.placedStructures.filter((s) => s.state === 'operational').length,
+            fleetCount: snap.fleet.length,
+            routeOverlayActive: this.threeScene.isRouteOverlayEnabled(),
+          });
+        }
+      },
+      getRenderDiagnostics: () => this.threeScene.getRenderDiagnostics(),
     };
   }
 
@@ -804,6 +830,19 @@ class KombiEmpireApp {
     if (this.hudSyncAccumulator >= 0.12) {
       this.hudSyncAccumulator = 0;
       this.hud.update(snapshot, this.selection);
+      if (this.hud.isPerfOverlayVisible() && window.__KOMBI_PERF__) {
+        this.hud.updatePerfOverlay({
+          steadyDrawCalls: window.__KOMBI_PERF__.steadyDrawCalls,
+          drawCalls: window.__KOMBI_PERF__.drawCalls,
+          triangles: window.__KOMBI_PERF__.triangles,
+          geometries: window.__KOMBI_PERF__.geometries,
+          fps: window.__KOMBI_PERF__.fps,
+          rankLevel: snapshot.rank.level,
+          operationalStructures: snapshot.placedStructures.filter((s) => s.state === 'operational').length,
+          fleetCount: snapshot.fleet.length,
+          routeOverlayActive: this.threeScene.isRouteOverlayEnabled(),
+        });
+      }
     }
 
     // 4. Periodic autosave (every 20s)
@@ -826,12 +865,16 @@ class KombiEmpireApp {
         ? this.frameTimesMs.reduce((a, b) => a + b, 0) / this.frameTimesMs.length
         : Math.max(16.6, rawDtMs);
     const info = this.threeScene.renderer.info;
+    const callStats = this.threeScene.getFrameCallStats();
     window.__KOMBI_PERF__ = {
       fps: Math.round(1000 / Math.max(1, avgMs)),
       avgFrameMs: Number(avgMs.toFixed(2)),
       frameCount: this.totalFrames,
       lastTickMs: Number(simElapsedMs.toFixed(3)),
       drawCalls: info.render.calls,
+      steadyDrawCalls: callStats.steadyDrawCalls,
+      shadowPassDrawCalls: callStats.shadowPassDrawCalls,
+      lastFrameRanShadowPass: callStats.lastFrameRanShadowPass,
       triangles: info.render.triangles,
       geometries: info.memory.geometries,
       textures: info.memory.textures,

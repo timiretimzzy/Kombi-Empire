@@ -122,13 +122,18 @@ export class RouteOverlay3D {
 
     if (!outbound.reachable || !ret.reachable) return;
 
-    // 1. Outbound Ribbon & Chevrons (Corridor Accent Color)
+    // 1. Outbound Ribbon (Corridor Accent Color) & Return Ribbon (Kombi Green on opposite left-hand lane)
     this.buildInstancedRibbon(outbound.polyline, route.corridorColor, 0.062, 0.64);
-    this.buildDirectionalChevrons(outbound.polyline, '#FAF5EA', 0.09);
-
-    // 2. Return Ribbon & Chevrons (Kombi Green on opposite left-hand lane)
     this.buildInstancedRibbon(ret.polyline, '#579B4B', 0.054, 0.52);
-    this.buildDirectionalChevrons(ret.polyline, '#FAF5EA', 0.084);
+
+    // 2. Unified Directional Chevrons for both Outbound + Return legs in a single InstancedMesh
+    this.buildUnifiedDirectionalChevrons(
+      [
+        { polyline: outbound.polyline, elevY: 0.09 },
+        { polyline: ret.polyline, elevY: 0.084 },
+      ],
+      '#FAF5EA'
+    );
 
     // 3. Origin (CBD Rank) & Destination Terminal Beacons
     const originNode = graph.nodeById.get(route.originNodeId);
@@ -193,10 +198,9 @@ export class RouteOverlay3D {
     this.dynamicDisposables.push(geo, mat);
   }
 
-  private buildDirectionalChevrons(
-    polyline: readonly GridPoint[],
-    colorHex: string,
-    elevY: number
+  private buildUnifiedDirectionalChevrons(
+    legs: readonly { polyline: readonly GridPoint[]; elevY: number }[],
+    colorHex: string
   ): void {
     const matrices: THREE.Matrix4[] = [];
     const up = new THREE.Vector3(0, 1, 0);
@@ -204,27 +208,30 @@ export class RouteOverlay3D {
     const pos = new THREE.Vector3();
     const scale = new THREE.Vector3(1, 1, 1);
 
-    let distSinceLast = 2.0;
     const spacingMeters = 7.5;
 
-    for (let i = 0; i < polyline.length - 1; i += 1) {
-      const a = gridToWorld3D(polyline[i].x, polyline[i].y, elevY);
-      const b = gridToWorld3D(polyline[i + 1].x, polyline[i + 1].y, elevY);
-      const dx = b.x - a.x;
-      const dz = b.z - a.z;
-      const len = Math.hypot(dx, dz);
-      if (len < 0.4) continue;
+    for (const leg of legs) {
+      let distSinceLast = 2.0;
+      const { polyline, elevY } = leg;
+      for (let i = 0; i < polyline.length - 1; i += 1) {
+        const a = gridToWorld3D(polyline[i].x, polyline[i].y, elevY);
+        const b = gridToWorld3D(polyline[i + 1].x, polyline[i + 1].y, elevY);
+        const dx = b.x - a.x;
+        const dz = b.z - a.z;
+        const len = Math.hypot(dx, dz);
+        if (len < 0.4) continue;
 
-      const yaw = Math.atan2(dx, dz);
-      let cursor = spacingMeters - distSinceLast;
-      while (cursor < len - 0.6) {
-        const t = cursor / len;
-        pos.set(a.x + dx * t, elevY, a.z + dz * t);
-        q.setFromAxisAngle(up, yaw);
-        matrices.push(new THREE.Matrix4().compose(pos, q, scale));
-        cursor += spacingMeters;
+        const yaw = Math.atan2(dx, dz);
+        let cursor = spacingMeters - distSinceLast;
+        while (cursor < len - 0.6) {
+          const t = cursor / len;
+          pos.set(a.x + dx * t, elevY, a.z + dz * t);
+          q.setFromAxisAngle(up, yaw);
+          matrices.push(new THREE.Matrix4().compose(pos, q, scale));
+          cursor += spacingMeters;
+        }
+        distSinceLast = len - (cursor - spacingMeters);
       }
-      distSinceLast = len - (cursor - spacingMeters);
     }
 
     if (matrices.length === 0) return;

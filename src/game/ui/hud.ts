@@ -87,6 +87,8 @@ export class GameHud {
   private buildBannerEl!: HTMLElement;
   private navButtons!: Map<NavTab, HTMLButtonElement>;
   private saveStatusEl!: HTMLElement;
+  private perfOverlayEl!: HTMLElement;
+  private perfOverlayVisible = false;
 
   private lastDrawerKey = '';
   private lastInspectorKey = '';
@@ -115,6 +117,60 @@ export class GameHud {
     this.lastDrawerKey = '';
     this.drawerEl.classList.remove('hidden');
     this.updateNavStyles();
+  }
+
+  public setPerfOverlayVisible(visible: boolean): void {
+    this.perfOverlayVisible = visible;
+    this.perfOverlayEl.classList.toggle('hidden', !visible);
+  }
+
+  public isPerfOverlayVisible(): boolean {
+    return this.perfOverlayVisible;
+  }
+
+  public updatePerfOverlay(stats: {
+    steadyDrawCalls: number;
+    drawCalls: number;
+    triangles: number;
+    geometries: number;
+    fps: number;
+    rankLevel: 1 | 2 | 3;
+    operationalStructures: number;
+    fleetCount: number;
+    routeOverlayActive: boolean;
+  }): void {
+    if (!this.perfOverlayVisible) return;
+    const withinBudget = stats.steadyDrawCalls < 120;
+    this.perfOverlayEl.innerHTML = `
+      <div class="perf-overlay-head">
+        <span class="perf-overlay-title">WEBGL TELEMETRY</span>
+        <span class="perf-budget-pill ${withinBudget ? 'pass' : 'fail'}">${withinBudget ? '&lt; 120 DC BUDGET PASS' : 'OVER BUDGET'}</span>
+      </div>
+      <div class="perf-overlay-grid">
+        <div class="perf-cell">
+          <span>Draw Calls</span>
+          <strong data-testid="perf-draw-calls">${stats.steadyDrawCalls} DC</strong>
+        </div>
+        <div class="perf-cell">
+          <span>Triangles</span>
+          <strong>${stats.triangles.toLocaleString()}</strong>
+        </div>
+        <div class="perf-cell">
+          <span>Geometries</span>
+          <strong>${stats.geometries}</strong>
+        </div>
+        <div class="perf-cell">
+          <span>Frame Rate</span>
+          <strong>${stats.fps} FPS</strong>
+        </div>
+      </div>
+      <div class="perf-overlay-foot">
+        <span>Rank L${stats.rankLevel}</span>
+        <span>${stats.operationalStructures} Structures</span>
+        <span>${stats.fleetCount} Kombis</span>
+        <span>Overlay ${stats.routeOverlayActive ? 'ON' : 'OFF'}</span>
+      </div>
+    `;
   }
 
   public setBuildBanner(state: ActiveBuildBannerState): void {
@@ -261,6 +317,7 @@ export class GameHud {
 
       <section class="hud-drawer hidden" id="hud-drawer" aria-label="Management Drawer"></section>
       <aside class="hud-inspector hidden" id="hud-inspector" aria-label="Selection Inspector" data-testid="hud-inspector"></aside>
+      <aside class="hud-perf-overlay hidden" id="hud-perf-overlay" data-testid="hud-perf-overlay" aria-label="Render Performance Telemetry"></aside>
 
       <footer class="hud-bottom-dock" role="contentinfo">
         <div class="clock-cluster">
@@ -308,6 +365,7 @@ export class GameHud {
     this.inspectorEl = this.root.querySelector('#hud-inspector')!;
     this.buildBannerEl = this.root.querySelector('#hud-build-banner')!;
     this.saveStatusEl = this.root.querySelector('#hud-save-toast')!;
+    this.perfOverlayEl = this.root.querySelector('#hud-perf-overlay')!;
 
     this.speedBtns = new Map<SimSpeed, HTMLButtonElement>([
       [1, this.root.querySelector('[data-speed="1"]')!],

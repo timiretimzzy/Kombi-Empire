@@ -44,7 +44,8 @@ export class RaycastSelector3D {
     clientY: number,
     canvasRect: DOMRect,
     camera: THREE.Camera,
-    pickables: THREE.Object3D[]
+    pickables: THREE.Object3D[],
+    extraRayPick?: (ray: THREE.Ray) => { kind: 'rank' | 'structure'; id: string; distance: number } | null
   ): SelectionState3D {
     this.ndc.x = ((clientX - canvasRect.left) / Math.max(1, canvasRect.width)) * 2 - 1;
     this.ndc.y = -((clientY - canvasRect.top) / Math.max(1, canvasRect.height)) * 2 + 1;
@@ -52,17 +53,30 @@ export class RaycastSelector3D {
     this.raycaster.setFromCamera(this.ndc, camera);
     const hits = this.raycaster.intersectObjects(pickables, true);
 
+    let best: { kind: 'vehicle' | 'rank' | 'structure'; id: string; distance: number } | null = null;
+
     for (const hit of hits) {
       let cur: THREE.Object3D | null = hit.object;
       while (cur) {
         if (cur.userData?.selectableKind && cur.userData?.selectableId) {
-          return {
+          best = {
             kind: cur.userData.selectableKind as 'vehicle' | 'rank' | 'structure',
             id: cur.userData.selectableId as string,
+            distance: hit.distance,
           };
+          break;
         }
         cur = cur.parent;
       }
+      if (best) break;
+    }
+
+    const extraHit = extraRayPick ? extraRayPick(this.raycaster.ray) : null;
+    if (extraHit && (!best || extraHit.distance < best.distance)) {
+      return { kind: extraHit.kind, id: extraHit.id };
+    }
+    if (best) {
+      return { kind: best.kind, id: best.id };
     }
     return { kind: null, id: null };
   }

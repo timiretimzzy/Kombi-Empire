@@ -6,9 +6,10 @@ export interface StaticModelPlacement {
   position: THREE.Vector3;
   rotYDeg?: number;
   scale?: number;
+  scaleVec?: THREE.Vector3;
 }
 
-type FlatBucketKey = 'matte' | 'satin' | 'metal' | 'emissive';
+type FlatBucketKey = 'matte' | 'satin' | 'metal' | 'emissive' | 'glass';
 
 /**
  * High-performance static environment batcher for Three.js GLB scenes.
@@ -29,6 +30,7 @@ export function buildBatchedStaticEnvironment(
     satin: [],
     metal: [],
     emissive: [],
+    glass: [],
   };
   const sharedMatBuckets = new Map<THREE.Material, THREE.BufferGeometry[]>();
 
@@ -43,7 +45,11 @@ export function buildBatchedStaticEnvironment(
     const rootInverse = placement.sourceRoot.matrixWorld.clone().invert();
 
     quat.setFromAxisAngle(yAxis, THREE.MathUtils.degToRad(placement.rotYDeg ?? 0));
-    scaleVec.setScalar(placement.scale ?? 1);
+    if (placement.scaleVec) {
+      scaleVec.copy(placement.scaleVec);
+    } else {
+      scaleVec.setScalar(placement.scale ?? 1);
+    }
     instanceMatrix.compose(placement.position, quat, scaleVec);
 
     placement.sourceRoot.traverse((child) => {
@@ -77,7 +83,7 @@ export function buildBatchedStaticEnvironment(
     });
   }
 
-  // 1. Emit up to 4 vertex-colored PBR meshes for flat untextured materials
+  // 1. Emit up to 5 vertex-colored PBR meshes for flat untextured materials (including translucent glass)
   const flatMaterials: Record<FlatBucketKey, THREE.MeshStandardMaterial> = {
     matte: new THREE.MeshStandardMaterial({
       vertexColors: true,
@@ -101,31 +107,46 @@ export function buildBatchedStaticEnvironment(
       emissive: new THREE.Color('#FFE8A3'),
       emissiveIntensity: 0.75,
     }),
+    glass: new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.12,
+      metalness: 0.18,
+      transparent: true,
+      opacity: 0.44,
+      depthWrite: false,
+    }),
   };
 
   for (const key of Object.keys(flatBuckets) as FlatBucketKey[]) {
     const list = flatBuckets[key];
-    if (list.length === 0) continue;
+    if (list.length === 0) {
+      flatMaterials[key].dispose();
+      continue;
+    }
     const merged = mergeGeometries(list, false);
     for (const g of list) g.dispose();
-    if (!merged) continue;
+    if (!merged) {
+      flatMaterials[key].dispose();
+      continue;
+    }
     const mesh = new THREE.Mesh(merged, flatMaterials[key]);
     mesh.name = `BatchedStatic_${key}`;
-    mesh.castShadow = true;
+    mesh.userData.ownsMaterial = true;
+    mesh.castShadow = key !== 'glass';
     mesh.receiveShadow = true;
     outGroup.add(mesh);
   }
 
-  // 2. Emit 1 merged mesh per unique textured or transparent material
+  // 2. Emit 1 merged mesh per unique textured or special material
   let matIdx = 0;
   for (const [mat, list] of sharedMatBuckets.entries()) {
     if (list.length === 0) continue;
-    // Strip vertex color attribute if not needed so mergeGeometries attribute sets match
     const merged = mergeGeometries(list, false);
     for (const g of list) g.dispose();
     if (!merged) continue;
     const mesh = new THREE.Mesh(merged, mat);
     mesh.name = `BatchedStatic_Tex_${matIdx++}`;
+    mesh.userData.ownsMaterial = false;
     const isTransparent = mat instanceof THREE.MeshStandardMaterial && mat.transparent;
     mesh.castShadow = !isTransparent;
     mesh.receiveShadow = true;
@@ -133,6 +154,22 @@ export function buildBatchedStaticEnvironment(
   }
 
   return outGroup;
+}
+
+/**
+ * Safely disposes all merged geometries and owned flat materials inside a batched group,
+ * without disposing shared GLB textures/materials owned by the AssetLoader.
+ */
+export function disposeBatchedStaticGroup(group: THREE.Group): void {
+  group.traverse((child) => {
+    if (child instanceof THREE.Mesh) {
+      child.geometry.dispose();
+      if (child.userData.ownsMaterial && child.material instanceof THREE.Material) {
+        child.material.dispose();
+      }
+    }
+  });
+  group.clear();
 }
 
 function pushGeometryToBucket(
@@ -146,9 +183,7 @@ function pushGeometryToBucket(
     !mat.map &&
     !mat.normalMap &&
     !mat.roughnessMap &&
-    !mat.metalnessMap &&
-    !mat.transparent &&
-    mat.opacity >= 0.99
+    !mat.metalnessMap
   ) {
     // Bake flat material RGB into vertex colors and strip UVs so all flat geos have identical attributes
     const posAttr = geo.getAttribute('position');
@@ -173,16 +208,20 @@ function pushGeometryToBucket(
     clean.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     geo.dispose();
 
+    const isGlass = mat.transparent || mat.opacity < 0.99;
     const isEmissive =
+      !isGlass &&
       mat.emissiveIntensity > 0.15 &&
       (mat.emissive.r > 0.05 || mat.emissive.g > 0.05 || mat.emissive.b > 0.05);
-    const bucket: FlatBucketKey = isEmissive
-      ? 'emissive'
-      : mat.metalness >= 0.5
-        ? 'metal'
-        : mat.roughness <= 0.45
-          ? 'satin'
-          : 'matte';
+    const bucket: FlatBucketKey = isGlass
+      ? 'glass'
+      : isEmissive
+        ? 'emissive'
+        : mat.metalness >= 0.5
+          ? 'metal'
+          : mat.roughness <= 0.45
+            ? 'satin'
+            : 'matte';
     flatBuckets[bucket].push(clean);
     return;
   }

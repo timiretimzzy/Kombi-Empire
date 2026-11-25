@@ -57,6 +57,9 @@ export class HarareThreeScene {
   private pickables: THREE.Object3D[] = [];
   private isReady = false;
   private shadowUpdateAccum = 0;
+  private lastFrameRanShadowPass = false;
+  private lastSteadyDrawCalls = 0;
+  private lastShadowPassDrawCalls = 0;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -220,9 +223,6 @@ export class HarareThreeScene {
     for (const k of this.kombis.values()) {
       this.pickables.push(k.assembled.root);
     }
-    if (this.construction3d) {
-      this.pickables.push(...this.construction3d.getPickableObjects());
-    }
   }
 
   public resize(width: number, height: number): void {
@@ -239,7 +239,8 @@ export class HarareThreeScene {
       clientY,
       rect,
       this.cameraController.camera,
-      this.pickables
+      this.pickables,
+      (ray) => this.construction3d?.pickRay(ray) ?? null
     );
   }
 
@@ -373,8 +374,84 @@ export class HarareThreeScene {
       this.renderer.shadowMap.needsUpdate = true;
     }
 
+    const shadowPassWillRun =
+      this.renderer.shadowMap.enabled && this.renderer.shadowMap.needsUpdate;
     this.cameraController.update(dtSeconds);
     this.renderer.render(this.scene, this.cameraController.camera);
+
+    this.lastFrameRanShadowPass = shadowPassWillRun;
+    const frameCalls = this.renderer.info.render.calls;
+    if (shadowPassWillRun) {
+      this.lastShadowPassDrawCalls = frameCalls;
+    } else {
+      this.lastSteadyDrawCalls = frameCalls;
+    }
+  }
+
+  public getFrameCallStats(): {
+    steadyDrawCalls: number;
+    shadowPassDrawCalls: number;
+    lastFrameRanShadowPass: boolean;
+  } {
+    return {
+      steadyDrawCalls: this.lastSteadyDrawCalls || this.renderer.info.render.calls,
+      shadowPassDrawCalls: this.lastShadowPassDrawCalls,
+      lastFrameRanShadowPass: this.lastFrameRanShadowPass,
+    };
+  }
+
+  public getRenderDiagnostics(): {
+    drawCalls: number;
+    steadyDrawCalls: number;
+    shadowPassDrawCalls: number;
+    lastFrameRanShadowPass: boolean;
+    triangles: number;
+    geometries: number;
+    textures: number;
+    totalVisibleMeshes: number;
+    totalShadowCasters: number;
+    groups: { name: string; visibleMeshes: number; shadowCasters: number }[];
+  } {
+    const groups: { name: string; visibleMeshes: number; shadowCasters: number }[] = [];
+    let totalVisibleMeshes = 0;
+    let totalShadowCasters = 0;
+
+    for (const top of this.scene.children) {
+      let visibleMeshes = 0;
+      let shadowCasters = 0;
+      const walk = (obj: THREE.Object3D, parentVisible: boolean) => {
+        const vis = parentVisible && obj.visible;
+        if (!vis) return;
+        if (obj instanceof THREE.Mesh) {
+          visibleMeshes += 1;
+          if (obj.castShadow) shadowCasters += 1;
+        }
+        for (const c of obj.children) walk(c, vis);
+      };
+      walk(top, true);
+      if (visibleMeshes > 0) {
+        groups.push({
+          name: top.name || top.type,
+          visibleMeshes,
+          shadowCasters,
+        });
+        totalVisibleMeshes += visibleMeshes;
+        totalShadowCasters += shadowCasters;
+      }
+    }
+
+    return {
+      drawCalls: this.renderer.info.render.calls,
+      steadyDrawCalls: this.lastSteadyDrawCalls || this.renderer.info.render.calls,
+      shadowPassDrawCalls: this.lastShadowPassDrawCalls,
+      lastFrameRanShadowPass: this.lastFrameRanShadowPass,
+      triangles: this.renderer.info.render.triangles,
+      geometries: this.renderer.info.memory.geometries,
+      textures: this.renderer.info.memory.textures,
+      totalVisibleMeshes,
+      totalShadowCasters,
+      groups,
+    };
   }
 
   public dispose(): void {

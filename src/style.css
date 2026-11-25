@@ -2387,3 +2387,106 @@ body,
     display: none;
   }
 }
+
+/* --- LIVE WEBGL TELEMETRY BADGE (Toggleable KE-VD1 Dev / QA Instrumentation) --- */
+.hud-perf-overlay {
+  position: fixed;
+  top: 72px;
+  right: 16px;
+  width: 288px;
+  padding: 12px 14px;
+  background: var(--ke-charcoal);
+  color: var(--ke-ivory);
+  border: 1px solid var(--ke-border-dark-strong);
+  border-left: 4px solid var(--ke-green);
+  border-radius: var(--ke-radius-sm);
+  box-shadow: var(--ke-shadow-hud);
+  pointer-events: auto;
+  z-index: 32;
+}
+
+.hud-perf-overlay.hidden {
+  display: none;
+}
+
+.perf-overlay-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.perf-overlay-title {
+  font-family: var(--ke-font-display);
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--ke-ivory-bright);
+}
+
+.perf-budget-pill {
+  font-family: var(--ke-font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: var(--ke-radius-xs);
+}
+
+.perf-budget-pill.pass {
+  background: rgba(87, 155, 75, 0.24);
+  color: var(--ke-green-bright);
+  border: 1px solid rgba(111, 190, 96, 0.5);
+}
+
+.perf-budget-pill.fail {
+  background: rgba(181, 58, 45, 0.28);
+  color: var(--ke-status-danger-bright);
+  border: 1px solid rgba(227, 106, 91, 0.55);
+}
+
+.perf-overlay-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.perf-cell {
+  background: var(--ke-charcoal-deep);
+  border: 1px solid var(--ke-border-dark);
+  border-radius: var(--ke-radius-xs);
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.perf-cell span {
+  font-size: 12px;
+  color: var(--ke-concrete);
+}
+
+.perf-cell strong {
+  font-family: var(--ke-font-mono);
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--ke-amber);
+}
+
+.perf-overlay-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-family: var(--ke-font-mono);
+  font-size: 12px;
+  color: var(--ke-text-on-dark-muted);
+  border-top: 1px solid var(--ke-border-dark);
+  padding-top: 8px;
+}
+
+.perf-overlay-foot span {
+  background: var(--ke-charcoal-elev);
+  padding: 2px 6px;
+  border-radius: var(--ke-radius-xs);
+}
