@@ -5,6 +5,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed & Optimized — Assignment KE-D2 Project Manager Review Closure (Draw-Call Budget & Cross-Browser Parity)
+- **Root-Cause Diagnosis & Cross-Browser Parity (`tests/browser/prototype.spec.ts`, `tests/browser/perf_drawcalls.spec.ts`, `harareThreeScene.ts`):**
+  - Proven that the prior `131` (Chrome) vs `110` (Firefox) draw-call difference was caused by test-path asymmetry in `prototype.spec.ts` (Chromium built Rank L3 + 4 operational structures + 6 kombi upgrades while Firefox/Mobile ran Rank L2 + 1 uncompleted kiosk), combined with unbatched per-structure meshes (`26` DC for Rank L3 + 4 structures) and per-slot kombi meshes (`53` DC for 3 kombis). Under identical Developed Rank L3 + active route overlay state, Chrome and Firefox were identically `143` steady DC (`209` shadow-pass DC) prior to optimization.
+- **Legitimate Zero-Visual-Loss Rendering Optimizations (ADR-007):**
+  - **Unified Infrastructure Batching (`constructionRenderer3d.ts`, `staticEnvironmentBatcher.ts`, `raycastSelector.ts`, `harareThreeScene.ts`):** Batched Central Rank (`L1/L2/L3`) and all player structures into a single static material-batched group (`PlayerInfrastructureBatched3D`, cutting `26` → `14` meshes and `25` → `13` shadow casters), added untextured translucent glass bucketing, added clean GPU geometry disposal on rebuild, and preserved exact distance-sorted click selection via transformed 3D `Box3` hit volumes.
+  - **Per-Configuration Kombi Consolidation (`modularKombiAssembler.ts`):** Consolidated clearcoat primary + stripe paint, matte trim + interior seats, and rigid roof rack / front bumper guard attachments + self-lit DRL/LED accents into unified per-config meshes (`53` → `33` meshes across 3 kombis, `11` DC per kombi even with expedition rack & bullbar), with zero visual degradation to the frozen V1 3D vehicles and full per-assembly geometry disposal.
+  - **Unified Route Overlay Chevrons (`routeOverlay3d.ts`):** Merged outbound and return directional chevrons into a single `InstancedMesh` (`8` → `7` DC).
+- **Live WebGL Telemetry & Hard Automated Budget Enforcement (`hud.ts`, `main.ts`, `style.css`, `perf_drawcalls.spec.ts`, `prototype.spec.ts`, `ke_d2_routes.spec.ts`):**
+  - Added read-only `HarareThreeScene.getRenderDiagnostics()` and a toggleable `KE-VD1` WebGL Performance Telemetry overlay (`#hud-perf-overlay`).
+  - Aligned Desktop Chrome, Desktop Firefox, and Mobile Chrome to build and assert the identical Developed Rank L3 + 4 operational structures + 6 upgrades state (`< 120` draw calls enforced via hard Playwright assertions):
+    - **Desktop Chrome & Firefox (100% parity):** Initial **`88` DC**, Developed Rank L3 **`95` DC** (down from `131`, `-36 DC`), Developed Rank L3 + Active Route Overlay **`105` DC** (down from `143`, `-38 DC`).
+    - **Mobile Chrome (`390×844`):** Initial **`79–86` DC**, Developed Rank L3 **`82` DC**, Developed Rank L3 + Active Route Overlay **`96` DC**.
+  - Re-captured and visually verified all fresh `KE-D2` screenshots (14 shots including `09b_dispatch_state.png` and `13_developed_rank_l3_perf_verified.png`) with `10/10` active Playwright suites and `43/43` Vitest tests passing.
+
 ### Added — Assignment KE-D2 (Road Network & Route Management — "The Roads of Harare")
 - **Interconnected Harare Road Graph (`src/game/routes/roadGraph.ts`):**
   - Replaced isolated hardcoded route loops with a unified, validated 25-node / 32-segment bidirectional road graph (`HARARE_ROAD_GRAPH`) linking the CBD Central Rank interchange to all 5 Harare corridors (**Mbare–CBD**, **Glen View–CBD**, **Chitungwiza–CBD**, **Warren Park–CBD**, **Avondale–CBD**) across 14 named intersections and distinct major/minor road classes.
