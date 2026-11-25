@@ -1,4 +1,5 @@
 import type { RouteDefinition } from '../routes/harareRoutes';
+import { computeFareElasticityMultiplier } from './passengerSystem';
 import type { TimePeriod } from './types';
 
 const PERIOD_DEMAND_MULTIPLIERS: Record<TimePeriod, number> = {
@@ -15,7 +16,7 @@ export function getPeriodDemandMultiplier(period: TimePeriod): number {
 
 /**
  * Pure calculation of expected new commuters arriving at a route's rank bay
- * over `deltaSimMinutes`.
+ * over `deltaSimMinutes` (delegates fare elasticity to KE-D3 corridor elasticity model).
  */
 export function computePassengerArrivals(params: {
   route: RouteDefinition;
@@ -35,8 +36,7 @@ export function computePassengerArrivals(params: {
   if (deltaSimMinutes <= 0) return 0;
 
   const periodMult = getPeriodDemandMultiplier(period);
-  const fareRatio = fareCharged / Math.max(0.25, route.baseFare);
-  const fareFactor = Math.max(0.3, Math.min(1.3, 1.3 - 0.3 * fareRatio));
+  const fareFactor = computeFareElasticityMultiplier(route, fareCharged);
   const repFactor = 0.78 + (Math.max(0, Math.min(100, companyReputation)) / 100) * 0.44;
   const competitionShare = 1 - route.competitionLevel * 0.35;
 

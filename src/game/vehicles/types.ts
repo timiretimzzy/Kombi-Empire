@@ -1,3 +1,4 @@
+import type { VehiclePassengerManifest } from '../simulation/passengerSystem';
 import type { GridPoint, HeadingDirection } from '../simulation/types';
 import type { VehicleComponentSlot } from './components';
 
@@ -84,4 +85,6 @@ export interface FleetVehicle {
   tripsCompletedToday: number;
   revenueToday: number;
   passengersToday: number;
+  /** Authoritative KE-D3 passenger manifest (onboard, boarding, alighting cohorts & trip revenue) */
+  manifest: VehiclePassengerManifest;
 }

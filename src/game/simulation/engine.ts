@@ -13,7 +13,6 @@ import {
 } from '../construction/manager';
 import {
   calculateFuelCost,
-  calculateTripRevenue,
   DEFAULT_FUEL_PRICE_PER_LITRE,
   roundCurrency,
 } from '../economy/finance';
@@ -54,8 +53,39 @@ import {
 } from '../vehicles/garage';
 import type { FleetVehicle, VehicleArchetypeId } from '../vehicles/types';
 import { GameClock, type ClockState } from './clock';
+import {
+  computeNetworkCongestion,
+  resolveVehicleCurrentSegmentId,
+  type NetworkCongestionState,
+} from './congestion';
 import { createHarareMap, createInitialPedestrians, type HarareMapData } from './harareMap';
-import { computePassengerArrivals } from './passengers';
+import {
+  advanceVehicleAlightingTransfer,
+  advanceVehicleBoardingTransfer,
+  beginVehicleAlightingAtStop,
+  claimPassengersForBoarding,
+  clampRouteFare,
+  cloneManifest,
+  clonePassengerSimulationState,
+  computeFareElasticityMultiplier,
+  countCohortsPax,
+  countManifestAlighting,
+  countManifestBoarding,
+  countManifestOnboard,
+  createEmptyManifest,
+  createInitialPassengerSimulationState,
+  makeQueueKey,
+  resetDailyQueueStats,
+  returnVehiclePassengersToOriginQueues,
+  summarizeQueue,
+  tickPassengerDemandAndQueues,
+  verifyPassengerConservation,
+  type ConservationCheckResult,
+  type PassengerCohort,
+  type PassengerSimulationState,
+  type QueueMetricsSummary,
+} from './passengerSystem';
+import { TRANSPORT_SIM_CONFIG } from './transportConfig';
 import type {
   CommuterRankState,
   CompanyProfile,
@@ -63,6 +93,21 @@ import type {
   SimNotification,
   SimSpeed,
 } from './types';
+
+export interface CityTransportSummary {
+  totalWaitingPassengers: number;
+  rankWaitingPassengers: number;
+  suburbanWaitingPassengers: number;
+  totalOnboardPassengers: number;
+  totalBoardingPassengers: number;
+  totalAlightingPassengers: number;
+  totalCompletedJourneys: number;
+  totalAbandonedPassengers: number;
+  averageWaitSimMinutes: number;
+  longestRankWaitSimMinutes: number;
+  cityCongestionIndex: number;
+  cityCongestionSeverity: NetworkCongestionState['citySeverity'];
+}
 
 export interface SimulationSnapshot {
   clock: ClockState;
@@ -81,14 +126,18 @@ export interface SimulationSnapshot {
   constructionBonuses: ConstructionAggregateBonuses;
   pedestrians: PedestrianAgent[];
   notifications: SimNotification[];
+  /** KE-D3 authoritative passenger demand, queues, pricing, accounting & congestion */
+  passengerState: PassengerSimulationState;
+  queueSummaries: QueueMetricsSummary[];
+  congestion: NetworkCongestionState;
+  cityTransportStats: CityTransportSummary;
 }
 
 export interface SimulationEngineOptions {
   starterOwnedRouteIds?: readonly string[];
+  seed?: number;
+  seedInitialStarterQueues?: boolean;
 }
-
-const BOARDING_DWELL_SIM_MINUTES = 18;
-const TERMINAL_TURNAROUND_SIM_MINUTES = 4;
 
 export class SimulationEngine {
   public readonly map: HarareMapData;
@@ -102,6 +151,8 @@ export class SimulationEngine {
   private placedStructures: PlacedStructure[];
   private pedestrians: PedestrianAgent[];
   private notifications: SimNotification[];
+  private passengerState: PassengerSimulationState;
+  private congestion: NetworkCongestionState;
   private notificationSeq = 1;
   private structureSeq = 1;
 
@@ -156,7 +207,7 @@ export class SimulationEngine {
           label: 'BAY 1 · MBARE',
           routeId: 'mbare-cbd',
           tile: { x: 7.2, y: 7.95 },
-          waitingPassengers: 12,
+          waitingPassengers: 0,
           occupiedByVehicleId: null,
         },
         {
@@ -164,7 +215,7 @@ export class SimulationEngine {
           label: 'BAY 2 · GLEN VIEW',
           routeId: 'glen-view-cbd',
           tile: { x: 8.8, y: 7.95 },
-          waitingPassengers: 10,
+          waitingPassengers: 0,
           occupiedByVehicleId: 'kombi-2',
         },
         {
@@ -172,17 +223,27 @@ export class SimulationEngine {
           label: 'BAY 3 · AVONDALE',
           routeId: 'avondale-cbd',
           tile: { x: 10.4, y: 7.95 },
-          waitingPassengers: 9,
+          waitingPassengers: 0,
           occupiedByVehicleId: null,
         },
       ],
     };
 
+    // Initialize deterministic KE-D3 passenger queues, pricing & conservation ledger
+    this.passengerState = createInitialPassengerSimulationState({
+      seed: options?.seed,
+      routeStates: this.routeStates,
+      seedInitialStarterQueues: options?.seedInitialStarterQueues,
+    });
+
+    // Hydrate starter kombis' onboard passengers into real PassengerCohorts (100% conservation from tick 0)
+    this.hydrateStarterVehicleManifests();
+
     this.pedestrians = createInitialPedestrians();
     this.notifications = [
       this.makeNotification(
         'rank',
-        'Harare Central Rank (Level 1) active. Upgrade bays or open Garage to customize your fleet.'
+        'Harare Central Rank (Level 1) active. Morning commuters are queuing across CBD bays.'
       ),
       this.makeNotification(
         'operations',
@@ -191,6 +252,39 @@ export class SimulationEngine {
     ];
 
     this.syncFleetInitialPositions();
+    this.syncRankBayCountersFromQueues();
+    this.congestion = this.recomputeCongestion();
+  }
+
+  private hydrateStarterVehicleManifests(): void {
+    for (const v of this.fleet) {
+      const route = getRouteById(v.assignedRouteId);
+      v.manifest = createEmptyManifest();
+      if (!route || v.passengersOnBoard <= 0) {
+        v.passengersOnBoard = 0;
+        continue;
+      }
+      const clampedCount = Math.min(v.capacity, Math.max(0, Math.floor(v.passengersOnBoard)));
+      const cohort: PassengerCohort = {
+        id: `pax-${this.passengerState.nextCohortSeq++}`,
+        routeId: route.id,
+        direction: v.routeDirection,
+        originNodeId: v.routeDirection === 'outbound' ? route.originNodeId : route.destinationNodeId,
+        destinationNodeId:
+          v.routeDirection === 'outbound' ? route.destinationNodeId : route.originNodeId,
+        count: clampedCount,
+        createdAtTotalSimMin: 0,
+        waitingSimMinutes: 2.5,
+        patienceSimMinutes: 28,
+        maxWillingFare: roundCurrency(route.baseFare * 1.25),
+        fareLockedPerPax: route.baseFare,
+        state: 'onboard',
+      };
+      v.manifest.onboardCohorts.push(cohort);
+      v.passengersOnBoard = clampedCount;
+      this.passengerState.accounting.totalGenerated += clampedCount;
+      this.passengerState.accounting.totalBoarded += clampedCount;
+    }
   }
 
   private syncFleetInitialPositions(): void {
@@ -214,6 +308,33 @@ export class SimulationEngine {
       const edgeIdx = Math.min(path.edges.length - 1, Math.floor(step.waypointIndex / 2));
       vehicle.currentRoadName = path.edges[edgeIdx]?.roadName ?? 'Central Rank Apron';
     }
+  }
+
+  private syncRankBayCountersFromQueues(): void {
+    for (const bay of this.rank.bays) {
+      const bayNodeId = `cbd_bay_${bay.bayNumber}`;
+      let totalWaitingAtBay = 0;
+      for (const q of Object.values(this.passengerState.queues)) {
+        if (q.direction === 'outbound' && q.originNodeId === bayNodeId) {
+          totalWaitingAtBay += countCohortsPax(q.cohorts);
+        }
+      }
+      bay.waitingPassengers = totalWaitingAtBay;
+    }
+  }
+
+  private recomputeCongestion(): NetworkCongestionState {
+    const bonuses = this.getConstructionBonuses();
+    const effectiveMaxQueuePerBay =
+      this.rank.maxQueuePerBay + Math.floor(bonuses.extraQueueCapacity / 3);
+    const rankTotalWaiting = this.rank.bays.reduce((s, b) => s + b.waitingPassengers, 0);
+    return computeNetworkCongestion({
+      graph: this.roadGraph,
+      fleet: this.fleet,
+      period: this.clock.getTimePeriod(),
+      rankTotalWaiting,
+      rankTotalCapacity: effectiveMaxQueuePerBay * this.rank.bays.length,
+    });
   }
 
   public getClock(): GameClock {
@@ -284,6 +405,87 @@ export class SimulationEngine {
     return computeRouteCoverageSummary(this.fleet, this.routeStates);
   }
 
+  public getPassengerState(): PassengerSimulationState {
+    return clonePassengerSimulationState(this.passengerState);
+  }
+
+  public getCongestion(): NetworkCongestionState {
+    return this.congestion;
+  }
+
+  public verifyPassengerConservation(): ConservationCheckResult {
+    return verifyPassengerConservation(this.passengerState, this.fleet);
+  }
+
+  public getRouteFare(routeId: string): number {
+    const pricing = this.passengerState.pricing[routeId];
+    if (pricing) return pricing.setFare;
+    return getRouteById(routeId)?.baseFare ?? 1.0;
+  }
+
+  /**
+   * Adjusts an owned corridor's passenger fare within its legal [minFare, maxFare] band (Workstream F).
+   * Smoothed fare elasticity responds cleanly over simulation time without instability.
+   */
+  public setRouteFare(
+    routeId: string,
+    proposedFare: number
+  ): RouteActionResult<{ routeId: string; fare: number; demandMultiplier: number }> {
+    const route = getRouteById(routeId);
+    if (!route) {
+      return { ok: false, cost: 0, message: '', error: `Unknown corridor: ${routeId}.` };
+    }
+    if (!this.isRouteOwned(routeId)) {
+      return {
+        ok: false,
+        cost: 0,
+        message: '',
+        error: `Acquire ${route.name} before adjusting its fare.`,
+      };
+    }
+
+    const clamped = clampRouteFare(route, proposedFare);
+    let pricing = this.passengerState.pricing[routeId];
+    if (!pricing) {
+      pricing = {
+        routeId,
+        setFare: clamped,
+        effectiveFare: clamped,
+        demandMultiplier: computeFareElasticityMultiplier(route, clamped),
+      };
+      this.passengerState.pricing[routeId] = pricing;
+    } else {
+      pricing.setFare = clamped;
+    }
+
+    const rs = this.routeStates.find((r) => r.routeId === routeId);
+    if (rs) {
+      rs.currentFare = clamped;
+    }
+
+    const targetMult = computeFareElasticityMultiplier(route, clamped);
+    const msg = `Set ${route.name} fare to US$${clamped.toFixed(2)} (target demand ${Math.round(targetMult * 100)}%).`;
+    this.pushNotification('operations', msg);
+    return {
+      ok: true,
+      cost: 0,
+      message: msg,
+      data: { routeId, fare: clamped, demandMultiplier: targetMult },
+    };
+  }
+
+  public adjustRouteFareByStep(
+    routeId: string,
+    direction: 'up' | 'down'
+  ): RouteActionResult<{ routeId: string; fare: number; demandMultiplier: number }> {
+    const cur = this.getRouteFare(routeId);
+    const delta =
+      direction === 'up'
+        ? TRANSPORT_SIM_CONFIG.fareStepUsd
+        : -TRANSPORT_SIM_CONFIG.fareStepUsd;
+    return this.setRouteFare(routeId, roundCurrency(cur + delta));
+  }
+
   // =========================================================================
   // ROAD NETWORK, ROUTE ACQUISITION & FLEET DISPATCH ACTIONS (KE-D2)
   // =========================================================================
@@ -309,6 +511,15 @@ export class SimulationEngine {
     dispatchImmediately: boolean = false
   ): RouteActionResult<{ vehicleId: string; routeId: string }> {
     const vehicle = this.getVehicleById(vehicleId);
+    if (!vehicle) {
+      return { ok: false, cost: 0, message: '', error: 'Vehicle not found.' };
+    }
+
+    // Validate before touching passengers by using pure routeManager transition
+    const prevRoute = vehicle.assignedRouteId;
+    const prevManifest = cloneManifest(vehicle.manifest);
+    const prevPaxCount = vehicle.passengersOnBoard;
+
     const res = assignVehicleToOwnedRoute({
       vehicle,
       routeId,
@@ -316,15 +527,25 @@ export class SimulationEngine {
       graph: this.roadGraph,
       dispatchImmediately,
     });
-    if (!res.ok) return res;
+    if (!res.ok) {
+      vehicle.manifest = prevManifest;
+      vehicle.passengersOnBoard = prevPaxCount;
+      return res;
+    }
 
-    // Release previous rank bay occupancy if this kombi was boarding
+    // Preserve 100% passenger conservation: return any boarding/onboard passengers from previous assignment to their origin queue!
+    if (prevRoute !== routeId || countManifestBoarding(vehicle.manifest) > 0 || countManifestOnboard(vehicle.manifest) > 0) {
+      returnVehiclePassengersToOriginQueues(this.passengerState, vehicle);
+    }
+
     for (const bay of this.rank.bays) {
       if (bay.occupiedByVehicleId === vehicleId) {
         bay.occupiedByVehicleId = null;
       }
     }
 
+    this.syncRankBayCountersFromQueues();
+    this.congestion = this.recomputeCongestion();
     this.pushNotification('operations', res.message);
     return res;
   }
@@ -333,6 +554,26 @@ export class SimulationEngine {
     vehicleId: string
   ): RouteActionResult<{ vehicleId: string; routeId: string }> {
     const vehicle = this.getVehicleById(vehicleId);
+    if (!vehicle) {
+      return { ok: false, cost: 0, message: '', error: 'Vehicle not found.' };
+    }
+
+    // Ensure no passenger is stranded mid-boarding step when manually dispatched
+    while (vehicle.manifest.boardingQueue.length > 0) {
+      const c = vehicle.manifest.boardingQueue.shift()!;
+      const curOnboard = countManifestOnboard(vehicle.manifest);
+      if (curOnboard + c.count <= vehicle.capacity) {
+        c.state = 'onboard';
+        vehicle.manifest.onboardCohorts.push(c);
+      } else {
+        c.state = 'waiting';
+        const q = this.passengerState.queues[makeQueueKey(c.routeId, c.direction)];
+        if (q) q.cohorts.unshift(c);
+      }
+    }
+    vehicle.manifest.transferTimerSimMinutes = 0;
+    vehicle.passengersOnBoard = countManifestOnboard(vehicle.manifest);
+
     const res = dispatchAssignedVehicle({
       vehicle,
       routeStates: this.routeStates,
@@ -346,6 +587,8 @@ export class SimulationEngine {
       }
     }
 
+    this.syncRankBayCountersFromQueues();
+    this.congestion = this.recomputeCongestion();
     this.pushNotification('operations', res.message);
     return res;
   }
@@ -359,6 +602,7 @@ export class SimulationEngine {
       return { ok: false, cost: 0, message: '', error: 'Vehicle not found.' };
     }
     if (inMaintenance) {
+      returnVehiclePassengersToOriginQueues(this.passengerState, vehicle);
       vehicle.status = 'maintenance';
       vehicle.awaitingDispatch = false;
       for (const bay of this.rank.bays) {
@@ -366,6 +610,8 @@ export class SimulationEngine {
           bay.occupiedByVehicleId = null;
         }
       }
+      this.syncRankBayCountersFromQueues();
+      this.congestion = this.recomputeCongestion();
       const msg = `${vehicle.name} pulled off route for workshop maintenance.`;
       this.pushNotification('operations', msg);
       return { ok: true, cost: 0, message: msg, data: { vehicleId } };
@@ -405,6 +651,7 @@ export class SimulationEngine {
 
     this.company.finances.cash = roundCurrency(this.company.finances.cash - res.cost);
     this.fleet.push(res.data);
+    this.congestion = this.recomputeCongestion();
     this.pushNotification('operations', res.message);
     return res;
   }
@@ -418,10 +665,10 @@ export class SimulationEngine {
       return { ok: false, error: 'Vehicle not found.' };
     }
     const vehicle = this.fleet[idx];
+    returnVehiclePassengersToOriginQueues(this.passengerState, vehicle);
     const refund = computeVehicleResaleValue(vehicle);
     this.fleet.splice(idx, 1);
 
-    // Clear rank bay occupancy if needed
     for (const bay of this.rank.bays) {
       if (bay.occupiedByVehicleId === vehicleId) {
         bay.occupiedByVehicleId = null;
@@ -429,6 +676,8 @@ export class SimulationEngine {
     }
 
     this.company.finances.cash = roundCurrency(this.company.finances.cash + refund);
+    this.syncRankBayCountersFromQueues();
+    this.congestion = this.recomputeCongestion();
     const message = `Sold ${vehicle.name} (${vehicle.registrationPlate}) for +$${refund.toFixed(0)}.`;
     this.pushNotification('revenue', message);
     return { ok: true, cost: -refund, message, data: { refund } };
@@ -668,7 +917,62 @@ export class SimulationEngine {
     return { ok: true, cost: nextSpec.upgradeCost, message: msg, data: { newLevel: nextSpec.level } };
   }
 
+  private computeCityTransportStats(
+    queueSummaries: readonly QueueMetricsSummary[]
+  ): CityTransportSummary {
+    let rankWaiting = 0;
+    let suburbanWaiting = 0;
+    let longestRankWait = 0;
+
+    for (const q of queueSummaries) {
+      if (q.direction === 'outbound') {
+        rankWaiting += q.waitingPassengers;
+        if (q.longestWaitSimMin > longestRankWait) {
+          longestRankWait = q.longestWaitSimMin;
+        }
+      } else {
+        suburbanWaiting += q.waitingPassengers;
+      }
+    }
+
+    let totalOnboard = 0;
+    let totalBoarding = 0;
+    let totalAlighting = 0;
+    for (const v of this.fleet) {
+      totalOnboard += countManifestOnboard(v.manifest);
+      totalBoarding += countManifestBoarding(v.manifest);
+      totalAlighting += countManifestAlighting(v.manifest);
+    }
+
+    const acc = this.passengerState.accounting;
+    let liveWaitSum = acc.completedWaitSumSimMin;
+    let liveWaitSamples = acc.completedWaitSamples;
+    for (const q of Object.values(this.passengerState.queues)) {
+      for (const c of q.cohorts) {
+        liveWaitSum += c.waitingSimMinutes * c.count;
+        liveWaitSamples += c.count;
+      }
+    }
+    const avgWait = liveWaitSamples > 0 ? Number((liveWaitSum / liveWaitSamples).toFixed(1)) : 0;
+
+    return {
+      totalWaitingPassengers: rankWaiting + suburbanWaiting,
+      rankWaitingPassengers: rankWaiting,
+      suburbanWaitingPassengers: suburbanWaiting,
+      totalOnboardPassengers: totalOnboard,
+      totalBoardingPassengers: totalBoarding,
+      totalAlightingPassengers: totalAlighting,
+      totalCompletedJourneys: acc.totalCompleted,
+      totalAbandonedPassengers: acc.totalAbandoned,
+      averageWaitSimMinutes: avgWait,
+      longestRankWaitSimMinutes: Number(longestRankWait.toFixed(1)),
+      cityCongestionIndex: this.congestion.cityAverageIndex,
+      cityCongestionSeverity: this.congestion.citySeverity,
+    };
+  }
+
   public getSnapshot(): SimulationSnapshot {
+    const queueSummaries = Object.values(this.passengerState.queues).map(summarizeQueue);
     return {
       clock: this.clock.getState(),
       formattedTime: this.clock.getFormattedTime(),
@@ -688,6 +992,7 @@ export class SimulationEngine {
         customization: { ...v.customization },
         installedComponents: { ...v.installedComponents },
         ownedComponentIds: [...v.ownedComponentIds],
+        manifest: cloneManifest(v.manifest),
       })),
       routes: HARARE_ROUTES,
       routeStates: this.routeStates.map((rs) => ({ ...rs })),
@@ -701,11 +1006,15 @@ export class SimulationEngine {
       constructionBonuses: this.getConstructionBonuses(),
       pedestrians: this.pedestrians,
       notifications: this.notifications,
+      passengerState: clonePassengerSimulationState(this.passengerState),
+      queueSummaries,
+      congestion: this.congestion,
+      cityTransportStats: this.computeCityTransportStats(queueSummaries),
     };
   }
 
   /**
-   * Restores mutable simulation state from a deserialized save payload (V3 or migrated V1/V2).
+   * Restores mutable simulation state from a deserialized save payload (V4 or migrated V1/V2/V3).
    */
   public restoreFromState(payload: {
     clock: ClockState;
@@ -716,6 +1025,7 @@ export class SimulationEngine {
     employees: Employee[];
     placedStructures: PlacedStructure[];
     notifications: SimNotification[];
+    passengerState?: PassengerSimulationState;
   }): void {
     this.clock.setState(payload.clock);
     this.company = {
@@ -739,6 +1049,7 @@ export class SimulationEngine {
       routeDirection: v.routeDirection === 'return' ? 'return' : 'outbound',
       awaitingDispatch: Boolean(v.awaitingDispatch),
       currentRoadName: v.currentRoadName ?? 'Harare Arterial',
+      manifest: v.manifest ? cloneManifest(v.manifest) : createEmptyManifest(),
     }));
     this.employees = payload.employees.map((e) => ({
       ...e,
@@ -746,6 +1057,23 @@ export class SimulationEngine {
     }));
     this.placedStructures = payload.placedStructures.map((s) => ({ ...s }));
     this.notifications = [...payload.notifications];
+
+    if (payload.passengerState) {
+      this.passengerState = clonePassengerSimulationState(payload.passengerState);
+      // Sync vehicle passenger counts strictly from restored manifests
+      for (const v of this.fleet) {
+        v.passengersOnBoard = countManifestOnboard(v.manifest);
+      }
+    } else {
+      this.passengerState = createInitialPassengerSimulationState({
+        routeStates: this.routeStates,
+        seedInitialStarterQueues: true,
+      });
+      this.hydrateStarterVehicleManifests();
+    }
+
+    this.syncRankBayCountersFromQueues();
+    this.congestion = this.recomputeCongestion();
   }
 
   /**
@@ -762,7 +1090,7 @@ export class SimulationEngine {
     const dtSim = tickRes.deltaSimMinutes;
     const period = tickRes.period;
 
-    // 0. Advance active construction sites -> operational!
+    // 0. Advance active construction sites -> operational
     const completedStructures = tickStructuresConstruction(this.placedStructures, dtSim);
     for (const done of completedStructures) {
       const def = getStructureDefinition(done.structureId);
@@ -780,36 +1108,50 @@ export class SimulationEngine {
     }
 
     const bonuses = this.getConstructionBonuses();
-    const effectiveMaxQueuePerBay =
-      this.rank.maxQueuePerBay + Math.floor(bonuses.extraQueueCapacity / 3);
+    const extraQueuePerRoute = Math.floor(bonuses.extraQueueCapacity / 3) + (this.rank.level - 1) * 10;
+    const patienceBonusMult = 1 + (this.rank.level - 1) * 0.14 + Math.min(0.25, bonuses.extraQueueCapacity * 0.008);
 
-    // 1. Update commuter demand queues at rank bays
-    for (const bay of this.rank.bays) {
-      const route = getRouteById(bay.routeId);
-      if (!route) continue;
-      const arrivals = computePassengerArrivals({
-        route,
-        period,
-        companyReputation: this.company.reputation,
-        deltaSimMinutes: dtSim,
-      });
-      bay.waitingPassengers = Math.min(
-        effectiveMaxQueuePerBay,
-        bay.waitingPassengers + arrivals
-      );
+    // 1. Update deterministic passenger demand, cohorts, station queues, smoothed elasticity & abandonment
+    const demandTick = tickPassengerDemandAndQueues({
+      state: this.passengerState,
+      dtSimMinutes: dtSim,
+      period,
+      companyReputation: this.company.reputation,
+      routeStates: this.routeStates,
+      fleet: this.fleet,
+      extraQueueCapacityPerRoute: extraQueuePerRoute,
+      patienceBonusMultiplier: patienceBonusMult,
+    });
+
+    if (demandTick.newlyAbandoned > 0) {
+      const repLoss =
+        demandTick.newlyAbandoned * TRANSPORT_SIM_CONFIG.abandonmentReputationPenaltyPerPax;
+      this.company.reputation = Math.max(10, roundCurrency(this.company.reputation - repLoss));
+      for (const [rid, count] of Object.entries(demandTick.abandonedByRoute)) {
+        const rs = this.routeStates.find((r) => r.routeId === rid);
+        if (rs) rs.abandonedToday += count;
+      }
     }
 
-    // 2. Advance every active kombi
-    const boardingMult =
+    // 2. Sync CBD bay counters & recompute live deterministic road-network congestion
+    this.syncRankBayCountersFromQueues();
+    this.congestion = this.recomputeCongestion();
+
+    // 3. Advance every active kombi (boarding, congested transit, alighting, turnaround & return legs)
+    const baseBoardingMult =
       this.rank.boardingSpeedMultiplier + bonuses.extraBoardingSpeed;
     for (const vehicle of this.fleet) {
-      this.tickVehicle(vehicle, dtSim, boardingMult);
+      this.tickVehicle(vehicle, dtSim, baseBoardingMult);
     }
 
-    // 3. Advance ambient Harare pedestrians
+    // 4. Refresh CBD bay counters & congestion after vehicle transitions
+    this.syncRankBayCountersFromQueues();
+    this.congestion = this.recomputeCongestion();
+
+    // 5. Advance ambient Harare pedestrians
     this.tickPedestrians(safeDt * this.clock.getSpeed());
 
-    // 4. End-of-day ledger settlement on rollover
+    // 6. End-of-day ledger settlement on rollover
     if (tickRes.dayRolledOver) {
       this.settleOperatingDay();
     }
@@ -818,59 +1160,125 @@ export class SimulationEngine {
   private tickVehicle(
     vehicle: FleetVehicle,
     dtSimMinutes: number,
-    boardingMult: number
+    baseBoardingMult: number
   ): void {
     const route = getRouteById(vehicle.assignedRouteId);
     if (!route) return;
 
-    const bay = this.rank.bays.find((b) => b.bayNumber === vehicle.assignedBayNumber);
+    const archetype = getVehicleArchetype(vehicle.archetypeId);
+    const derived = computeEffectiveVehicleStats(archetype, vehicle.installedComponents);
+    const conductor = this.employees.find((e) => e.id === vehicle.conductorId);
+    const conductorFactor = conductor
+      ? 0.9 + (conductor.attributes.customerService / 100) * 0.25
+      : 1.0;
+    const effectiveBoardingMult = baseBoardingMult * conductorFactor;
 
+    const bay =
+      vehicle.routeDirection === 'outbound'
+        ? this.rank.bays.find((b) => b.bayNumber === vehicle.assignedBayNumber)
+        : undefined;
+    const activeFare = this.getRouteFare(route.id);
+
+    // --- STATE A: BOARDING (at CBD Rank Bay for Outbound OR Suburban Terminal for Return) ---
     if (vehicle.status === 'boarding') {
-      vehicle.dwellTimerSimMinutes -= dtSimMinutes * boardingMult;
       if (bay) {
         bay.occupiedByVehicleId = vehicle.id;
-        const seatsLeft = vehicle.capacity - vehicle.passengersOnBoard;
-        if (seatsLeft > 0 && bay.waitingPassengers >= 1) {
-          const toBoard = Math.min(
-            seatsLeft,
-            Math.floor(bay.waitingPassengers),
-            Math.max(1, Math.ceil(dtSimMinutes * 0.95 * boardingMult))
-          );
-          vehicle.passengersOnBoard += toBoard;
-          bay.waitingPassengers = Math.max(0, bay.waitingPassengers - toBoard);
-        }
       }
 
-      if (
-        vehicle.dwellTimerSimMinutes <= 0 ||
-        vehicle.passengersOnBoard >= vehicle.capacity
-      ) {
-        if (vehicle.passengersOnBoard === 0) {
-          vehicle.passengersOnBoard = Math.min(vehicle.capacity, 6);
-        }
+      // Claim eligible FIFO cohorts from the matching directional queue
+      claimPassengersForBoarding({
+        state: this.passengerState,
+        vehicle,
+        currentFare: activeFare,
+      });
+
+      // Advance progressive boarding over simulation time
+      const boardRes = advanceVehicleBoardingTransfer({
+        state: this.passengerState,
+        vehicle,
+        dtSimMinutes,
+        boardingSpeedMultiplier: effectiveBoardingMult,
+      });
+
+      vehicle.dwellTimerSimMinutes = Math.max(0, vehicle.dwellTimerSimMinutes - dtSimMinutes);
+
+      // NEVER depart while passengers are actively mid-boarding transfer!
+      if (boardRes.stillBoarding) {
+        return;
+      }
+
+      const queue = this.passengerState.queues[makeQueueKey(route.id, vehicle.routeDirection)];
+      const waitingCompatible = queue ? countCohortsPax(queue.cohorts) : 0;
+      const isFull = vehicle.passengersOnBoard >= vehicle.capacity;
+      const maxDwell =
+        vehicle.routeDirection === 'outbound'
+          ? TRANSPORT_SIM_CONFIG.maxBoardingDwellSimMinutes
+          : Math.min(9.0, TRANSPORT_SIM_CONFIG.maxBoardingDwellSimMinutes);
+      const emptyGraceExpired =
+        waitingCompatible === 0 &&
+        vehicle.dwellTimerSimMinutes <= maxDwell - TRANSPORT_SIM_CONFIG.emptyQueueDwellSimMinutes;
+
+      if (isFull || vehicle.dwellTimerSimMinutes <= 0 || emptyGraceExpired) {
+        vehicle.manifest.leftBehindLastDeparture = waitingCompatible;
+        vehicle.manifest.tripRevenueEarned = 0;
         vehicle.status = 'in_transit';
         vehicle.dwellTimerSimMinutes = 0;
         if (bay && bay.occupiedByVehicleId === vehicle.id) {
           bay.occupiedByVehicleId = null;
         }
-        this.rank.dailyDepartures += 1;
+        if (vehicle.routeDirection === 'outbound') {
+          this.rank.dailyDepartures += 1;
+        }
+
+        const originLabel =
+          vehicle.routeDirection === 'outbound'
+            ? `Bay ${vehicle.assignedBayNumber}`
+            : route.destinationName;
         this.pushNotification(
           'operations',
-          `${vehicle.name} departed Bay ${vehicle.assignedBayNumber} (${vehicle.passengersOnBoard}/${vehicle.capacity} pax).`
+          `${vehicle.name} departed ${originLabel} (${vehicle.passengersOnBoard}/${vehicle.capacity} pax${waitingCompatible > 0 ? `, ${waitingCompatible} waiting` : ''}).`
         );
       }
       return;
     }
 
+    // --- STATE B: ALIGHTING & TURNAROUND (at Suburban Terminal OR CBD Rank Bay) ---
     if (vehicle.status === 'alighting') {
-      // Destination terminal turnaround dwell before starting reverse journey to CBD
-      vehicle.dwellTimerSimMinutes -= dtSimMinutes;
-      if (vehicle.dwellTimerSimMinutes <= 0) {
+      const alightRes = advanceVehicleAlightingTransfer({
+        state: this.passengerState,
+        vehicle,
+        dtSimMinutes,
+        revenueMultiplier: derived.revenueMultiplier,
+      });
+
+      if (alightRes.completedCount > 0) {
+        this.creditCompletedPassengersRevenue(
+          vehicle,
+          route,
+          alightRes.completedCount,
+          alightRes.revenueEarned
+        );
+      }
+
+      vehicle.dwellTimerSimMinutes = Math.max(0, vehicle.dwellTimerSimMinutes - dtSimMinutes);
+
+      if (alightRes.stillAlighting || vehicle.dwellTimerSimMinutes > 0) {
+        return;
+      }
+
+      // Deduct half-round-trip (one-way leg) fuel & wear cleanly on arrival completion
+      this.applyLegOperatingCosts(vehicle, route, derived);
+
+      if (vehicle.routeDirection === 'outbound') {
+        // Flip to return journey & begin boarding return passengers waiting at suburban terminal!
         vehicle.routeDirection = 'return';
         vehicle.waypointIndex = 0;
         vehicle.segmentProgress = 0;
-        vehicle.dwellTimerSimMinutes = 0;
-        vehicle.status = 'in_transit';
+        vehicle.status = 'boarding';
+        vehicle.dwellTimerSimMinutes = Math.min(
+          9.0,
+          TRANSPORT_SIM_CONFIG.maxBoardingDwellSimMinutes
+        );
         const retPath = resolveRouteDirectionalPath(route, 'return', this.roadGraph);
         if (retPath.reachable && retPath.polyline.length >= 2) {
           vehicle.position = { ...retPath.polyline[0] };
@@ -878,12 +1286,36 @@ export class SimulationEngine {
         }
         this.pushNotification(
           'operations',
-          `${vehicle.name} completed turnaround at ${route.destinationName} — returning to CBD.`
+          `${vehicle.name} completed turnaround at ${route.destinationName} — boarding return passengers to CBD.`
+        );
+      } else {
+        // Completed full round-trip back to CBD Central Rank!
+        vehicle.tripsCompletedToday += 1;
+        this.company.finances.totalTripsToday += 1;
+        const rs = this.routeStates.find((item) => item.routeId === route.id);
+        if (rs) {
+          rs.tripsCompleted += 1;
+        }
+
+        vehicle.routeDirection = 'outbound';
+        vehicle.waypointIndex = 0;
+        vehicle.segmentProgress = 0;
+        vehicle.status = 'boarding';
+        vehicle.dwellTimerSimMinutes = TRANSPORT_SIM_CONFIG.maxBoardingDwellSimMinutes;
+        const outPath = resolveRouteDirectionalPath(route, 'outbound', this.roadGraph);
+        if (outPath.reachable && outPath.polyline.length >= 2) {
+          vehicle.position = { ...outPath.polyline[0] };
+        }
+        vehicle.currentRoadName = 'Central Rank Apron';
+        this.pushNotification(
+          'revenue',
+          `${vehicle.name} completed ${route.name} round-trip (+US$${vehicle.manifest.tripRevenueEarned.toFixed(2)} leg fare).`
         );
       }
       return;
     }
 
+    // --- STATE C: IN TRANSIT ALONG CONGESTED HARARE ROAD GRAPH ---
     if (vehicle.status !== 'in_transit' || vehicle.awaitingDispatch) {
       return;
     }
@@ -897,7 +1329,19 @@ export class SimulationEngine {
       return;
     }
 
-    const effectiveSpeed = vehicle.speedTilesPerSimMin / Math.max(0.8, route.trafficFactor);
+    // Apply live deterministic congestion speed reduction (Workstream G)
+    const segId = resolveVehicleCurrentSegmentId(vehicle, route, this.roadGraph);
+    const segSpeedMult =
+      (segId ? this.congestion.segments[segId]?.speedMultiplier : undefined) ??
+      this.congestion.corridors[route.id]?.speedMultiplier ??
+      1.0;
+    const corridorSpeedMult = this.congestion.corridors[route.id]?.speedMultiplier ?? 1.0;
+    const combinedSpeedMult = Math.max(
+      TRANSPORT_SIM_CONFIG.congestion.minSpeedMultiplier,
+      segSpeedMult * 0.65 + corridorSpeedMult * 0.35
+    );
+    const effectiveSpeed = vehicle.speedTilesPerSimMin * combinedSpeedMult;
+
     const step = advanceAlongRoadPolyline(
       activePath.polyline,
       activePath.intersectionPointIndices,
@@ -921,37 +1365,68 @@ export class SimulationEngine {
     }
 
     if (step.reachedDestination) {
-      if (vehicle.routeDirection === 'outbound') {
-        vehicle.status = 'alighting';
-        vehicle.dwellTimerSimMinutes = TERMINAL_TURNAROUND_SIM_MINUTES;
-        vehicle.currentRoadName = route.destinationName;
-      } else {
-        this.completeVehicleTrip(vehicle, route);
-      }
+      const stopNodeId =
+        vehicle.routeDirection === 'outbound'
+          ? route.destinationNodeId
+          : route.originNodeId;
+      beginVehicleAlightingAtStop({ vehicle, stopNodeId });
+      vehicle.status = 'alighting';
+      vehicle.dwellTimerSimMinutes =
+        vehicle.routeDirection === 'outbound'
+          ? TRANSPORT_SIM_CONFIG.terminalTurnaroundPrepSimMinutes
+          : 0.75;
+      vehicle.currentRoadName =
+        vehicle.routeDirection === 'outbound'
+          ? route.destinationName
+          : 'Central Rank Apron';
     }
   }
 
-  private completeVehicleTrip(
+  private creditCompletedPassengersRevenue(
     vehicle: FleetVehicle,
-    route: RouteDefinition
+    route: RouteDefinition,
+    completedCount: number,
+    revenueEarned: number
   ): void {
-    const archetype = getVehicleArchetype(vehicle.archetypeId);
-    const derived = computeEffectiveVehicleStats(archetype, vehicle.installedComponents);
-    const passengers = vehicle.passengersOnBoard;
-    const fareRevenue = roundCurrency(
-      calculateTripRevenue(passengers, route.baseFare) * derived.revenueMultiplier
+    vehicle.passengersToday += completedCount;
+    vehicle.revenueToday = roundCurrency(vehicle.revenueToday + revenueEarned);
+
+    this.company.finances.dailyRevenue = roundCurrency(
+      this.company.finances.dailyRevenue + revenueEarned
     );
-    const fuelLitresUsed = route.distanceKm * derived.fuelConsumptionLPerKm;
+    this.company.finances.lifetimeRevenue = roundCurrency(
+      this.company.finances.lifetimeRevenue + revenueEarned
+    );
+    this.company.finances.cash = roundCurrency(
+      this.company.finances.cash + revenueEarned
+    );
+    this.company.finances.totalPassengersToday += completedCount;
+
+    const rs = this.routeStates.find((item) => item.routeId === route.id);
+    if (rs) {
+      rs.revenueToday = roundCurrency(rs.revenueToday + revenueEarned);
+      rs.passengersServedToday += completedCount;
+    }
+
+    const repGain =
+      completedCount * TRANSPORT_SIM_CONFIG.completedJourneyReputationBonusPerPax;
+    this.company.reputation = Math.min(100, roundCurrency(this.company.reputation + repGain));
+  }
+
+  private applyLegOperatingCosts(
+    vehicle: FleetVehicle,
+    route: RouteDefinition,
+    derived: ReturnType<typeof computeEffectiveVehicleStats>
+  ): void {
+    const legDistanceKm = route.distanceKm * 0.5;
+    const fuelLitresUsed = legDistanceKm * derived.fuelConsumptionLPerKm;
     const fuelCost = calculateFuelCost(
-      route.distanceKm,
+      legDistanceKm,
       derived.fuelConsumptionLPerKm,
       this.company.finances.fuelPricePerLitre
     );
 
-    vehicle.tripsCompletedToday += 1;
-    vehicle.revenueToday = roundCurrency(vehicle.revenueToday + fareRevenue);
-    vehicle.passengersToday += passengers;
-    vehicle.odometerKm = roundCurrency(vehicle.odometerKm + route.distanceKm);
+    vehicle.odometerKm = roundCurrency(vehicle.odometerKm + legDistanceKm);
     vehicle.fuelLevelLitres = Math.max(
       12,
       roundCurrency(vehicle.fuelLevelLitres - fuelLitresUsed)
@@ -962,46 +1437,15 @@ export class SimulationEngine {
     vehicle.condition = Math.max(
       35,
       roundCurrency(
-        vehicle.condition - 0.35 * (1.2 - vehicle.reliability) * derived.wearMultiplier
+        vehicle.condition - 0.18 * (1.2 - vehicle.reliability) * derived.wearMultiplier
       )
     );
 
-    this.company.finances.dailyRevenue = roundCurrency(
-      this.company.finances.dailyRevenue + fareRevenue
-    );
-    this.company.finances.lifetimeRevenue = roundCurrency(
-      this.company.finances.lifetimeRevenue + fareRevenue
-    );
     this.company.finances.dailyFuelCost = roundCurrency(
       this.company.finances.dailyFuelCost + fuelCost
     );
     this.company.finances.cash = roundCurrency(
-      this.company.finances.cash + fareRevenue - fuelCost
-    );
-    this.company.finances.totalTripsToday += 1;
-    this.company.finances.totalPassengersToday += passengers;
-
-    this.company.reputation = Math.min(
-      100,
-      roundCurrency(this.company.reputation + 0.08)
-    );
-
-    const rs = this.routeStates.find((item) => item.routeId === route.id);
-    if (rs) {
-      rs.tripsCompleted += 1;
-    }
-
-    vehicle.passengersOnBoard = 0;
-    vehicle.routeDirection = 'outbound';
-    vehicle.waypointIndex = 0;
-    vehicle.segmentProgress = 0;
-    vehicle.status = 'boarding';
-    vehicle.dwellTimerSimMinutes = BOARDING_DWELL_SIM_MINUTES;
-    vehicle.currentRoadName = 'Central Rank Apron';
-
-    this.pushNotification(
-      'revenue',
-      `${vehicle.name} completed ${route.name}: +$${fareRevenue.toFixed(2)} (${passengers} pax, -$${fuelCost.toFixed(2)} fuel).`
+      this.company.finances.cash - fuelCost
     );
   }
 
@@ -1022,6 +1466,13 @@ export class SimulationEngine {
       vehicle.revenueToday = 0;
       vehicle.passengersToday = 0;
     }
+
+    for (const rs of this.routeStates) {
+      rs.revenueToday = 0;
+      rs.passengersServedToday = 0;
+      rs.abandonedToday = 0;
+    }
+    resetDailyQueueStats(this.passengerState);
 
     const bonuses = this.getConstructionBonuses();
     const rankMaint = RANK_LEVEL_SPECS[this.rank.level].dailyMaintenance;

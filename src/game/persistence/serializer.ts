@@ -1,12 +1,27 @@
 import { RANK_LEVEL_SPECS } from '../construction/catalog';
 import type { PlacedStructure } from '../construction/manager';
+import { roundCurrency } from '../economy/finance';
 import type { Employee } from '../employees/types';
+import { getRouteById, HARARE_ROUTES } from '../routes/harareRoutes';
 import {
   createInitialRouteStates,
   type RouteRuntimeState,
 } from '../routes/routeManager';
 import type { ClockState } from '../simulation/clock';
 import type { SimulationEngine } from '../simulation/engine';
+import {
+  clampRouteFare,
+  cloneManifest,
+  clonePassengerSimulationState,
+  computeFareElasticityMultiplier,
+  countManifestOnboard,
+  createEmptyManifest,
+  createInitialPassengerSimulationState,
+  makeQueueKey,
+  type PassengerCohort,
+  type PassengerSimulationState,
+  type VehiclePassengerManifest,
+} from '../simulation/passengerSystem';
 import type {
   CommuterRankState,
   CompanyProfile,
@@ -16,9 +31,9 @@ import { syncVehicleDerivedStats } from '../vehicles/catalog';
 import { DEFAULT_INSTALLED_COMPONENTS } from '../vehicles/components';
 import type { FleetVehicle } from '../vehicles/types';
 
-export const SAVE_SCHEMA_VERSION = 3 as const;
+export const SAVE_SCHEMA_VERSION = 4 as const;
 
-export interface SaveSnapshotV3 {
+export interface SaveSnapshotV4 {
   schemaVersion: typeof SAVE_SCHEMA_VERSION;
   savedAtIso: string;
   slotId: string;
@@ -30,15 +45,23 @@ export interface SaveSnapshotV3 {
   employees: Employee[];
   placedStructures: PlacedStructure[];
   notifications: SimNotification[];
+  passengerState: PassengerSimulationState;
 }
 
-export type SaveSnapshotV2 = Omit<SaveSnapshotV3, 'schemaVersion' | 'routeStates'> & {
+export type SaveSnapshotV3 = Omit<SaveSnapshotV4, 'schemaVersion' | 'passengerState'> & {
+  schemaVersion: 3;
+};
+
+export type SaveSnapshotV2 = Omit<
+  SaveSnapshotV4,
+  'schemaVersion' | 'routeStates' | 'passengerState'
+> & {
   schemaVersion: 2;
 };
 
 export type SaveSnapshotV1 = Omit<
-  SaveSnapshotV3,
-  'schemaVersion' | 'placedStructures' | 'routeStates'
+  SaveSnapshotV4,
+  'schemaVersion' | 'placedStructures' | 'routeStates' | 'passengerState'
 > & {
   schemaVersion: 1;
 };
@@ -46,7 +69,7 @@ export type SaveSnapshotV1 = Omit<
 export function createSaveSnapshot(
   engine: SimulationEngine,
   slotId: string = 'autosave'
-): SaveSnapshotV3 {
+): SaveSnapshotV4 {
   const snap = engine.getSnapshot();
   return {
     schemaVersion: SAVE_SCHEMA_VERSION,
@@ -60,18 +83,19 @@ export function createSaveSnapshot(
     employees: snap.employees,
     placedStructures: snap.placedStructures,
     notifications: snap.notifications,
+    passengerState: snap.passengerState,
   };
 }
 
-export function serializeSnapshot(snapshot: SaveSnapshotV3): string {
+export function serializeSnapshot(snapshot: SaveSnapshotV4): string {
   return JSON.stringify(snapshot);
 }
 
 /**
- * Deserializes SaveSnapshotV3 OR seamlessly migrates legacy SaveSnapshotV1 / SaveSnapshotV2
- * saves without silently discarding player progress (routes, vehicles, rank, structures).
+ * Deserializes SaveSnapshotV4 OR seamlessly migrates legacy V1 / V2 / V3 saves
+ * without discarding player progress (routes, fares, manifests, vehicles, rank, structures, cash).
  */
-export function deserializeSnapshot(rawJson: string): SaveSnapshotV3 {
+export function deserializeSnapshot(rawJson: string): SaveSnapshotV4 {
   let parsed: unknown;
   try {
     parsed = JSON.parse(rawJson);
@@ -86,7 +110,12 @@ export function deserializeSnapshot(rawJson: string): SaveSnapshotV3 {
   const candidate = parsed as Record<string, unknown>;
   const version = candidate.schemaVersion;
 
-  if (version !== 1 && version !== 2 && version !== SAVE_SCHEMA_VERSION) {
+  if (
+    version !== 1 &&
+    version !== 2 &&
+    version !== 3 &&
+    version !== SAVE_SCHEMA_VERSION
+  ) {
     throw new Error(`Unsupported save schema version: ${String(version)}`);
   }
 
@@ -100,7 +129,7 @@ export function deserializeSnapshot(rawJson: string): SaveSnapshotV3 {
     throw new Error('Save snapshot is missing required simulation fields.');
   }
 
-  // Migrate V1/V2 -> V3 safely
+  // 1. Migrate Rank (V1 -> V4)
   const rawRank = candidate.rank as Partial<CommuterRankState>;
   const rankLevel: 1 | 2 | 3 =
     rawRank.level === 2 || rawRank.level === 3 ? rawRank.level : 1;
@@ -114,6 +143,7 @@ export function deserializeSnapshot(rawJson: string): SaveSnapshotV3 {
       rawRank.boardingSpeedMultiplier ?? rankSpec.boardingSpeedMultiplier,
   };
 
+  // 2. Migrate Fleet (V1/V2/V3 -> V4)
   const migratedFleet: FleetVehicle[] = (candidate.fleet as Partial<FleetVehicle>[]).map(
     (v) => {
       const installed = {
@@ -131,6 +161,14 @@ export function deserializeSnapshot(rawJson: string): SaveSnapshotV3 {
         ? [...v.ownedComponentIds]
         : Array.from(new Set(Object.values(installed)));
 
+      const manifest: VehiclePassengerManifest =
+        v.manifest &&
+        Array.isArray(v.manifest.onboardCohorts) &&
+        Array.isArray(v.manifest.boardingQueue) &&
+        Array.isArray(v.manifest.alightingQueue)
+          ? cloneManifest(v.manifest)
+          : createEmptyManifest();
+
       const full: FleetVehicle = {
         ...(v as FleetVehicle),
         installedComponents: installed,
@@ -141,23 +179,34 @@ export function deserializeSnapshot(rawJson: string): SaveSnapshotV3 {
           typeof v.currentRoadName === 'string' && v.currentRoadName.length > 0
             ? v.currentRoadName
             : 'Harare Arterial',
+        manifest,
       };
       syncVehicleDerivedStats(full);
       return full;
     }
   );
 
-  // Merge saved routeStates with canonical 5-route catalog so migrated saves never lose corridors
+  // 3. Migrate RouteStates (V1/V2/V3 -> V4)
   const defaultRouteStates = createInitialRouteStates();
   const savedRouteMap = new Map<string, RouteRuntimeState>();
   if (Array.isArray(candidate.routeStates)) {
     for (const item of candidate.routeStates as Partial<RouteRuntimeState>[]) {
       if (item && typeof item.routeId === 'string') {
+        const routeDef = getRouteById(item.routeId);
+        const defaultFare = routeDef?.baseFare ?? 1.0;
         savedRouteMap.set(item.routeId, {
           routeId: item.routeId,
           owned: Boolean(item.owned),
           acquiredOnDay: typeof item.acquiredOnDay === 'number' ? item.acquiredOnDay : null,
           tripsCompleted: typeof item.tripsCompleted === 'number' ? item.tripsCompleted : 0,
+          currentFare:
+            typeof item.currentFare === 'number' && routeDef
+              ? clampRouteFare(routeDef, item.currentFare)
+              : defaultFare,
+          revenueToday: typeof item.revenueToday === 'number' ? item.revenueToday : 0,
+          passengersServedToday:
+            typeof item.passengersServedToday === 'number' ? item.passengersServedToday : 0,
+          abandonedToday: typeof item.abandonedToday === 'number' ? item.abandonedToday : 0,
         });
       }
     }
@@ -177,6 +226,92 @@ export function deserializeSnapshot(rawJson: string): SaveSnapshotV3 {
   const migratedRouteStates: RouteRuntimeState[] = defaultRouteStates.map(
     (def) => savedRouteMap.get(def.routeId) ?? def
   );
+
+  // 4. Migrate or Restore KE-D3 PassengerSimulationState (V1/V2/V3 -> V4)
+  let migratedPassengerState: PassengerSimulationState;
+  const rawPax = candidate.passengerState as Partial<PassengerSimulationState> | undefined;
+
+  if (
+    rawPax &&
+    typeof rawPax === 'object' &&
+    rawPax.queues &&
+    rawPax.pricing &&
+    rawPax.accounting &&
+    rawPax.rngState
+  ) {
+    migratedPassengerState = clonePassengerSimulationState(rawPax as PassengerSimulationState);
+    // Guarantee every canonical route & direction queue/pricing exists
+    for (const route of HARARE_ROUTES) {
+      const rs = migratedRouteStates.find((r) => r.routeId === route.id);
+      if (!migratedPassengerState.pricing[route.id]) {
+        const fare = rs?.currentFare ?? route.baseFare;
+        migratedPassengerState.pricing[route.id] = {
+          routeId: route.id,
+          setFare: fare,
+          effectiveFare: fare,
+          demandMultiplier: computeFareElasticityMultiplier(route, fare),
+        };
+      }
+      for (const dir of ['outbound', 'return'] as const) {
+        const key = makeQueueKey(route.id, dir);
+        if (!migratedPassengerState.queues[key]) {
+          migratedPassengerState.queues[key] = {
+            queueKey: key,
+            routeId: route.id,
+            direction: dir,
+            originNodeId: dir === 'outbound' ? route.originNodeId : route.destinationNodeId,
+            destinationNodeId: dir === 'outbound' ? route.destinationNodeId : route.originNodeId,
+            cohorts: [],
+            demandAccumulator: 0,
+            generatedToday: 0,
+            boardedToday: 0,
+            abandonedToday: 0,
+            waitSumSimMinutes: 0,
+            waitSamples: 0,
+            lastHourlyDemandRate: 0,
+          };
+        }
+      }
+    }
+    // Sync vehicle passengersOnBoard strictly from restored manifest
+    for (const v of migratedFleet) {
+      v.passengersOnBoard = countManifestOnboard(v.manifest);
+    }
+  } else {
+    // Legacy V1/V2/V3 save: initialize deterministic queues & convert legacy vehicle passenger counts into real onboard cohorts
+    migratedPassengerState = createInitialPassengerSimulationState({
+      routeStates: migratedRouteStates,
+      seedInitialStarterQueues: true,
+    });
+    for (const v of migratedFleet) {
+      const route = getRouteById(v.assignedRouteId);
+      const legacyCount = Math.min(v.capacity, Math.max(0, Math.floor(v.passengersOnBoard || 0)));
+      if (route && legacyCount > 0 && countManifestOnboard(v.manifest) === 0) {
+        const cohort: PassengerCohort = {
+          id: `pax-${migratedPassengerState.nextCohortSeq++}`,
+          routeId: route.id,
+          direction: v.routeDirection,
+          originNodeId:
+            v.routeDirection === 'outbound' ? route.originNodeId : route.destinationNodeId,
+          destinationNodeId:
+            v.routeDirection === 'outbound' ? route.destinationNodeId : route.originNodeId,
+          count: legacyCount,
+          createdAtTotalSimMin: 0,
+          waitingSimMinutes: 2,
+          patienceSimMinutes: 28,
+          maxWillingFare: roundCurrency(route.baseFare * 1.25),
+          fareLockedPerPax: route.baseFare,
+          state: 'onboard',
+        };
+        v.manifest.onboardCohorts.push(cohort);
+        v.passengersOnBoard = legacyCount;
+        migratedPassengerState.accounting.totalGenerated += legacyCount;
+        migratedPassengerState.accounting.totalBoarded += legacyCount;
+      } else {
+        v.passengersOnBoard = countManifestOnboard(v.manifest);
+      }
+    }
+  }
 
   const placedStructures: PlacedStructure[] = Array.isArray(candidate.placedStructures)
     ? (candidate.placedStructures as PlacedStructure[])
@@ -199,5 +334,6 @@ export function deserializeSnapshot(rawJson: string): SaveSnapshotV3 {
     notifications: Array.isArray(candidate.notifications)
       ? (candidate.notifications as SimNotification[])
       : [],
+    passengerState: migratedPassengerState,
   };
 }

@@ -12,6 +12,14 @@ export interface RouteRuntimeState {
   owned: boolean;
   acquiredOnDay: number | null;
   tripsCompleted: number;
+  /** Active passenger fare in US$ clamped within [minFare, maxFare] (KE-D3) */
+  currentFare: number;
+  /** Cumulative fare revenue earned on this corridor today (KE-D3) */
+  revenueToday: number;
+  /** Completed passenger journeys served on this corridor today (KE-D3) */
+  passengersServedToday: number;
+  /** Waiting passengers who abandoned queues on this corridor today (KE-D3) */
+  abandonedToday: number;
 }
 
 export interface RouteActionResult<T = undefined> {
@@ -62,6 +70,10 @@ export function createInitialRouteStates(
       owned,
       acquiredOnDay: owned ? 1 : null,
       tripsCompleted: 0,
+      currentFare: route.baseFare,
+      revenueToday: 0,
+      passengersServedToday: 0,
+      abandonedToday: 0,
     };
   });
 }

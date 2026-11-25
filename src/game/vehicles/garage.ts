@@ -1,5 +1,6 @@
 import { roundCurrency } from '../economy/finance';
 import { getRouteById, resolveRouteDirectionalPath } from '../routes/harareRoutes';
+import { createEmptyManifest } from '../simulation/passengerSystem';
 import {
   getVehicleArchetype,
   syncVehicleDerivedStats,
@@ -132,6 +133,7 @@ export function purchaseNewVehicle(params: {
     tripsCompletedToday: 0,
     revenueToday: 0,
     passengersToday: 0,
+    manifest: createEmptyManifest(),
   };
 
   syncVehicleDerivedStats(vehicle);

@@ -1,3 +1,4 @@
+import { createEmptyManifest } from '../simulation/passengerSystem';
 import type { GridPoint, HeadingDirection } from '../simulation/types';
 import {
   computeEffectiveVehicleStats,
@@ -338,6 +339,7 @@ export function createInitialFleet(): FleetVehicle[] {
       tripsCompletedToday: 2,
       revenueToday: 28,
       passengersToday: 28,
+      manifest: createEmptyManifest(),
     },
     {
       id: 'kombi-2',
@@ -382,6 +384,7 @@ export function createInitialFleet(): FleetVehicle[] {
       tripsCompletedToday: 1,
       revenueToday: 24,
       passengersToday: 16,
+      manifest: createEmptyManifest(),
     },
     {
       id: 'kombi-3',
@@ -426,6 +429,7 @@ export function createInitialFleet(): FleetVehicle[] {
       tripsCompletedToday: 1,
       revenueToday: 30,
       passengersToday: 15,
+      manifest: createEmptyManifest(),
     },
   ];
 
