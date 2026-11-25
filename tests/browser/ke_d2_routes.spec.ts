@@ -9,12 +9,18 @@ interface KombiAppHandle {
   selectVehicle: (id: string, focusCamera?: boolean) => void;
   clearSelection: () => void;
   setRouteOverlayEnabled: (enabled: boolean) => void;
+  setPerfOverlayVisible: (visible: boolean) => void;
+  enterBuildMode: (defId: string) => void;
+  confirmBuildAt: (gx: number, gy: number, rot?: 0 | 90 | 180 | 270) => boolean;
+  cancelBuildMode: () => void;
+  upgradeRank: () => boolean;
   saveNow: () => Promise<void>;
   engine: {
     setPaused: (p: boolean) => void;
     setSpeed: (s: 1 | 2 | 4) => void;
     tick: (dt: number) => void;
     isRouteOwned: (routeId: string) => boolean;
+    buyAndInstallVehicleComponent: (vid: string, cid: string) => { ok: boolean };
     getVehicleById: (id: string) =>
       | {
           id: string;
@@ -35,7 +41,10 @@ interface KombiPerfHandle {
   fps: number;
   avgFrameMs: number;
   drawCalls: number;
+  steadyDrawCalls: number;
+  shadowPassDrawCalls: number;
   triangles: number;
+  geometries: number;
   frameCount: number;
 }
 
@@ -149,8 +158,10 @@ test.describe('KE-D2 Road Network & Route Management Browser Verification', () =
     await page.waitForTimeout(200);
     await page.screenshot({ path: `${outDir}/09_fleet_to_route_assignment_interface.png` });
 
-    // Dispatch kombi-1 onto Chitungwiza-CBD via UI click & close left drawer for clean world shots
+    // Dispatch kombi-1 onto Chitungwiza-CBD via UI click & capture live dispatch confirmation state
     await page.getByTestId('btn-dispatch-kombi-1').click();
+    await page.waitForTimeout(200);
+    await page.screenshot({ path: `${outDir}/09b_dispatch_state.png` });
     await page.locator('.nav-btn[data-tab="city"]').click();
 
     // 10. Advance kombi-1 right into the Julius Nyerere / Seke Highway multi-intersection turn!
@@ -238,6 +249,98 @@ test.describe('KE-D2 Road Network & Route Management Browser Verification', () =
     );
     expect(mobileOverflow).toBe(false);
     await page.screenshot({ path: `${outDir}/12_mobile_routes_interface.png` });
+
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('captures fresh Developed Rank L3 scene with live WebGL performance telemetry (< 120 draw calls)', async ({
+    page,
+  }, testInfo) => {
+    test.skip(
+      testInfo.project.name !== 'chromium',
+      'Developed Rank L3 visual telemetry shot captured on Desktop Chrome'
+    );
+
+    const consoleErrors: string[] = [];
+    const pageErrors: string[] = [];
+    page.on('console', (m) => {
+      if (m.type() === 'error') consoleErrors.push(m.text());
+    });
+    page.on('pageerror', (e) => pageErrors.push(e.message));
+
+    const outDir = 'docs/reports/screenshots/ke-d2';
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/');
+    await page.waitForFunction(
+      () => {
+        const w = window as unknown as {
+          __KOMBI_APP__?: KombiAppHandle;
+          __KOMBI_PERF__?: KombiPerfHandle;
+        };
+        return Boolean(w.__KOMBI_APP__?.isReady()) && (w.__KOMBI_PERF__?.frameCount ?? 0) >= 8;
+      },
+      { timeout: 30_000 }
+    );
+
+    const l3Perf = await page.evaluate(async () => {
+      const app = (window as unknown as { __KOMBI_APP__: KombiAppHandle }).__KOMBI_APP__;
+      app.engine.buyAndInstallVehicleComponent('kombi-2', 'wheel_premium_bitone');
+      app.engine.buyAndInstallVehicleComponent('kombi-2', 'roof_expedition_rack');
+      app.engine.buyAndInstallVehicleComponent('kombi-2', 'bumper_offroad_guard');
+      app.engine.buyAndInstallVehicleComponent('kombi-2', 'light_drl_xenon');
+      app.engine.buyAndInstallVehicleComponent('kombi-2', 'win_executive_privacy');
+      app.engine.buyAndInstallVehicleComponent('kombi-2', 'int_executive_leather');
+
+      app.enterBuildMode('maintenance_workshop');
+      app.confirmBuildAt(10, 10, 0);
+      app.enterBuildMode('passenger_shelter');
+      app.confirmBuildAt(12, 11, 90);
+      app.enterBuildMode('commuter_kiosk');
+      app.confirmBuildAt(12, 10, 0);
+      app.enterBuildMode('security_gate');
+      app.confirmBuildAt(10, 12, 0);
+      app.cancelBuildMode();
+
+      app.engine.setPaused(false);
+      app.engine.setSpeed(4);
+      for (let i = 0; i < 140; i += 1) {
+        app.engine.tick(0.2);
+      }
+      const u2 = app.upgradeRank();
+      const u3 = app.upgradeRank();
+
+      app.engine.setPaused(true);
+      app.setTimeMinutes(10 * 60 + 50);
+      app.clearSelection();
+      app.setCameraView(3.5, 2.0, 2.0, 1.32, 38);
+
+      for (let i = 0; i < 6; i += 1) {
+        await new Promise((r) => requestAnimationFrame(r));
+      }
+      app.setPerfOverlayVisible(true);
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const snap = app.engine.getSnapshot() as unknown as {
+        rank: { level: number };
+        placedStructures: { state: string }[];
+      };
+      return {
+        u2,
+        u3,
+        rankLevel: snap.rank.level,
+        opStructs: snap.placedStructures.filter((s) => s.state === 'operational').length,
+        perf: (window as unknown as { __KOMBI_PERF__: KombiPerfHandle }).__KOMBI_PERF__,
+      };
+    });
+
+    await expect(page.getByTestId('hud-perf-overlay')).toBeVisible();
+    expect(l3Perf.u2 && l3Perf.u3).toBe(true);
+    expect(l3Perf.rankLevel).toBe(3);
+    expect(l3Perf.opStructs).toBe(4);
+    expect(l3Perf.perf.steadyDrawCalls).toBeLessThan(120);
+    console.log('[PERF_KE_D2_DEV_L3_SHOT]', JSON.stringify(l3Perf));
+    await page.waitForTimeout(260);
+    await page.screenshot({ path: `${outDir}/13_developed_rank_l3_perf_verified.png` });
 
     expect(consoleErrors).toEqual([]);
     expect(pageErrors).toEqual([]);
