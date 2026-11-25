@@ -197,9 +197,11 @@ export function resolveRouteDirectionalPath(
     'id' | 'originNodeId' | 'destinationNodeId' | 'outboundViaNodeIds' | 'returnViaNodeIds'
   >,
   direction: RouteDirection,
-  graph: RoadGraph = HARARE_ROAD_GRAPH
+  graph: RoadGraph = HARARE_ROAD_GRAPH,
+  disruptedSegmentIds?: readonly string[]
 ): RoadPathResult {
-  const useCache = graph === HARARE_ROAD_GRAPH;
+  const hasDisruptions = Boolean(disruptedSegmentIds && disruptedSegmentIds.length > 0);
+  const useCache = graph === HARARE_ROAD_GRAPH && !hasDisruptions;
   const cacheKey = `${route.id}:${direction}`;
   if (useCache) {
     const hit = directionalPathCache.get(cacheKey);
@@ -208,10 +210,16 @@ export function resolveRouteDirectionalPath(
 
   const start = direction === 'outbound' ? route.originNodeId : route.destinationNodeId;
   const goal = direction === 'outbound' ? route.destinationNodeId : route.originNodeId;
-  const via = direction === 'outbound' ? route.outboundViaNodeIds : route.returnViaNodeIds;
+  // When active road disruptions exist, release fixed viaNodeIds so Dijkstra genuinely reroutes around blocked streets!
+  const via = hasDisruptions
+    ? undefined
+    : direction === 'outbound'
+      ? route.outboundViaNodeIds
+      : route.returnViaNodeIds;
 
   const result = findOptimalRoadPath(graph, start, goal, {
     viaNodeIds: via,
+    disruptedSegmentIds: hasDisruptions ? new Set(disruptedSegmentIds) : undefined,
     laneOffsetTiles: 0.16,
     turnFilletTiles: 0.24,
   });

@@ -214,6 +214,29 @@ describe('Data serialization, Save Schema V2 round-trip & V1->V2 migration', () 
     expect(restored.verifyLedgerReconciliation().valid).toBe(true);
   });
 
+  it('migrates KE-D5 schemaVersion 6 saves cleanly to schemaVersion 7 and preserves competitors & events', () => {
+    const engine = new SimulationEngine({ seed: 9090 });
+    engine.triggerCityEvent('ev-stadium-match');
+    const v7 = createSaveSnapshot(engine, 'slot-3');
+
+    const legacyV6 = {
+      ...v7,
+      schemaVersion: 6,
+    } as Record<string, unknown>;
+    delete legacyV6.competitorState;
+    delete legacyV6.eventState;
+
+    const migrated = deserializeSnapshot(JSON.stringify(legacyV6));
+    expect(migrated.schemaVersion).toBe(SAVE_SCHEMA_VERSION);
+    expect(migrated.competitorState.operators).toHaveLength(3);
+    expect(migrated.eventState.activeEvent).toBeNull();
+
+    const restored = new SimulationEngine();
+    restored.restoreFromState(deserializeSnapshot(serializeSnapshot(v7)));
+    expect(restored.getEventState().activeEvent?.definitionId).toBe('ev-stadium-match');
+    expect(restored.verifyLedgerReconciliation().valid).toBe(true);
+  });
+
   it('rejects malformed JSON and unsupported schema versions', () => {
     expect(() => deserializeSnapshot('{not-valid-json')).toThrow(/valid JSON/i);
     expect(() =>

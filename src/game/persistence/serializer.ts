@@ -1,3 +1,8 @@
+import {
+  cloneCompetitorMarketState,
+  createInitialCompetitorMarketState,
+  type CompetitorMarketState,
+} from '../competitors/competitorEngine';
 import { RANK_LEVEL_SPECS } from '../construction/catalog';
 import type { PlacedStructure } from '../construction/manager';
 import { roundCurrency } from '../economy/finance';
@@ -16,6 +21,11 @@ import {
   createInitialStaffSystemState,
 } from '../employees/staffManager';
 import type { Employee, StaffSystemState } from '../employees/types';
+import {
+  cloneEventSystemState,
+  createInitialEventSystemState,
+  type EventSystemState,
+} from '../events/eventEngine';
 import { getRouteById, HARARE_ROUTES } from '../routes/harareRoutes';
 import {
   createInitialRouteStates,
@@ -45,9 +55,9 @@ import { syncVehicleDerivedStats } from '../vehicles/catalog';
 import { DEFAULT_INSTALLED_COMPONENTS } from '../vehicles/components';
 import type { FleetVehicle } from '../vehicles/types';
 
-export const SAVE_SCHEMA_VERSION = 6 as const;
+export const SAVE_SCHEMA_VERSION = 7 as const;
 
-export interface SaveSnapshotV6 {
+export interface SaveSnapshotV7 {
   schemaVersion: typeof SAVE_SCHEMA_VERSION;
   savedAtIso: string;
   slotId: string;
@@ -60,10 +70,19 @@ export interface SaveSnapshotV6 {
   staffState: StaffSystemState;
   financeLedger: FinanceLedgerState;
   creditFacility: CreditFacilityState;
+  competitorState: CompetitorMarketState;
+  eventState: EventSystemState;
   placedStructures: PlacedStructure[];
   notifications: SimNotification[];
   passengerState: PassengerSimulationState;
 }
+
+export type SaveSnapshotV6 = Omit<
+  SaveSnapshotV7,
+  'schemaVersion' | 'competitorState' | 'eventState'
+> & {
+  schemaVersion: 6;
+};
 
 export type SaveSnapshotV5 = Omit<
   SaveSnapshotV6,
@@ -109,7 +128,7 @@ export type SaveSnapshotV1 = Omit<
 export function createSaveSnapshot(
   engine: SimulationEngine,
   slotId: string = 'autosave'
-): SaveSnapshotV6 {
+): SaveSnapshotV7 {
   const snap = engine.getSnapshot();
   return {
     schemaVersion: SAVE_SCHEMA_VERSION,
@@ -124,21 +143,23 @@ export function createSaveSnapshot(
     staffState: snap.staffState,
     financeLedger: snap.financeLedger,
     creditFacility: snap.creditFacility,
+    competitorState: snap.competitorState,
+    eventState: snap.eventState,
     placedStructures: snap.placedStructures,
     notifications: snap.notifications,
     passengerState: snap.passengerState,
   };
 }
 
-export function serializeSnapshot(snapshot: SaveSnapshotV6): string {
+export function serializeSnapshot(snapshot: SaveSnapshotV7): string {
   return JSON.stringify(snapshot);
 }
 
 /**
- * Deserializes SaveSnapshotV6 OR seamlessly migrates legacy V1 / V2 / V3 / V4 / V5 saves
+ * Deserializes SaveSnapshotV7 OR seamlessly migrates legacy V1..V6 saves
  * without discarding player progress.
  */
-export function deserializeSnapshot(rawJson: string): SaveSnapshotV6 {
+export function deserializeSnapshot(rawJson: string): SaveSnapshotV7 {
   let parsed: unknown;
   try {
     parsed = JSON.parse(rawJson);
@@ -159,6 +180,7 @@ export function deserializeSnapshot(rawJson: string): SaveSnapshotV6 {
     version !== 3 &&
     version !== 4 &&
     version !== 5 &&
+    version !== 6 &&
     version !== SAVE_SCHEMA_VERSION
   ) {
     throw new Error(`Unsupported save schema version: ${String(version)}`);
@@ -426,6 +448,19 @@ export function deserializeSnapshot(rawJson: string): SaveSnapshotV6 {
       ? cloneCreditFacilityState(rawCredit as CreditFacilityState)
       : createInitialCreditFacilityState();
 
+  // 7. Migrate KE-D6 CompetitorMarketState & EventSystemState (V1..V6 -> V7)
+  const rawComp = candidate.competitorState as Partial<CompetitorMarketState> | undefined;
+  const migratedCompetitorState: CompetitorMarketState =
+    rawComp && typeof rawComp === 'object' && Array.isArray(rawComp.operators) && rawComp.rngState
+      ? cloneCompetitorMarketState(rawComp as CompetitorMarketState)
+      : createInitialCompetitorMarketState();
+
+  const rawEvents = candidate.eventState as Partial<EventSystemState> | undefined;
+  const migratedEventState: EventSystemState =
+    rawEvents && typeof rawEvents === 'object' && Array.isArray(rawEvents.history) && rawEvents.rngState
+      ? cloneEventSystemState(rawEvents as EventSystemState)
+      : createInitialEventSystemState();
+
   const placedStructures: PlacedStructure[] = Array.isArray(candidate.placedStructures)
     ? (candidate.placedStructures as PlacedStructure[])
     : [];
@@ -446,6 +481,8 @@ export function deserializeSnapshot(rawJson: string): SaveSnapshotV6 {
     staffState: migratedStaffState,
     financeLedger: migratedFinanceLedger,
     creditFacility: migratedCreditFacility,
+    competitorState: migratedCompetitorState,
+    eventState: migratedEventState,
     placedStructures,
     notifications: Array.isArray(candidate.notifications)
       ? (candidate.notifications as SimNotification[])

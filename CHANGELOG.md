@@ -5,6 +5,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added — Assignment KE-D6 (AI Competitors, Harare Random Events, Road Rerouting & Reputation)
+- **3 Deterministic AI Competitors (`src/game/competitors/competitorEngine.ts`):**
+  - Activated `Mbare Kings Transport` (volume), `ZimDollar Express` (discount), and `Jacaranda Executive Shuttles` (premium) with per-corridor market share, daily strategic adaptation, and real competitive demand pressure (`0.78×–1.20×`) feeding directly into `passengerSystem.ts`.
+- **10 Interactive Harare Events & Real Road-Graph Rerouting (`src/game/events/eventEngine.ts`, `pathfinding.ts`, `harareRoutes.ts`):**
+  - Implemented all 10 `KE01_EVENT_CATALOG` events with deterministic cooldowns, active modifiers (fuel, demand, traffic speed, boarding), and clickable player response choices.
+  - Added weighted road-disruption detouring (`4.5×` segment penalty) so kombis reroute onto alternate connected Harare streets during roadworks or scrapes without stranding.
+- **Transparent Reputation Breakdown, `Market` Drawer & Save Schema V7 (`hud.ts`, `serializer.ts`, `storage.ts`):**
+  - Added `Market` nav tab (`Rivals | Events | Reputation`) with live unanswered-event badge and upgraded persistence to `SAVE_SCHEMA_VERSION = 7` with V1–V6 → V7 migrations.
+- **Verification & Documentation:**
+  - Added `tests/unit/competitorsAndEvents.test.ts`, extended `serialization.test.ts` (**73/73 Vitest tests passing across 17 files**), and added `tests/browser/ke_d6_market_events.spec.ts` (desktop + mobile `390×844` & `360×800`, `< 120` DC, screenshots in `docs/reports/screenshots/ke-d6/`).
+  - Published [docs/KE-D6_IMPLEMENTATION.md](file:///c:/Users/TIMIRE/Desktop/KOMBI%20EMPIRE/docs/KE-D6_IMPLEMENTATION.md), [ADR-011](file:///c:/Users/TIMIRE/Desktop/KOMBI%20EMPIRE/docs/architecture/ADR-011_KE_D6_COMPETITORS_EVENTS.md), and [docs/reports/KE-D6_SESSION_REPORT.md](file:///c:/Users/TIMIRE/Desktop/KOMBI%20EMPIRE/docs/reports/KE-D6_SESSION_REPORT.md).
+
 ### Added — Assignment KE-D5 (Financial Management, Authoritative Ledger, Loans & Multi-Slot Saves)
 - **Authoritative Transaction Ledger & Daily P&L History (`src/game/economy/ledger.ts`, `engine.ts`):**
   - Routed every cash inflow/outflow through `SimulationEngine.applyCashChange()`, enforcing exact accounting reconciliation (`openingCash + lifetimeInflow - lifetimeOutflow === cash`, `diff === 0`) and archiving structured 30-day P&L statements.

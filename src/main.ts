@@ -282,6 +282,11 @@ class KombiEmpireApp {
         await this.refreshSaveSlots();
       },
       onRefreshSaveSlots: () => this.refreshSaveSlots(),
+      onRespondToEvent: (optionId) => {
+        const res = this.engine.respondToEvent(optionId);
+        this.hud.showToast(res.ok ? res.message : (res.error ?? 'Unable to respond to event'));
+        this.forceHudUpdate();
+      },
       onSaveGame: () => this.saveGame(true),
     });
 

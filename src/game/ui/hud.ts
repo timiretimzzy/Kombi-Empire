@@ -40,9 +40,10 @@ import { getVehicleArchetype } from '../vehicles/catalog';
 import { getComponentById } from '../vehicles/components';
 import { ICONS } from './icons';
 
-export type NavTab = 'city' | 'fleet' | 'routes' | 'staff' | 'rank' | 'finance' | 'build';
+export type NavTab = 'city' | 'fleet' | 'routes' | 'staff' | 'market' | 'rank' | 'finance' | 'build';
 export type StaffSubTab = 'roster' | 'recruit' | 'incidents';
 export type FinanceSubTab = 'overview' | 'ledger' | 'loans' | 'saves';
+export type MarketSubTab = 'rivals' | 'events' | 'reputation';
 
 export interface ActiveBuildBannerState {
   active: boolean;
@@ -89,6 +90,7 @@ export interface HudCallbacks {
   onLoadFromSlot: (slotId: SaveSlotId) => Promise<void>;
   onDeleteSlot: (slotId: SaveSlotId) => Promise<void>;
   onRefreshSaveSlots: () => Promise<void>;
+  onRespondToEvent: (optionId: string) => void;
   onSaveGame: () => Promise<void>;
 }
 
@@ -98,6 +100,7 @@ export class GameHud {
   private activeTab: NavTab = 'city';
   private activeStaffSubTab: StaffSubTab = 'roster';
   private activeFinanceSubTab: FinanceSubTab = 'overview';
+  private activeMarketSubTab: MarketSubTab = 'rivals';
   private saveSlots: SaveSlotSummary[] = [];
   private followingVehicleId: string | null = null;
   private routeOverlayEnabled = true;
@@ -349,6 +352,11 @@ export class GameHud {
           <span class="nav-label">Staff</span>
           <span class="nav-alert-badge hidden" id="nav-staff-badge" data-testid="nav-staff-badge">0</span>
         </button>
+        <button class="nav-btn" data-tab="market" title="Competitors, City Events & Reputation" data-testid="nav-market">
+          <span class="nav-icon">${ICONS.market}</span>
+          <span class="nav-label">Market</span>
+          <span class="nav-alert-badge hidden" id="nav-market-badge" data-testid="nav-market-badge">!</span>
+        </button>
         <button class="nav-btn" data-tab="rank" title="Central Commuter Rank" data-testid="nav-rank">
           <span class="nav-icon">${ICONS.rank}</span>
           <span class="nav-label">Rank</span>
@@ -534,6 +542,14 @@ export class GameHud {
       staffBadgeEl.classList.toggle('hidden', openCount <= 0);
     }
 
+    const marketBadgeEl = this.root.querySelector('#nav-market-badge');
+    if (marketBadgeEl) {
+      const hasUnansweredEvent = Boolean(
+        snapshot.eventState.activeEvent && !snapshot.eventState.activeEvent.chosenOptionId
+      );
+      marketBadgeEl.classList.toggle('hidden', !hasUnansweredEvent);
+    }
+
     this.renderDrawerIfNeeded(snapshot, selection);
     this.renderInspectorIfNeeded(snapshot, selection);
   }
@@ -568,6 +584,8 @@ export class GameHud {
       this.activeStaffSubTab +
       ':' +
       this.activeFinanceSubTab +
+      ':' +
+      this.activeMarketSubTab +
       '|' +
       selection.kind +
       ':' +
@@ -606,6 +624,18 @@ export class GameHud {
       snapshot.creditSummary.totalDebt.toFixed(2) +
       ':' +
       snapshot.creditFacility.creditScore +
+      '|' +
+      (snapshot.eventState.activeEvent?.instanceId ?? 'none') +
+      ':' +
+      (snapshot.eventState.activeEvent?.chosenOptionId ?? '') +
+      ':' +
+      Math.floor(snapshot.eventState.activeEvent?.remainingSimMinutes ?? 0) +
+      ':' +
+      snapshot.eventState.history.length +
+      '|' +
+      snapshot.reputationBreakdown.overallScore +
+      ':' +
+      snapshot.reputationBreakdown.marketShareAvgPct +
       '|' +
       this.saveSlots.map((s) => `${s.slotId}:${s.exists ? (s.savedAtIso ?? '1') : '0'}`).join(',');
 
@@ -1094,6 +1124,168 @@ export class GameHud {
               btn.dataset.resolveInc!,
               btn.dataset.resolveOpt!
             )
+          );
+        });
+    } else if (this.activeTab === 'market') {
+      const comp = snapshot.competitorState;
+      const evt = snapshot.eventState;
+      const rep = snapshot.reputationBreakdown;
+      const activeEv = evt.activeEvent;
+      const cash = snapshot.company.finances.cash;
+
+      this.drawerEl.innerHTML = `
+        <div class="panel-header">
+          <div>
+            <h3>Harare Market &amp; Events</h3>
+            <span class="panel-sub">3 AI Rivals · Live Disruptions · Rep ${rep.overallScore}/100</span>
+          </div>
+          <button class="close-btn" data-close-drawer aria-label="Close">×</button>
+        </div>
+        <div class="panel-body">
+          <div class="drawer-subtabs" role="tablist">
+            <button class="subtab-btn ${this.activeMarketSubTab === 'rivals' ? 'active' : ''}" data-mkt-subtab="rivals" data-testid="mkt-subtab-rivals">Rivals (3)</button>
+            <button class="subtab-btn ${this.activeMarketSubTab === 'events' ? 'active' : ''}" data-mkt-subtab="events" data-testid="mkt-subtab-events">Events${activeEv ? ' (!)' : ''}</button>
+            <button class="subtab-btn ${this.activeMarketSubTab === 'reputation' ? 'active' : ''}" data-mkt-subtab="reputation" data-testid="mkt-subtab-reputation">Reputation</button>
+          </div>
+
+          ${
+            this.activeMarketSubTab === 'rivals'
+              ? `
+                <div class="drawer-list" data-testid="market-rivals-list">
+                  ${comp.operators
+                    .map(
+                      (op) => `
+                        <div class="staff-card" style="border-left-color:${op.liveryColor}" data-testid="competitor-card-${op.id}">
+                          <div class="staff-card-head">
+                            <div>
+                              <strong>${op.name}</strong>
+                              <span class="staff-role-pill">${op.strategy}</span>
+                            </div>
+                            <span class="staff-wage-tag">${op.fleetCount} Kombis</span>
+                          </div>
+                          <div class="staff-status-line">
+                            <span>Rep <b>${Math.round(op.reputation)}</b></span>
+                            <span>Est. Rev <b>$${op.dailyRevenueEstimate}/d</b></span>
+                          </div>
+                          <p class="route-desc">${op.lastActionNote}</p>
+                        </div>
+                      `
+                    )
+                    .join('')}
+                </div>
+                <div class="staff-resolved-section" data-testid="corridor-market-shares">
+                  <h4>Corridor Market Share</h4>
+                  ${snapshot.routes
+                    .map((r) => {
+                      const m = comp.corridorMarkets[r.id];
+                      const share = m?.playerSharePct ?? 0;
+                      const pressPct = Math.round((m?.demandPressureMultiplier ?? 1) * 100);
+                      return `
+                        <div class="fin-row">
+                          <span>${r.name} <small>(${pressPct}% demand)</small></span>
+                          <strong class="${share >= 50 ? 'pos' : ''}">${share}% Share</strong>
+                        </div>
+                      `;
+                    })
+                    .join('')}
+                </div>
+              `
+              : this.activeMarketSubTab === 'events'
+                ? `
+                  <div class="drawer-list" data-testid="market-events-list">
+                    ${
+                      activeEv
+                        ? `
+                          <div class="staff-card incident-open" data-testid="active-event-card">
+                            <div class="staff-card-head">
+                              <strong>${activeEv.title}</strong>
+                              <span class="status-pill status-staff-fatigued">${Math.ceil(activeEv.remainingSimMinutes)}m left</span>
+                            </div>
+                            <p class="route-desc">${activeEv.description}</p>
+                            <div class="staff-status-line">
+                              ${activeEv.demandMultiplier !== 1 ? `<span>Demand <b>${Math.round(activeEv.demandMultiplier * 100)}%</b></span>` : ''}
+                              ${activeEv.fuelPriceMultiplier !== 1 ? `<span>Fuel <b>${Math.round(activeEv.fuelPriceMultiplier * 100)}%</b></span>` : ''}
+                              ${activeEv.trafficSpeedMultiplier !== 1 ? `<span>Traffic <b>${Math.round(activeEv.trafficSpeedMultiplier * 100)}%</b></span>` : ''}
+                              ${activeEv.disruptedSegmentIds.length > 0 ? `<span><b>Road Detour Active</b></span>` : ''}
+                            </div>
+                            ${
+                              activeEv.chosenOptionId
+                                ? `<p class="staff-depot-note">Response: ${activeEv.chosenSummary}</p>`
+                                : `<div class="inspector-actions-stack">
+                                    ${activeEv.choices
+                                      .map(
+                                        (opt) => `
+                                          <button class="mini-dispatch-btn"
+                                            data-event-choice="${opt.id}"
+                                            data-testid="btn-event-choice-${opt.id}"
+                                            ${opt.cashDelta < 0 && cash < Math.abs(opt.cashDelta) ? 'disabled' : ''}>
+                                            ${opt.label}
+                                          </button>
+                                        `
+                                      )
+                                      .join('')}
+                                  </div>`
+                            }
+                          </div>
+                        `
+                        : `<p class="route-empty-note">Harare corridors are operating normally. City events, fuel spikes, storms, and derby surges appear here live.</p>`
+                    }
+                    ${
+                      evt.history.length > 0
+                        ? `
+                          <div class="staff-resolved-section">
+                            <h4>Recent Harare Events (${evt.history.length})</h4>
+                            ${evt.history
+                              .slice(0, 6)
+                              .map(
+                                (h) => `
+                                  <div class="staff-resolved-row">
+                                    <strong>Day ${h.startedDay} · ${h.title}</strong> — <span>${h.outcome}</span>
+                                  </div>
+                                `
+                              )
+                              .join('')}
+                          </div>
+                        `
+                        : ''
+                    }
+                  </div>
+                `
+                : `
+                  <div class="ledger-summary-banner is-profit" data-testid="reputation-breakdown-card">
+                    <div>
+                      <span class="ledger-banner-label">Harare Operator Reputation</span>
+                      <strong class="ledger-banner-val">${rep.overallScore} / 100</strong>
+                    </div>
+                    <span class="status-pill status-boarding">${rep.overallScore >= 75 ? 'Trusted Brand' : rep.overallScore >= 55 ? 'Growing Name' : 'Under Pressure'}</span>
+                  </div>
+                  <div class="finance-grid">
+                    <div class="fin-row"><span>Service Completion Rate</span><strong class="pos">${rep.serviceReliabilityPct}%</strong></div>
+                    <div class="fin-row"><span>Avg Fleet Condition</span><strong>${rep.fleetConditionAvgPct}%</strong></div>
+                    <div class="fin-row"><span>Avg Staff Morale</span><strong>${rep.staffMoraleAvgPct}%</strong></div>
+                    <div class="fin-row"><span>Rank &amp; Infrastructure Score</span><strong>${rep.infrastructureScore}/100</strong></div>
+                    <div class="fin-row"><span>Avg Owned Corridor Share</span><strong>${rep.marketShareAvgPct}%</strong></div>
+                  </div>
+                `
+          }
+        </div>
+      `;
+
+      this.drawerEl
+        .querySelectorAll<HTMLButtonElement>('[data-mkt-subtab]')
+        .forEach((btn) => {
+          btn.addEventListener('click', () => {
+            this.activeMarketSubTab = btn.dataset.mktSubtab as MarketSubTab;
+            this.lastDrawerKey = '';
+            this.renderDrawerIfNeeded(snapshot, selection);
+          });
+        });
+
+      this.drawerEl
+        .querySelectorAll<HTMLButtonElement>('[data-event-choice]')
+        .forEach((btn) => {
+          btn.addEventListener('click', () =>
+            this.callbacks.onRespondToEvent(btn.dataset.eventChoice!)
           );
         });
     } else if (this.activeTab === 'finance') {

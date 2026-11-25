@@ -84,3 +84,8 @@
 - **Date:** 2026-11-25
 - **Decision:** Centralize all cash mutations via `SimulationEngine.applyCashChange()` into `FinanceLedgerState` (`src/game/economy/ledger.ts`), implement Harare loans & Emergency Continuity Bridge (`src/game/economy/loans.ts`), upgrade to Save Schema V6 with V1–V5 migrations, and expose 4-slot IndexedDB save/load controls in the Finance drawer. See [ADR-010_KE_D5_FINANCE_LOANS_SAVES.md](file:///c:/Users/TIMIRE/Desktop/KOMBI%20EMPIRE/docs/architecture/ADR-010_KE_D5_FINANCE_LOANS_SAVES.md).
 - **Consequences:** Guaranteed zero-drift cash reconciliation (`diff === 0`), zero bankruptcy softlocks, and `69/69` passing Vitest tests.
+
+## ADR-011: Deterministic AI Competitors, Interactive Harare Events & Road Disruption Rerouting (KE-D6)
+- **Date:** 2026-11-25
+- **Decision:** Implement 3 deterministic AI competitors (`src/game/competitors/competitorEngine.ts`) exerting real corridor demand pressure, all 10 interactive Harare random events (`src/game/events/eventEngine.ts`), weighted Dijkstra road-disruption detouring (`src/game/routes/pathfinding.ts`), transparent reputation drivers, and Save Schema V7 with V1–V6 migrations. See [ADR-011_KE_D6_COMPETITORS_EVENTS.md](file:///c:/Users/TIMIRE/Desktop/KOMBI%20EMPIRE/docs/architecture/ADR-011_KE_D6_COMPETITORS_EVENTS.md).
+- **Consequences:** Rich market dynamics and genuine street detours with zero DOM/Three.js coupling and `73/73` passing Vitest tests.

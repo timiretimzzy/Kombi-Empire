@@ -408,6 +408,8 @@ export function tickPassengerDemandAndQueues(params: {
   fleet: readonly FleetVehicle[];
   extraQueueCapacityPerRoute: number;
   patienceBonusMultiplier: number;
+  routeDemandMultipliers?: Record<string, number>;
+  globalDemandMultiplier?: number;
   routes?: readonly RouteDefinition[];
 }): {
   newlyGenerated: number;
@@ -423,6 +425,8 @@ export function tickPassengerDemandAndQueues(params: {
     fleet,
     extraQueueCapacityPerRoute,
     patienceBonusMultiplier,
+    routeDemandMultipliers,
+    globalDemandMultiplier = 1.0,
     routes = HARARE_ROUTES,
   } = params;
 
@@ -510,7 +514,7 @@ export function tickPassengerDemandAndQueues(params: {
       if (!queue) continue;
 
       const avgWait = getQueueAverageWaitSimMin(queue);
-      const hourlyRate = computeCorridorHourlyDemandRate({
+      const baseHourlyRate = computeCorridorHourlyDemandRate({
         route,
         direction: dir,
         period,
@@ -522,6 +526,10 @@ export function tickPassengerDemandAndQueues(params: {
         averageReliability: avgReliability,
         currentAvgWaitSimMin: avgWait,
       });
+      const routeExtMult = routeDemandMultipliers?.[route.id] ?? 1.0;
+      const hourlyRate = Number(
+        Math.max(0, baseHourlyRate * routeExtMult * globalDemandMultiplier).toFixed(3)
+      );
       queue.lastHourlyDemandRate = hourlyRate;
       queue.demandAccumulator += hourlyRate * (dtSimMinutes / 60);
     }

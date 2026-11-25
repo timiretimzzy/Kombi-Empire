@@ -19,6 +19,8 @@ export interface PathQueryOptions {
   viaNodeIds?: readonly string[];
   /** Optional node IDs to avoid (e.g. directional loop separation) */
   avoidNodeIds?: readonly string[];
+  /** Optional disrupted road segment IDs penalized heavily so kombis reroute around roadworks (KE-D6) */
+  disruptedSegmentIds?: ReadonlySet<string>;
   /** Zimbabwe left-hand traffic lateral lane offset in grid tiles (default 0.16) */
   laneOffsetTiles?: number;
   /** Corner fillet radius in grid tiles at 90-degree intersections (default 0.24) */
@@ -147,7 +149,8 @@ export function findOptimalRoadPath(
       graph,
       legStart,
       legGoal,
-      options?.avoidNodeIds
+      options?.avoidNodeIds,
+      options?.disruptedSegmentIds
     );
     if (!legRes.reachable) {
       return {
@@ -187,7 +190,8 @@ function runWeightedDijkstraSingleLeg(
   graph: RoadGraph,
   startNodeId: string,
   goalNodeId: string,
-  avoidNodeIds?: readonly string[]
+  avoidNodeIds?: readonly string[],
+  disruptedSegmentIds?: ReadonlySet<string>
 ): { reachable: boolean; nodeIds: string[]; edges: DirectedEdge[]; reason?: string } {
   const startIdx = graph.nodeIndexById.get(startNodeId);
   const goalIdx = graph.nodeIndexById.get(goalNodeId);
@@ -237,7 +241,11 @@ function runWeightedDijkstraSingleLeg(
       const edge = edges[i];
       const next = edge.toIndex;
       if (visited[next] !== 0) continue;
-      const cand = bestDist + edge.weight;
+      const edgeWeight =
+        disruptedSegmentIds && disruptedSegmentIds.has(edge.segmentId)
+          ? edge.weight * 4.5
+          : edge.weight;
+      const cand = bestDist + edgeWeight;
       if (cand < dist[next] - 1e-9) {
         dist[next] = cand;
         parent[next] = bestIdx;

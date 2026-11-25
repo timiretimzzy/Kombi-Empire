@@ -1,4 +1,11 @@
 import {
+  cloneCompetitorMarketState,
+  createInitialCompetitorMarketState,
+  evaluateCorridorMarkets,
+  runDailyCompetitorAdaptation,
+  type CompetitorMarketState,
+} from '../competitors/competitorEngine';
+import {
   getStructureDefinition,
   RANK_LEVEL_SPECS,
 } from '../construction/catalog';
@@ -66,6 +73,17 @@ import type {
   StaffSystemState,
   VehicleCrewEffects,
 } from '../employees/types';
+import {
+  cloneEventSystemState,
+  createInitialEventSystemState,
+  getActiveEventModifiers,
+  respondToActiveEvent,
+  tickEventSystem,
+  triggerEventById,
+  type ActiveHarareEvent,
+  type EventActionResult,
+  type EventSystemState,
+} from '../events/eventEngine';
 import {
   getRouteById,
   HARARE_ROUTES,
@@ -187,6 +205,17 @@ export interface SimulationSnapshot {
     maxCreditLimit: number;
     availableCredit: number;
   };
+  /** KE-D6 AI competitors, Harare random events & transparent reputation breakdown */
+  competitorState: CompetitorMarketState;
+  eventState: EventSystemState;
+  reputationBreakdown: {
+    overallScore: number;
+    serviceReliabilityPct: number;
+    fleetConditionAvgPct: number;
+    staffMoraleAvgPct: number;
+    infrastructureScore: number;
+    marketShareAvgPct: number;
+  };
   placedStructures: PlacedStructure[];
   constructionBonuses: ConstructionAggregateBonuses;
   pedestrians: PedestrianAgent[];
@@ -216,6 +245,8 @@ export class SimulationEngine {
   private staffState: StaffSystemState;
   private financeLedger: FinanceLedgerState;
   private creditFacility: CreditFacilityState;
+  private competitorState: CompetitorMarketState;
+  private eventState: EventSystemState;
   private placedStructures: PlacedStructure[];
   private pedestrians: PedestrianAgent[];
   private notifications: SimNotification[];
@@ -241,6 +272,12 @@ export class SimulationEngine {
     );
     this.financeLedger = createInitialFinanceLedgerState(11200);
     this.creditFacility = createInitialCreditFacilityState();
+    this.competitorState = createInitialCompetitorMarketState(
+      options?.seed ? options.seed + 606 : 20260606
+    );
+    this.eventState = createInitialEventSystemState(
+      options?.seed ? options.seed + 707 : 20260707
+    );
     this.routeStates = createInitialRouteStates(options?.starterOwnedRouteIds);
     this.fleet = createInitialFleet();
     this.placedStructures = [];
@@ -327,6 +364,13 @@ export class SimulationEngine {
 
     this.syncFleetInitialPositions();
     this.syncRankBayCountersFromQueues();
+    evaluateCorridorMarkets({
+      state: this.competitorState,
+      routeStates: this.routeStates,
+      fleet: this.fleet,
+      companyReputation: this.company.reputation,
+      companyName: this.company.name,
+    });
     this.congestion = this.recomputeCongestion();
   }
 
@@ -457,6 +501,46 @@ export class SimulationEngine {
 
   public getCreditFacility(): CreditFacilityState {
     return cloneCreditFacilityState(this.creditFacility);
+  }
+
+  public getCompetitorState(): CompetitorMarketState {
+    return cloneCompetitorMarketState(this.competitorState);
+  }
+
+  public getEventState(): EventSystemState {
+    return cloneEventSystemState(this.eventState);
+  }
+
+  public triggerCityEvent(definitionId: string): ActiveHarareEvent {
+    const evt = triggerEventById({
+      state: this.eventState,
+      definitionId,
+      day: this.clock.getDay(),
+      timeText: this.clock.getFormattedTime(),
+    });
+    this.pushNotification('event', `Harare Alert: ${evt.title} — ${evt.description}`);
+    return evt;
+  }
+
+  public respondToEvent(optionId: string): EventActionResult {
+    const res = respondToActiveEvent({
+      state: this.eventState,
+      optionId,
+      availableCash: this.company.finances.cash,
+    });
+    if (!res.ok) return res;
+
+    if (res.cashDelta !== 0) {
+      this.applyCashChange('event', res.cashDelta, res.message);
+    }
+    if (res.reputationDelta !== 0) {
+      this.company.reputation = Math.max(
+        10,
+        Math.min(100, roundCurrency(this.company.reputation + res.reputationDelta))
+      );
+    }
+    this.pushNotification('event', res.message);
+    return res;
   }
 
   public verifyLedgerReconciliation() {
@@ -1345,6 +1429,9 @@ export class SimulationEngine {
           availableCredit: Math.max(0, roundCurrency(maxCreditLimit - totalDebt)),
         };
       })(),
+      competitorState: cloneCompetitorMarketState(this.competitorState),
+      eventState: cloneEventSystemState(this.eventState),
+      reputationBreakdown: this.computeReputationBreakdown(),
       placedStructures: this.placedStructures.map((s) => ({ ...s })),
       constructionBonuses: this.getConstructionBonuses(),
       pedestrians: this.pedestrians,
@@ -1369,6 +1456,8 @@ export class SimulationEngine {
     staffState?: StaffSystemState;
     financeLedger?: FinanceLedgerState;
     creditFacility?: CreditFacilityState;
+    competitorState?: CompetitorMarketState;
+    eventState?: EventSystemState;
     placedStructures: PlacedStructure[];
     notifications: SimNotification[];
     passengerState?: PassengerSimulationState;
@@ -1422,6 +1511,20 @@ export class SimulationEngine {
       this.company.finances.cash,
       this.creditFacility
     );
+    this.competitorState = payload.competitorState
+      ? cloneCompetitorMarketState(payload.competitorState)
+      : createInitialCompetitorMarketState();
+    this.eventState = payload.eventState
+      ? cloneEventSystemState(payload.eventState)
+      : createInitialEventSystemState();
+    evaluateCorridorMarkets({
+      state: this.competitorState,
+      routeStates: this.routeStates,
+      fleet: this.fleet,
+      companyReputation: this.company.reputation,
+      companyName: this.company.name,
+      priceCutEventActive: getActiveEventModifiers(this.eventState).priceCutActive,
+    });
     this.placedStructures = payload.placedStructures.map((s) => ({ ...s }));
     this.notifications = [...payload.notifications];
 
@@ -1497,6 +1600,36 @@ export class SimulationEngine {
     const extraQueuePerRoute = Math.floor(bonuses.extraQueueCapacity / 3) + (this.rank.level - 1) * 10;
     const patienceBonusMult = 1 + (this.rank.level - 1) * 0.14 + Math.min(0.25, bonuses.extraQueueCapacity * 0.008);
 
+    // 0b. Advance KE-D6 Harare random events & compute active event/competitor modifiers
+    const evTick = tickEventSystem({
+      state: this.eventState,
+      dtSimMinutes: dtSim,
+      day: this.clock.getDay(),
+      timeText: this.clock.getFormattedTime(),
+    });
+    if (evTick.startedEvent) {
+      this.pushNotification(
+        'event',
+        `Harare Alert: ${evTick.startedEvent.title} — open Market tab to respond.`
+      );
+    }
+    if (evTick.endedEvent) {
+      this.pushNotification('event', `Event ended: ${evTick.endedEvent.title}.`);
+    }
+    const eventMods = getActiveEventModifiers(this.eventState);
+    this.company.finances.fuelPricePerLitre = roundCurrency(
+      DEFAULT_FUEL_PRICE_PER_LITRE * eventMods.fuelPriceMultiplier
+    );
+
+    const competitorDemandMults = evaluateCorridorMarkets({
+      state: this.competitorState,
+      routeStates: this.routeStates,
+      fleet: this.fleet,
+      companyReputation: this.company.reputation,
+      companyName: this.company.name,
+      priceCutEventActive: eventMods.priceCutActive,
+    });
+
     // 1. Update deterministic passenger demand, cohorts, station queues, smoothed elasticity & abandonment
     const demandTick = tickPassengerDemandAndQueues({
       state: this.passengerState,
@@ -1507,6 +1640,8 @@ export class SimulationEngine {
       fleet: this.fleet,
       extraQueueCapacityPerRoute: extraQueuePerRoute,
       patienceBonusMultiplier: patienceBonusMult,
+      routeDemandMultipliers: competitorDemandMults,
+      globalDemandMultiplier: eventMods.demandMultiplier,
     });
 
     if (demandTick.newlyAbandoned > 0) {
@@ -1539,9 +1674,17 @@ export class SimulationEngine {
 
     // 3. Advance every active kombi (boarding, congested transit, alighting, turnaround & return legs)
     const baseBoardingMult =
-      this.rank.boardingSpeedMultiplier + bonuses.extraBoardingSpeed;
+      (this.rank.boardingSpeedMultiplier + bonuses.extraBoardingSpeed) *
+      eventMods.boardingSpeedMultiplier;
     for (const vehicle of this.fleet) {
-      this.tickVehicle(vehicle, dtSim, baseBoardingMult, period);
+      this.tickVehicle(
+        vehicle,
+        dtSim,
+        baseBoardingMult,
+        period,
+        eventMods.trafficSpeedMultiplier,
+        eventMods.disruptedSegmentIds
+      );
     }
 
     // 4. Refresh CBD bay counters & congestion after vehicle transitions
@@ -1553,7 +1696,9 @@ export class SimulationEngine {
     vehicle: FleetVehicle,
     dtSimMinutes: number,
     baseBoardingMult: number,
-    period: ReturnType<GameClock['getTimePeriod']>
+    period: ReturnType<GameClock['getTimePeriod']>,
+    eventSpeedMult: number = 1.0,
+    disruptedSegmentIds: readonly string[] = []
   ): void {
     const route = getRouteById(vehicle.assignedRouteId);
     if (!route) return;
@@ -1717,13 +1862,19 @@ export class SimulationEngine {
     const activePath = resolveRouteDirectionalPath(
       route,
       vehicle.routeDirection,
-      this.roadGraph
+      this.roadGraph,
+      disruptedSegmentIds
     );
     if (!activePath.reachable || activePath.polyline.length < 2) {
       return;
     }
+    // Clamp waypointIndex safely if an active road-disruption detour changed polyline length
+    if (vehicle.waypointIndex >= activePath.polyline.length - 1) {
+      vehicle.waypointIndex = Math.max(0, activePath.polyline.length - 2);
+      vehicle.segmentProgress = 0;
+    }
 
-    // Apply live deterministic congestion + driver skill/fatigue speed multiplier
+    // Apply live deterministic congestion + driver skill/fatigue + Harare event speed multiplier
     const segId = resolveVehicleCurrentSegmentId(vehicle, route, this.roadGraph);
     const segSpeedMult =
       (segId ? this.congestion.segments[segId]?.speedMultiplier : undefined) ??
@@ -1738,7 +1889,8 @@ export class SimulationEngine {
       vehicle.speedTilesPerSimMin *
       TRANSPORT_SIM_CONFIG.roadSpeedScale *
       combinedSpeedMult *
-      crew.speedMultiplier;
+      crew.speedMultiplier *
+      eventSpeedMult;
 
     const step = advanceAlongRoadPolyline(
       activePath.polyline,
@@ -1949,6 +2101,15 @@ export class SimulationEngine {
     resetDailyStaffCounters(this.employees, this.staffState);
     refreshCandidatePool(this.staffState, this.clock.getDay(), this.company.reputation);
 
+    const compHeadlines = runDailyCompetitorAdaptation({
+      state: this.competitorState,
+      routeStates: this.routeStates,
+      currentDay: this.clock.getDay(),
+    });
+    for (const h of compHeadlines.slice(0, 2)) {
+      this.pushNotification('info', `Market: ${h}`);
+    }
+
     const netDay = roundCurrency(
       this.company.finances.dailyRevenue +
         passiveRev -
@@ -2025,6 +2186,48 @@ export class SimulationEngine {
       timeText: this.clock.getFormattedTime(),
       category,
       message,
+    };
+  }
+
+  private computeReputationBreakdown(): SimulationSnapshot['reputationBreakdown'] {
+    const acc = this.passengerState.accounting;
+    const totalOutcome = acc.totalCompleted + acc.totalAbandoned;
+    const serviceReliabilityPct =
+      totalOutcome > 0 ? Math.round((acc.totalCompleted / totalOutcome) * 100) : 85;
+    const fleetConditionAvgPct =
+      this.fleet.length > 0
+        ? Math.round(
+            this.fleet.reduce((s, v) => s + (v.condition / v.maxCondition) * 100, 0) /
+              this.fleet.length
+          )
+        : 80;
+    const staffMoraleAvgPct =
+      this.employees.length > 0
+        ? Math.round(
+            this.employees.reduce((s, e) => s + e.morale, 0) / this.employees.length
+          )
+        : 75;
+    const operationalStructs = this.placedStructures.filter(
+      (s) => s.state === 'operational'
+    ).length;
+    const infrastructureScore = Math.min(
+      100,
+      35 + (this.rank.level - 1) * 25 + operationalStructs * 8
+    );
+    const ownedShares = this.routeStates
+      .filter((rs) => rs.owned)
+      .map((rs) => this.competitorState.corridorMarkets[rs.routeId]?.playerSharePct ?? 50);
+    const marketShareAvgPct =
+      ownedShares.length > 0
+        ? Math.round(ownedShares.reduce((s, n) => s + n, 0) / ownedShares.length)
+        : 0;
+    return {
+      overallScore: Math.round(this.company.reputation),
+      serviceReliabilityPct,
+      fleetConditionAvgPct,
+      staffMoraleAvgPct,
+      infrastructureScore,
+      marketShareAvgPct,
     };
   }
 
