@@ -1,0 +1,106 @@
+/* ============================================================================
+ * KE-VD1 Centralized Design Tokens — Kombi Empire
+ * Directive: Global Visual Identity & UI Design System (Harare Transport Tycoon)
+ * ============================================================================ */
+
+:root {
+  /* --- 1. Controlled Brand Palette (Exact KE-VD1 Hexes) --- */
+  --ke-charcoal: #252b30;       /* Asphalt charcoal — Primary dark chrome & stage */
+  --ke-charcoal-deep: #1b2024;  /* Recessed dark troughs & hard contact shadows */
+  --ke-charcoal-elev: #313940;  /* Raised dark surface & hover state */
+
+  --ke-ivory: #f1e8d7;          /* Warm ivory — Light management sheets & light text on dark */
+  --ke-ivory-bright: #faf5ea;   /* Elevated crisp paper highlight */
+  --ke-ivory-soft: #e5dac5;     /* Secondary light surface & table zebra tint */
+  --ke-ivory-muted: #d6cab4;    /* Subtle sunken metric trough on light sheets */
+
+  --ke-amber: #e9a13b;          /* Transport amber — Primary actions & highlights */
+  --ke-amber-hover: #f3b152;
+  --ke-amber-deep: #bf7a1b;     /* Tactile bevel & pressed edge */
+  --ke-amber-tint: rgba(233, 161, 59, 0.18);
+
+  --ke-terracotta: #a95637;     /* Harare terracotta — Architectural & cultural identity */
+  --ke-terracotta-hover: #be6442;
+  --ke-terracotta-deep: #7f3c24;
+  --ke-terracotta-tint: rgba(169, 86, 55, 0.14);
+
+  --ke-green: #579b4b;          /* Kombi green — Fleet & positive operational states */
+  --ke-green-bright: #6fbe60;   /* High-contrast positive telemetry on dark charcoal */
+  --ke-green-deep: #386e2f;     /* High-contrast positive text on warm ivory */
+  --ke-green-tint: rgba(87, 155, 75, 0.16);
+
+  --ke-concrete: #b9b3a7;       /* Road concrete — Secondary neutral surfaces & dividers */
+  --ke-concrete-deep: #8d877c;
+
+  /* --- 2. Semantic Surface & Text Tokens (Light + Dark Hierarchy) --- */
+  --ke-surface-hud: #252b30;
+  --ke-surface-hud-inset: #1d2226;
+  --ke-surface-sheet: #f1e8d7;
+  --ke-surface-sheet-alt: #e6dcc8;
+  --ke-surface-sheet-raised: #faf5ea;
+
+  --ke-text-on-dark: #f1e8d7;
+  --ke-text-on-dark-muted: #c6c0b4;
+  --ke-text-on-light: #1e2327;
+  --ke-text-on-light-secondary: #4a5258;
+  --ke-text-on-light-muted: #646b70;
+
+  /* --- 3. Semantic Borders --- */
+  --ke-border-dark: rgba(185, 179, 167, 0.24);
+  --ke-border-dark-strong: rgba(185, 179, 167, 0.42);
+  --ke-border-light: rgba(37, 43, 48, 0.18);
+  --ke-border-light-strong: rgba(37, 43, 48, 0.34);
+  --ke-border-accent: var(--ke-terracotta);
+
+  /* --- 4. Semantic Feedback & States --- */
+  --ke-action-primary-bg: var(--ke-amber);
+  --ke-action-primary-text: #1c2125;
+  --ke-action-secondary-bg: #313940;
+  --ke-action-secondary-text: var(--ke-ivory);
+
+  --ke-status-positive: var(--ke-green);
+  --ke-status-positive-ink: var(--ke-green-deep);
+  --ke-status-warning: var(--ke-amber);
+  --ke-status-warning-ink: #8a5209;
+  --ke-status-danger: #b53a2d;
+  --ke-status-danger-bright: #e36a5b;
+  --ke-status-danger-tint: rgba(181, 58, 45, 0.14);
+  --ke-disabled-opacity: 0.46;
+
+  /* --- 5. Typography Families --- */
+  --ke-font-display: 'Barlow Condensed', 'Arial Narrow', 'Roboto Condensed', sans-serif;
+  --ke-font-body: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --ke-font-mono: 'IBM Plex Mono', ui-monospace, 'Cascadia Code', monospace;
+
+  /* --- 6. Desktop Typography Scale (KE-VD1 Minimums Enforced) --- */
+  --ke-text-display: 28px;      /* Main screen titles: 26–32px */
+  --ke-text-panel: 22px;        /* Panel headings: 19–23px */
+  --ke-text-section: 17px;      /* Section headings: 16–18px */
+  --ke-text-body: 14px;         /* Body text: 14–16px */
+  --ke-text-desc: 13px;         /* Secondary descriptions: 13–14px */
+  --ke-text-meta: 12px;         /* Small metadata: 12px strict minimum */
+  --ke-text-kpi: 22px;          /* Major financial figures: 20–26px */
+
+  /* --- 7. Spacing Scale (4px Base Grid) --- */
+  --ke-space-1: 4px;
+  --ke-space-2: 8px;
+  --ke-space-3: 12px;
+  --ke-space-4: 16px;
+  --ke-space-5: 20px;
+  --ke-space-6: 24px;
+
+  /* --- 8. Purposeful Architectural Shape & Tactile Depth --- */
+  --ke-radius-xs: 2px;
+  --ke-radius-sm: 4px;
+  --ke-radius-md: 6px;
+  --ke-radius-lg: 8px;
+
+  --ke-shadow-hud: 0 8px 22px rgba(15, 19, 22, 0.42);
+  --ke-shadow-sheet: 0 12px 30px rgba(15, 19, 22, 0.36);
+  --ke-shadow-modal: 0 24px 64px rgba(10, 14, 17, 0.65);
+
+  /* --- 9. Motion Timings --- */
+  --ke-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ke-dur-fast: 110ms;
+  --ke-dur-med: 180ms;
+}

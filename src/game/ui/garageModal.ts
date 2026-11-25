@@ -79,6 +79,8 @@ export class GarageModal {
   private autoRotate = false;
   private hoveredComponentId: string | null = null;
   private hoveredPaintPreset: PaintLiveryPreset | null = null;
+  private feedbackMessage: string | null = null;
+  private feedbackTimer: number | null = null;
 
   constructor(host: HTMLElement, callbacks: GarageModalCallbacks) {
     this.host = host;
@@ -188,24 +190,28 @@ export class GarageModal {
       <div class="garage-shell">
         <header class="garage-header">
           <div class="garage-title-group">
-            <h2>HARARE KOMBI GARAGE &amp; 3D STUDIO</h2>
-            <span class="garage-sub">Modular Upgrades · Live 360° Inspection · Fleet Dealership</span>
+            <h2>HARARE KOMBI GARAGE &amp; DEALERSHIP</h2>
+            <span class="garage-sub">Workshop Upgrades · Live 360° Inspection · Fleet Showroom</span>
           </div>
 
           <div class="garage-mode-tabs">
             <button class="g-tab-btn ${this.mode === 'inspect' ? 'active' : ''}" data-gmode="inspect" data-testid="garage-tab-inspect">
-              Inspect &amp; Customize
+              Workshop &amp; 3D Studio
             </button>
             <button class="g-tab-btn ${this.mode === 'dealership' ? 'active' : ''}" data-gmode="dealership" data-testid="garage-tab-dealership">
-              Buy New Kombi
+              Kombi Dealership
             </button>
           </div>
 
           <div class="garage-header-right">
-            <div class="garage-cash-pill" id="garage-cash-readout">Cash: $${cash.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+            <div class="garage-cash-pill" id="garage-cash-readout">US$${cash.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
             <button class="close-btn" id="garage-close-btn" data-testid="garage-close" aria-label="Close Garage">×</button>
           </div>
         </header>
+
+        <div class="ke-feedback-strip ${this.feedbackMessage ? '' : 'hidden'}" id="garage-feedback-strip" role="status" aria-live="polite">
+          <span><strong>Workshop Update</strong> — ${this.feedbackMessage ?? ''}</span>
+        </div>
 
         ${
           this.mode === 'inspect' && vehicle
@@ -366,14 +372,33 @@ export class GarageModal {
     });
   }
 
+  private showFeedback(message: string): void {
+    this.feedbackMessage = message;
+    const strip = this.overlayEl.querySelector('#garage-feedback-strip');
+    if (strip) {
+      strip.innerHTML = `<span><strong>Workshop Update</strong> — ${message}</span>`;
+      strip.classList.remove('hidden');
+    }
+    if (this.feedbackTimer !== null) {
+      window.clearTimeout(this.feedbackTimer);
+    }
+    this.feedbackTimer = window.setTimeout(() => {
+      this.feedbackMessage = null;
+      this.overlayEl.querySelector('#garage-feedback-strip')?.classList.add('hidden');
+    }, 3200);
+  }
+
   private renderHeaderStats(): void {
     const el = this.overlayEl.querySelector('#garage-cash-readout');
     if (!el) return;
     const cash = this.callbacks.getSnapshot().company.finances.cash;
-    el.textContent = `Cash: $${cash.toLocaleString('en-US', {
+    el.textContent = `US$${cash.toLocaleString('en-US', {
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
     })}`;
+    el.classList.remove('ke-pulse');
+    void (el as HTMLElement).offsetWidth;
+    el.classList.add('ke-pulse');
   }
 
   private renderStudioStatsBar(): void {
@@ -529,9 +554,16 @@ export class GarageModal {
 
     col.querySelectorAll<HTMLButtonElement>('[data-install-comp]').forEach((btn) => {
       btn.addEventListener('click', () => {
+        const compId = btn.dataset.installComp!;
+        const comp = getComponentsBySlot(this.activeSlot as VehicleComponentSlot, vehicle.archetypeId).find(
+          (c) => c.id === compId
+        );
         this.previewStockComparison = false;
-        this.callbacks.onInstallComponent(vehicle.id, btn.dataset.installComp!);
+        this.callbacks.onInstallComponent(vehicle.id, compId);
         this.refresh();
+        if (comp) {
+          this.showFeedback(`Installed ${comp.displayName} on ${vehicle.name}.`);
+        }
       });
     });
 
@@ -556,16 +588,19 @@ export class GarageModal {
         this.previewStockComparison = false;
         this.callbacks.onApplyPaint(vehicle.id, preset);
         this.refresh();
+        this.showFeedback(`Applied "${preset.name}" livery respray to ${vehicle.name}.`);
       });
     });
 
     col.querySelector('#btn-garage-repair')?.addEventListener('click', () => {
       this.callbacks.onRepairVehicle(vehicle.id);
       this.refresh();
+      this.showFeedback(`${vehicle.name} serviced to 100% mechanical condition.`);
     });
     col.querySelector('#btn-garage-refuel')?.addEventListener('click', () => {
       this.callbacks.onRefuelVehicle(vehicle.id);
       this.refresh();
+      this.showFeedback(`${vehicle.name} tank topped up to full capacity.`);
     });
     col.querySelector('#btn-garage-sell')?.addEventListener('click', () => {
       this.callbacks.onSellVehicle(vehicle.id);
@@ -590,23 +625,29 @@ export class GarageModal {
                   <h3>${arch.displayName}</h3>
                   <p>${arch.subtitle}</p>
                 </div>
-                <div class="dealer-specs">
-                  <div><span>Capacity</span><strong>${arch.passengerCapacity} pax</strong></div>
-                  <div><span>Reliability</span><strong>${Math.round(arch.reliability * 100)}%</strong></div>
-                  <div><span>Comfort</span><strong>${Math.round(arch.comfort * 100)}%</strong></div>
-                  <div><span>Daily Maint.</span><strong>$${arch.maintenanceCostPerDay}/d</strong></div>
+                <div class="dealer-body">
+                  <div class="dealer-price-row">
+                    <span>Showroom Price</span>
+                    <strong>US$${arch.purchasePrice.toLocaleString()}</strong>
+                  </div>
+                  <div class="dealer-specs">
+                    <div><span>Capacity</span><strong>${arch.passengerCapacity} pax</strong></div>
+                    <div><span>Reliability</span><strong>${Math.round(arch.reliability * 100)}%</strong></div>
+                    <div><span>Comfort</span><strong>${Math.round(arch.comfort * 100)}%</strong></div>
+                    <div><span>Daily Maint.</span><strong>US$${arch.maintenanceCostPerDay}/d</strong></div>
+                  </div>
+                  <label class="dealer-route-label">
+                    Assign Operating Corridor
+                    <select class="dealer-route-select" data-route-for="${arch.id}">
+                      ${activeRoutes
+                        .map((r) => `<option value="${r.id}">${r.name} (US$${r.baseFare.toFixed(2)})</option>`)
+                        .join('')}
+                    </select>
+                  </label>
+                  <button class="primary-btn" data-buy-arch="${arch.id}" data-testid="buy-arch-${arch.id}" ${!canAfford ? 'disabled' : ''}>
+                    ${canAfford ? `Acquire Kombi · US$${arch.purchasePrice.toLocaleString()}` : `Insufficient Funds (US$${arch.purchasePrice.toLocaleString()})`}
+                  </button>
                 </div>
-                <label class="dealer-route-label">
-                  Assign Route:
-                  <select class="dealer-route-select" data-route-for="${arch.id}">
-                    ${activeRoutes
-                      .map((r) => `<option value="${r.id}">${r.name} ($${r.baseFare.toFixed(2)})</option>`)
-                      .join('')}
-                  </select>
-                </label>
-                <button class="primary-btn" data-buy-arch="${arch.id}" data-testid="buy-arch-${arch.id}" ${!canAfford ? 'disabled' : ''}>
-                  ${canAfford ? `Buy Kombi · $${arch.purchasePrice.toLocaleString()}` : `Insufficient Funds ($${arch.purchasePrice.toLocaleString()})`}
-                </button>
               </article>
             `;
           })
@@ -619,6 +660,7 @@ export class GarageModal {
     this.overlayEl.querySelectorAll<HTMLButtonElement>('[data-buy-arch]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const archId = btn.dataset.buyArch as VehicleArchetypeId;
+        const arch = getVehicleArchetype(archId);
         const select = this.overlayEl.querySelector<HTMLSelectElement>(
           `[data-route-for="${archId}"]`
         );
@@ -627,6 +669,7 @@ export class GarageModal {
         const latest = this.callbacks.getSnapshot().fleet;
         this.selectedVehicleId = latest[latest.length - 1]?.id ?? this.selectedVehicleId;
         this.mode = 'inspect';
+        this.feedbackMessage = `New ${arch.displayName} acquired and dispatched!`;
         this.render();
       });
     });

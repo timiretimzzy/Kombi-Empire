@@ -82,6 +82,7 @@ export class GameHud {
   private lastDrawerKey = '';
   private lastInspectorKey = '';
   private lastPausedState: boolean | null = null;
+  private lastCashWhole: number | null = null;
 
   constructor(root: HTMLElement, callbacks: HudCallbacks) {
     this.root = root;
@@ -173,25 +174,25 @@ export class GameHud {
 
         <div class="kpi-strip">
           <div class="kpi-card kpi-cash" data-testid="hud-cash">
-            <span class="kpi-label">CASH</span>
-            <span class="kpi-value" id="hud-cash-val">$0.00</span>
+            <span class="kpi-label">Company Cash</span>
+            <span class="kpi-value" id="hud-cash-val">US$0.00</span>
           </div>
           <div class="kpi-card kpi-rev" data-testid="hud-revenue">
-            <span class="kpi-label">TODAY REV</span>
-            <span class="kpi-value" id="hud-rev-val">+$0.00</span>
+            <span class="kpi-label">Today Revenue</span>
+            <span class="kpi-value" id="hud-rev-val">+US$0.00</span>
           </div>
-          <div class="kpi-card" data-testid="hud-fleet">
-            <span class="kpi-label">FLEET</span>
+          <div class="kpi-card kpi-fleet" data-testid="hud-fleet">
+            <span class="kpi-label">Active Fleet</span>
             <span class="kpi-value" id="hud-fleet-val">0</span>
           </div>
           <div class="kpi-card kpi-rep" data-testid="hud-reputation">
-            <span class="kpi-label">REPUTATION</span>
+            <span class="kpi-label">Reputation</span>
             <span class="kpi-value"><span class="rep-star">${ICONS.star}</span><span id="hud-rep-val">0</span></span>
           </div>
         </div>
 
         <div class="topbar-actions">
-          <button class="hud-action-btn" id="btn-open-garage-top" title="Open 3D Kombi Garage & Dealership" data-testid="btn-garage-top">
+          <button class="hud-action-btn hud-action-primary" id="btn-open-garage-top" title="Open 3D Kombi Garage & Dealership" data-testid="btn-garage-top">
             <span class="btn-icon">${ICONS.garage}</span>
             <span class="btn-label">Garage</span>
           </button>
@@ -360,11 +361,20 @@ export class GameHud {
 
   public update(snapshot: SimulationSnapshot, selection: SelectionState): void {
     const fin = snapshot.company.finances;
-    this.cashEl.textContent = `$${fin.cash.toLocaleString('en-US', {
+    const cashWhole = Math.round(fin.cash);
+    this.cashEl.textContent = `US$${fin.cash.toLocaleString('en-US', {
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
     })}`;
-    this.revEl.textContent = `+$${fin.dailyRevenue.toFixed(2)}`;
+    if (this.lastCashWhole !== null && this.lastCashWhole !== cashWhole) {
+      this.cashEl.classList.remove('ke-pulse');
+      void this.cashEl.offsetWidth;
+      this.cashEl.classList.add('ke-pulse');
+    }
+    this.lastCashWhole = cashWhole;
+
+    this.revEl.textContent = `+US$${fin.dailyRevenue.toFixed(2)}`;
+    this.revEl.classList.toggle('is-flat', fin.dailyRevenue <= 0);
     this.fleetCountEl.textContent = `${snapshot.fleet.length} Kombis`;
     this.repEl.textContent = `${Math.round(snapshot.company.reputation)}`;
 
@@ -428,40 +438,42 @@ export class GameHud {
         <div class="panel-header">
           <div>
             <h3>Active Harare Fleet</h3>
-            <span class="panel-sub">${snapshot.fleet.length} Operating Kombis · Modular KE-D1</span>
+            <span class="panel-sub">${snapshot.fleet.length} Operating Kombis · Live Dispatch</span>
           </div>
           <button class="close-btn" data-close-drawer aria-label="Close">×</button>
         </div>
-        <button class="primary-btn drawer-cta" id="btn-drawer-garage" data-testid="btn-drawer-garage">
-          Open 3D Garage &amp; Buy Kombi
-        </button>
-        <div class="drawer-list">
-          ${snapshot.fleet
-            .map((v) => {
-              const route = snapshot.routes.find((r) => r.id === v.assignedRouteId);
-              const arch = getVehicleArchetype(v.archetypeId);
-              const isSelected = selection.kind === 'vehicle' && selection.id === v.id;
-              return `
-                <button class="fleet-row ${isSelected ? 'selected' : ''}" data-select-vehicle="${v.id}">
-                  <span class="livery-chip" style="background:${v.customization.primaryColor}; border-color:${v.customization.stripeColor}"></span>
-                  <div class="fleet-row-main">
-                    <div class="fleet-row-top">
-                      <strong>${v.name}</strong>
-                      <span class="plate-tag">${arch.generationTag}</span>
+        <div class="panel-body">
+          <button class="primary-btn drawer-cta" id="btn-drawer-garage" data-testid="btn-drawer-garage">
+            Open 3D Garage &amp; Dealership
+          </button>
+          <div class="drawer-list">
+            ${snapshot.fleet
+              .map((v) => {
+                const route = snapshot.routes.find((r) => r.id === v.assignedRouteId);
+                const arch = getVehicleArchetype(v.archetypeId);
+                const isSelected = selection.kind === 'vehicle' && selection.id === v.id;
+                return `
+                  <button class="fleet-row ${isSelected ? 'selected' : ''}" data-select-vehicle="${v.id}">
+                    <span class="livery-chip" style="background:${v.customization.primaryColor}; border-color:${v.customization.stripeColor}"></span>
+                    <div class="fleet-row-main">
+                      <div class="fleet-row-top">
+                        <strong>${v.name}</strong>
+                        <span class="plate-tag">${arch.generationTag}</span>
+                      </div>
+                      <div class="fleet-row-meta">
+                        <span>${route?.name ?? v.assignedRouteId}</span>
+                        <span class="status-pill status-${v.status}">${v.status === 'boarding' ? 'Boarding' : 'In Transit'}</span>
+                      </div>
                     </div>
-                    <div class="fleet-row-meta">
-                      <span>${route?.name ?? v.assignedRouteId}</span>
-                      <span class="status-pill status-${v.status}">${v.status === 'boarding' ? 'BOARDING' : 'IN TRANSIT'}</span>
+                    <div class="fleet-row-right">
+                      <span class="pax-mini">${v.passengersOnBoard}/${v.capacity}</span>
+                      <span class="rev-mini">+$${v.revenueToday.toFixed(0)}</span>
                     </div>
-                  </div>
-                  <div class="fleet-row-right">
-                    <span class="pax-mini">${v.passengersOnBoard}/${v.capacity}</span>
-                    <span class="rev-mini">+$${v.revenueToday.toFixed(0)}</span>
-                  </div>
-                </button>
-              `;
-            })
-            .join('')}
+                  </button>
+                `;
+              })
+              .join('')}
+          </div>
         </div>
       `;
 
@@ -491,32 +503,34 @@ export class GameHud {
           </div>
           <button class="close-btn" data-close-drawer aria-label="Close">×</button>
         </div>
-        <div class="drawer-list">
-          ${structures
-            .map((def) => {
-              const cost = getStructureTotalBuildCost(def);
-              const canAfford = cash >= cost;
-              const isPlacing =
-                this.buildBannerState.active &&
-                this.buildBannerState.definitionId === def.id;
-              return `
-                <button class="build-item-card ${isPlacing ? 'selected' : ''}"
-                  data-build-def="${def.id}"
-                  data-testid="build-card-${def.id}"
-                  ${!canAfford ? 'disabled' : ''}>
-                  <div class="build-item-head">
-                    <strong>${def.displayName}</strong>
-                    <span class="build-item-cost ${canAfford ? '' : 'neg'}">$${cost.toLocaleString()}</span>
-                  </div>
-                  <p class="route-desc">${def.description}</p>
-                  <div class="build-item-meta">
-                    <span>Footprint: <b>${def.footprintWidth}×${def.footprintDepth}</b></span>
-                    <span>${def.levels[0]?.description ?? ''}</span>
-                  </div>
-                </button>
-              `;
-            })
-            .join('')}
+        <div class="panel-body">
+          <div class="drawer-list">
+            ${structures
+              .map((def) => {
+                const cost = getStructureTotalBuildCost(def);
+                const canAfford = cash >= cost;
+                const isPlacing =
+                  this.buildBannerState.active &&
+                  this.buildBannerState.definitionId === def.id;
+                return `
+                  <button class="build-item-card ${isPlacing ? 'selected' : ''}"
+                    data-build-def="${def.id}"
+                    data-testid="build-card-${def.id}"
+                    ${!canAfford ? 'disabled' : ''}>
+                    <div class="build-item-head">
+                      <strong>${def.displayName}</strong>
+                      <span class="build-item-cost ${canAfford ? '' : 'neg'}">$${cost.toLocaleString()}</span>
+                    </div>
+                    <p class="route-desc">${def.description}</p>
+                    <div class="build-item-meta">
+                      <span>Footprint: <b>${def.footprintWidth}×${def.footprintDepth}</b></span>
+                      <span>${def.levels[0]?.description ?? ''}</span>
+                    </div>
+                  </button>
+                `;
+              })
+              .join('')}
+          </div>
         </div>
       `;
 
@@ -533,36 +547,38 @@ export class GameHud {
         <div class="panel-header">
           <div>
             <h3>Harare Commuter Corridors</h3>
-            <span class="panel-sub">5 KE-01 Routes · Projected HiAce Economics</span>
+            <span class="panel-sub">5 Harare Routes · Projected HiAce Economics</span>
           </div>
           <button class="close-btn" data-close-drawer aria-label="Close">×</button>
         </div>
-        <div class="drawer-list">
-          ${snapshot.routes
-            .map((route) => {
-              const est = estimateRouteProfitability({
-                route,
-                vehicle: stdArchetype,
-                driverWage: 28,
-                conductorWage: 20,
-                companyReputation: snapshot.company.reputation,
-              });
-              return `
-                <div class="route-card ${route.activeInPrototype ? 'route-active' : 'route-planned'}">
-                  <div class="route-card-head">
-                    <strong>${route.name}</strong>
-                    <span class="route-badge">${route.activeInPrototype ? `BAY ${route.assignedBayNumber} LIVE` : 'KE-D2'}</span>
+        <div class="panel-body">
+          <div class="drawer-list">
+            ${snapshot.routes
+              .map((route) => {
+                const est = estimateRouteProfitability({
+                  route,
+                  vehicle: stdArchetype,
+                  driverWage: 28,
+                  conductorWage: 20,
+                  companyReputation: snapshot.company.reputation,
+                });
+                return `
+                  <div class="route-card ${route.activeInPrototype ? 'route-active' : 'route-planned'}">
+                    <div class="route-card-head">
+                      <strong>${route.name}</strong>
+                      <span class="route-badge">${route.activeInPrototype ? `Bay ${route.assignedBayNumber} Live` : 'Upcoming'}</span>
+                    </div>
+                    <p class="route-desc">${route.corridorCharacter}</p>
+                    <div class="route-metrics">
+                      <span>Dist: <b>${route.distanceKm} km</b></span>
+                      <span>Fare: <b>$${route.baseFare.toFixed(2)}</b></span>
+                      <span>Est. Net/Day: <b class="${est.netProfit >= 0 ? 'pos' : 'neg'}">${est.netProfit >= 0 ? '+' : ''}$${est.netProfit.toFixed(0)}</b></span>
+                    </div>
                   </div>
-                  <p class="route-desc">${route.corridorCharacter}</p>
-                  <div class="route-metrics">
-                    <span>Dist: <b>${route.distanceKm} km</b></span>
-                    <span>Fare: <b>$${route.baseFare.toFixed(2)}</b></span>
-                    <span>Est. Net/Day: <b class="${est.netProfit >= 0 ? 'pos' : 'neg'}">${est.netProfit >= 0 ? '+' : ''}$${est.netProfit.toFixed(0)}</b></span>
-                  </div>
-                </div>
-              `;
-            })
-            .join('')}
+                `;
+              })
+              .join('')}
+          </div>
         </div>
       `;
     } else if (this.activeTab === 'finance') {
@@ -573,6 +589,11 @@ export class GameHud {
         0
       );
       const netIntraday = fin.dailyRevenue - fin.dailyFuelCost;
+      const revMax = Math.max(100, fin.dailyRevenue, fin.dailyFuelCost + estimatedDailyWages);
+      const revPct = Math.min(100, Math.round((fin.dailyRevenue / revMax) * 100));
+      const costPct = Math.min(100, Math.round((fin.dailyFuelCost / revMax) * 100));
+      const profitable = netIntraday >= 0;
+
       this.drawerEl.innerHTML = `
         <div class="panel-header">
           <div>
@@ -581,15 +602,32 @@ export class GameHud {
           </div>
           <button class="close-btn" data-close-drawer aria-label="Close">×</button>
         </div>
-        <div class="finance-grid">
-          <div class="fin-row"><span>Fare Revenue Today</span><strong class="pos">+$${fin.dailyRevenue.toFixed(2)}</strong></div>
-          <div class="fin-row"><span>Fuel Consumed Today</span><strong class="neg">-$${fin.dailyFuelCost.toFixed(2)}</strong></div>
-          <div class="fin-row"><span>Intraday Operating Net</span><strong class="${netIntraday >= 0 ? 'pos' : 'neg'}">${netIntraday >= 0 ? '+' : ''}$${netIntraday.toFixed(2)}</strong></div>
-          <hr class="fin-divider" />
-          <div class="fin-row"><span>Built Structures</span><strong>${snapshot.placedStructures.length}</strong></div>
-          <div class="fin-row"><span>Passive Kiosk Rent/Day</span><strong class="pos">+$${bonuses.dailyPassiveRevenue.toFixed(0)}</strong></div>
-          <div class="fin-row"><span>Workshop Repair Discount</span><strong>${Math.round(bonuses.repairDiscountRatio * 100)}%</strong></div>
-          <div class="fin-row"><span>Scheduled Daily Wages</span><strong>$${estimatedDailyWages.toFixed(2)}</strong></div>
+        <div class="panel-body">
+          <div class="ledger-summary-banner ${profitable ? 'is-profit' : 'is-loss'}">
+            <div>
+              <span class="ledger-banner-label">Intraday Operating Net</span>
+              <strong class="ledger-banner-val">${profitable ? '+' : ''}US$${netIntraday.toFixed(2)}</strong>
+            </div>
+            <span class="status-pill ${profitable ? 'status-boarding' : ''}">${profitable ? 'Profitable Day' : 'Running Deficit'}</span>
+          </div>
+
+          <div class="ledger-chart">
+            <div class="ledger-bar-row">
+              <div class="ledger-bar-head"><span>Fare Revenue</span><strong class="pos">+US$${fin.dailyRevenue.toFixed(2)}</strong></div>
+              <div class="meter-track"><div class="meter-fill fill-green" style="width:${revPct}%"></div></div>
+            </div>
+            <div class="ledger-bar-row">
+              <div class="ledger-bar-head"><span>Fuel Burn</span><strong class="neg">-US$${fin.dailyFuelCost.toFixed(2)}</strong></div>
+              <div class="meter-track"><div class="meter-fill fill-terracotta" style="width:${costPct}%"></div></div>
+            </div>
+          </div>
+
+          <div class="finance-grid">
+            <div class="fin-row"><span>Built Structures</span><strong>${snapshot.placedStructures.length}</strong></div>
+            <div class="fin-row"><span>Passive Kiosk Rent / Day</span><strong class="pos">+US$${bonuses.dailyPassiveRevenue.toFixed(0)}</strong></div>
+            <div class="fin-row"><span>Workshop Repair Discount</span><strong>${Math.round(bonuses.repairDiscountRatio * 100)}%</strong></div>
+            <div class="fin-row"><span>Scheduled Daily Wages</span><strong>US$${estimatedDailyWages.toFixed(2)}</strong></div>
+          </div>
         </div>
       `;
     }
@@ -645,7 +683,7 @@ export class GameHud {
       this.inspectorEl.innerHTML = `
         <div class="panel-header">
           <div class="inspector-title-wrap">
-            <span class="livery-swatch" style="background:${vehicle.customization.primaryColor}; box-shadow: inset 0 -4px 0 ${vehicle.customization.stripeColor};"></span>
+            <span class="livery-swatch" style="background:${vehicle.customization.primaryColor}; box-shadow: inset 0 -5px 0 ${vehicle.customization.stripeColor};"></span>
             <div>
               <h3 data-testid="inspector-title">${vehicle.name}</h3>
               <span class="panel-sub">${archetype.displayName} · ${vehicle.registrationPlate}</span>
@@ -654,57 +692,59 @@ export class GameHud {
           <button class="close-btn" id="btn-close-inspector" aria-label="Close Inspector">×</button>
         </div>
 
-        <div class="inspector-badges">
-          <span class="status-pill status-${vehicle.status}">${vehicle.status === 'boarding' ? 'BOARDING AT RANK' : 'IN TRANSIT'}</span>
-          <span class="route-tag">${route?.name ?? vehicle.assignedRouteId}</span>
-        </div>
-
-        <div class="installed-summary">
-          <span>Wheels: <b>${wheelsLabel}</b></span>
-          <span>Roof: <b>${roofLabel}</b></span>
-          <span>Front: <b>${bumperLabel}</b></span>
-        </div>
-
-        <div class="meter-group">
-          <div class="meter-row">
-            <div class="meter-labels"><span>Passengers</span><strong>${vehicle.passengersOnBoard} / ${vehicle.capacity}</strong></div>
-            <div class="meter-track"><div class="meter-fill fill-ochre" style="width:${paxPct}%"></div></div>
+        <div class="panel-body">
+          <div class="inspector-badges">
+            <span class="status-pill status-${vehicle.status}">${vehicle.status === 'boarding' ? 'Boarding at Rank' : 'In Transit'}</span>
+            <span class="route-tag">${route?.name ?? vehicle.assignedRouteId}</span>
           </div>
-          <div class="meter-row">
-            <div class="meter-labels"><span>Condition</span><strong>${Math.round(vehicle.condition)}%</strong></div>
-            <div class="meter-track"><div class="meter-fill fill-green" style="width:${condPct}%"></div></div>
-          </div>
-          <div class="meter-row">
-            <div class="meter-labels"><span>Fuel Tank</span><strong>${vehicle.fuelLevelLitres.toFixed(0)} / ${vehicle.fuelCapacityLitres} L</strong></div>
-            <div class="meter-track"><div class="meter-fill fill-terracotta" style="width:${fuelPct}%"></div></div>
-          </div>
-        </div>
 
-        <div class="crew-card">
-          <div class="crew-row">
-            <span class="crew-role">Driver</span>
-            <strong>${driver?.fullName ?? 'Unassigned'}</strong>
-            <span class="trait-tag">${driver?.personality ?? ''}</span>
+          <div class="installed-summary">
+            <span>Wheels: <b>${wheelsLabel}</b></span>
+            <span>Roof: <b>${roofLabel}</b></span>
+            <span>Front: <b>${bumperLabel}</b></span>
           </div>
-          <div class="crew-row">
-            <span class="crew-role">Conductor</span>
-            <strong>${conductor?.fullName ?? 'Unassigned'}</strong>
-            <span class="trait-tag">${conductor?.personality ?? ''}</span>
+
+          <div class="meter-group">
+            <div class="meter-row">
+              <div class="meter-labels"><span>Passengers</span><strong>${vehicle.passengersOnBoard} / ${vehicle.capacity}</strong></div>
+              <div class="meter-track"><div class="meter-fill fill-ochre" style="width:${paxPct}%"></div></div>
+            </div>
+            <div class="meter-row">
+              <div class="meter-labels"><span>Condition</span><strong>${Math.round(vehicle.condition)}%</strong></div>
+              <div class="meter-track"><div class="meter-fill fill-green" style="width:${condPct}%"></div></div>
+            </div>
+            <div class="meter-row">
+              <div class="meter-labels"><span>Fuel Tank</span><strong>${vehicle.fuelLevelLitres.toFixed(0)} / ${vehicle.fuelCapacityLitres} L</strong></div>
+              <div class="meter-track"><div class="meter-fill fill-terracotta" style="width:${fuelPct}%"></div></div>
+            </div>
           </div>
-        </div>
 
-        <div class="stats-mini-grid">
-          <div class="stat-cell"><span>Trips Today</span><strong>${vehicle.tripsCompletedToday}</strong></div>
-          <div class="stat-cell"><span>Revenue</span><strong class="pos">+$${vehicle.revenueToday.toFixed(2)}</strong></div>
-        </div>
+          <div class="crew-card">
+            <div class="crew-row">
+              <span class="crew-role">Driver</span>
+              <strong>${driver?.fullName ?? 'Unassigned'}</strong>
+              <span class="trait-tag">${driver?.personality ?? ''}</span>
+            </div>
+            <div class="crew-row">
+              <span class="crew-role">Conductor</span>
+              <strong>${conductor?.fullName ?? 'Unassigned'}</strong>
+              <span class="trait-tag">${conductor?.personality ?? ''}</span>
+            </div>
+          </div>
 
-        <div class="inspector-actions-stack">
-          <button class="primary-btn" id="btn-inspect-3d" data-testid="btn-inspect-3d">
-            Inspect &amp; Customize in 3D Garage
-          </button>
-          <button class="secondary-btn ${isFollowing ? 'following' : ''}" id="btn-follow-kombi" data-testid="btn-follow-kombi">
-            ${isFollowing ? 'Stop Following Camera' : 'Follow Kombi'}
-          </button>
+          <div class="stats-mini-grid">
+            <div class="stat-cell"><span>Trips Today</span><strong>${vehicle.tripsCompletedToday}</strong></div>
+            <div class="stat-cell"><span>Revenue Today</span><strong class="pos">+US$${vehicle.revenueToday.toFixed(2)}</strong></div>
+          </div>
+
+          <div class="inspector-actions-stack">
+            <button class="primary-btn" id="btn-inspect-3d" data-testid="btn-inspect-3d">
+              Inspect &amp; Customize in 3D Garage
+            </button>
+            <button class="secondary-btn ${isFollowing ? 'following' : ''}" id="btn-follow-kombi" data-testid="btn-follow-kombi">
+              ${isFollowing ? 'Stop Following Camera' : 'Follow Kombi'}
+            </button>
+          </div>
         </div>
       `;
 
@@ -750,62 +790,64 @@ export class GameHud {
           <button class="close-btn" id="btn-close-inspector" aria-label="Close Inspector">×</button>
         </div>
 
-        <div class="rank-level-strip">
-          <span class="rank-lvl-badge" data-testid="rank-level-badge">LEVEL ${rank.level} / 3</span>
-          <span class="rank-bonus-tag">Boarding ${spec.boardingSpeedMultiplier.toFixed(2)}× · Cap ${spec.maxQueuePerBay * 3}</span>
-        </div>
+        <div class="panel-body">
+          <div class="rank-level-strip">
+            <span class="rank-lvl-badge" data-testid="rank-level-badge">LEVEL ${rank.level} / 3</span>
+            <span class="rank-bonus-tag">Boarding ${spec.boardingSpeedMultiplier.toFixed(2)}× · Cap ${spec.maxQueuePerBay * 3}</span>
+          </div>
 
-        <ul class="rank-features-list">
-          ${spec.featuresSummary.map((f) => `<li>${f}</li>`).join('')}
-        </ul>
+          <ul class="rank-features-list">
+            ${spec.featuresSummary.map((f) => `<li>${f}</li>`).join('')}
+          </ul>
 
-        ${
-          nextSpec
-            ? `
-            <div class="rank-upgrade-box">
-              <div class="rank-upgrade-head">
-                <strong>Next: ${nextSpec.title}</strong>
-                <span>$${nextSpec.upgradeCost.toLocaleString()}</span>
-              </div>
-              <p class="route-desc">Expands capacity to ${nextSpec.maxQueuePerBay * 3} pax &amp; ${nextSpec.boardingSpeedMultiplier.toFixed(2)}× boarding speed.</p>
-              <button class="primary-btn" id="btn-upgrade-rank" data-testid="btn-upgrade-rank" ${!canAfford ? 'disabled' : ''}>
-                ${canAfford ? `Upgrade Central Rank ($${nextSpec.upgradeCost.toLocaleString()})` : `Need $${nextSpec.upgradeCost.toLocaleString()} to Upgrade`}
-              </button>
-            </div>
-          `
-            : `<div class="rank-max-badge">Major Harare Terminal Fully Upgraded (Level 3)</div>`
-        }
-
-        <div class="stats-mini-grid">
-          <div class="stat-cell"><span>Waiting Commuters</span><strong>${totalWaiting}</strong></div>
-          <div class="stat-cell"><span>Departures Today</span><strong>${rank.dailyDepartures}</strong></div>
-        </div>
-
-        <div class="bay-list">
-          ${rank.bays
-            .map((bay) => {
-              const assignedKombi = snapshot.fleet.find(
-                (v) => v.assignedBayNumber === bay.bayNumber
-              );
-              const occupied = Boolean(bay.occupiedByVehicleId);
-              return `
-                <div class="bay-card ${occupied ? 'bay-occupied' : ''}">
-                  <div class="bay-top">
-                    <strong>${bay.label}</strong>
-                    <span class="bay-queue">${Math.floor(bay.waitingPassengers)} queued</span>
-                  </div>
-                  <div class="bay-bottom">
-                    <span>${occupied ? 'Kombi Boarding Now' : assignedKombi ? `${assignedKombi.name} en route` : 'Open Bay'}</span>
-                    ${
-                      assignedKombi
-                        ? `<button class="mini-jump-btn" data-jump-kombi="${assignedKombi.id}">Inspect</button>`
-                        : ''
-                    }
-                  </div>
+          ${
+            nextSpec
+              ? `
+              <div class="rank-upgrade-box">
+                <div class="rank-upgrade-head">
+                  <strong>Next: ${nextSpec.title}</strong>
+                  <span>US$${nextSpec.upgradeCost.toLocaleString()}</span>
                 </div>
-              `;
-            })
-            .join('')}
+                <p class="route-desc">Expands capacity to ${nextSpec.maxQueuePerBay * 3} pax &amp; ${nextSpec.boardingSpeedMultiplier.toFixed(2)}× boarding speed.</p>
+                <button class="primary-btn" id="btn-upgrade-rank" data-testid="btn-upgrade-rank" ${!canAfford ? 'disabled' : ''}>
+                  ${canAfford ? `Upgrade Central Rank ($${nextSpec.upgradeCost.toLocaleString()})` : `Need $${nextSpec.upgradeCost.toLocaleString()} to Upgrade`}
+                </button>
+              </div>
+            `
+              : `<div class="rank-max-badge">Major Harare Terminal Fully Upgraded (Level 3)</div>`
+          }
+
+          <div class="stats-mini-grid">
+            <div class="stat-cell"><span>Waiting Commuters</span><strong>${totalWaiting}</strong></div>
+            <div class="stat-cell"><span>Departures Today</span><strong>${rank.dailyDepartures}</strong></div>
+          </div>
+
+          <div class="bay-list">
+            ${rank.bays
+              .map((bay) => {
+                const assignedKombi = snapshot.fleet.find(
+                  (v) => v.assignedBayNumber === bay.bayNumber
+                );
+                const occupied = Boolean(bay.occupiedByVehicleId);
+                return `
+                  <div class="bay-card ${occupied ? 'bay-occupied' : ''}">
+                    <div class="bay-top">
+                      <strong>${bay.label}</strong>
+                      <span class="bay-queue">${Math.floor(bay.waitingPassengers)} queued</span>
+                    </div>
+                    <div class="bay-bottom">
+                      <span>${occupied ? 'Kombi Boarding Now' : assignedKombi ? `${assignedKombi.name} en route` : 'Open Bay'}</span>
+                      ${
+                        assignedKombi
+                          ? `<button class="mini-jump-btn" data-jump-kombi="${assignedKombi.id}">Inspect</button>`
+                          : ''
+                      }
+                    </div>
+                  </div>
+                `;
+              })
+              .join('')}
+          </div>
         </div>
       `;
 
@@ -856,35 +898,37 @@ export class GameHud {
           <button class="close-btn" id="btn-close-inspector" aria-label="Close Inspector">×</button>
         </div>
 
-        <div class="inspector-badges">
-          <span class="status-pill ${s.state === 'operational' ? 'status-boarding' : ''}">
-            ${s.state === 'operational' ? 'OPERATIONAL' : `BUILDING ${Math.round(s.constructionProgress * 100)}%`}
-          </span>
-          <span class="route-tag">Plot (${s.gridX}, ${s.gridY}) · ${def.footprintWidth}×${def.footprintDepth}</span>
-        </div>
+        <div class="panel-body">
+          <div class="inspector-badges">
+            <span class="status-pill ${s.state === 'operational' ? 'status-boarding' : ''}">
+              ${s.state === 'operational' ? 'Operational' : `Building ${Math.round(s.constructionProgress * 100)}%`}
+            </span>
+            <span class="route-tag">Plot (${s.gridX}, ${s.gridY}) · ${def.footprintWidth}×${def.footprintDepth}</span>
+          </div>
 
-        <p class="route-desc">${curLevelSpec.description}</p>
+          <p class="route-desc">${curLevelSpec.description}</p>
 
-        <div class="stats-mini-grid">
-          <div class="stat-cell"><span>Daily Maint.</span><strong>$${curLevelSpec.dailyMaintenance}/day</strong></div>
-          <div class="stat-cell"><span>Category</span><strong style="text-transform:capitalize">${def.category}</strong></div>
-        </div>
+          <div class="stats-mini-grid">
+            <div class="stat-cell"><span>Daily Maint.</span><strong>US$${curLevelSpec.dailyMaintenance}/day</strong></div>
+            <div class="stat-cell"><span>Category</span><strong style="text-transform:capitalize">${def.category}</strong></div>
+          </div>
 
-        <div class="inspector-actions-stack">
-          ${
-            nextLevelSpec
-              ? `<button class="primary-btn" id="btn-upgrade-struct" data-testid="btn-upgrade-struct" ${!canUpgrade ? 'disabled' : ''}>
-                  Upgrade to L${nextLevelSpec.level}: ${nextLevelSpec.title} ($${nextLevelSpec.upgradeCost})
-                </button>`
-              : ''
-          }
-          ${
-            def.canDemolish
-              ? `<button class="secondary-btn danger-outline" id="btn-demolish-struct" data-testid="btn-demolish-struct">
-                  Demolish Structure (+$${refund} Refund)
-                </button>`
-              : ''
-          }
+          <div class="inspector-actions-stack">
+            ${
+              nextLevelSpec
+                ? `<button class="primary-btn" id="btn-upgrade-struct" data-testid="btn-upgrade-struct" ${!canUpgrade ? 'disabled' : ''}>
+                    Upgrade to L${nextLevelSpec.level}: ${nextLevelSpec.title} ($${nextLevelSpec.upgradeCost})
+                  </button>`
+                : ''
+            }
+            ${
+              def.canDemolish
+                ? `<button class="secondary-btn danger-outline" id="btn-demolish-struct" data-testid="btn-demolish-struct">
+                    Demolish Structure (+$${refund} Refund)
+                  </button>`
+                : ''
+            }
+          </div>
         </div>
       `;
 
