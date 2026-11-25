@@ -324,13 +324,8 @@ export class HarareThreeScene {
       }
     }
 
-    // 4. Update skeletal-animated 3D pedestrians & rank commuters
-    this.pedestrians3d?.update(
-      snapshot.pedestrians,
-      dtSeconds,
-      snapshot.clock.speed,
-      snapshot.clock.paused
-    );
+    // 4. Update skeletal-animated 3D pedestrians & live KE-D3 queue/boarding/alighting commuter crowds
+    this.pedestrians3d?.update(snapshot, dtSeconds);
 
     // 5. Update 3D selection ring & toggleable KE-D2 bidirectional route corridor overlay
     const selectedVehicle =

@@ -12,6 +12,12 @@ import {
 import { getStaffDailyWages } from '../employees/roster';
 import type { SelectionState3D as SelectionState } from '../rendering/three/selection/raycastSelector';
 import type { SimulationSnapshot } from '../simulation/engine';
+import {
+  countManifestAlighting,
+  countManifestBoarding,
+  getManifestDestinationBreakdown,
+  makeQueueKey,
+} from '../simulation/passengerSystem';
 import type { SimSpeed } from '../simulation/types';
 import {
   getRouteById,
@@ -43,6 +49,7 @@ export interface HudCallbacks {
   onAcquireRoute: (routeId: string) => void;
   onAssignVehicleToRoute: (vehicleId: string, routeId: string) => void;
   onDispatchVehicle: (vehicleId: string) => void;
+  onAdjustRouteFare: (routeId: string, direction: 'up' | 'down') => void;
   onToggleRouteOverlay: () => void;
   onClearSelection: () => void;
   onToggleFollowVehicle: (vehicleId: string) => void;
@@ -511,7 +518,13 @@ export class GameHud {
       '|' +
       this.buildBannerState.definitionId +
       '|' +
-      snapshot.routeStates.map((r) => `${r.routeId}:${r.owned ? 1 : 0}:${r.tripsCompleted}`).join(',') +
+      snapshot.cityTransportStats.totalWaitingPassengers +
+      ':' +
+      snapshot.cityTransportStats.totalCompletedJourneys +
+      ':' +
+      snapshot.cityTransportStats.cityCongestionSeverity +
+      '|' +
+      snapshot.routeStates.map((r) => `${r.routeId}:${r.owned ? 1 : 0}:${r.currentFare.toFixed(2)}:${r.tripsCompleted}:${r.passengersServedToday}`).join(',') +
       '|' +
       snapshot.fleet.map((v) => `${v.id}:${v.assignedRouteId}:${v.status}:${v.awaitingDispatch ? 1 : 0}:${v.passengersOnBoard}`).join(',');
 
@@ -548,7 +561,7 @@ export class GameHud {
                       </div>
                       <div class="fleet-row-meta">
                         <span>${route?.name ?? v.assignedRouteId}</span>
-                        <span class="status-pill status-${v.status}">${v.status === 'boarding' ? 'Boarding' : 'In Transit'}</span>
+                        <span class="status-pill status-${v.status}">${formatVehicleShortStatus(v.status, v.awaitingDispatch)}</span>
                       </div>
                     </div>
                     <div class="fleet-row-right">
@@ -629,11 +642,13 @@ export class GameHud {
         });
     } else if (this.activeTab === 'routes') {
       const cov = snapshot.routeCoverage;
+      const stats = snapshot.cityTransportStats;
+      const queueByKey = new Map(snapshot.queueSummaries.map((q) => [q.queueKey, q]));
       this.drawerEl.innerHTML = `
         <div class="panel-header">
           <div>
             <h3>Harare Route Network</h3>
-            <span class="panel-sub">5 Corridors · CBD Central Interchange</span>
+            <span class="panel-sub">5 Corridors · Live Demand &amp; Congestion</span>
           </div>
           <button class="close-btn" data-close-drawer aria-label="Close">×</button>
         </div>
@@ -642,6 +657,13 @@ export class GameHud {
             <div><span>Owned</span><strong>${cov.ownedRoutes} / ${cov.totalRoutes}</strong></div>
             <div><span>Operating</span><strong>${cov.operatingVehicles}</strong></div>
             <div><span>Fleet Cap</span><strong>${cov.totalAssignedCapacity} pax</strong></div>
+          </div>
+
+          <div class="city-transport-strip" data-testid="city-transport-summary">
+            <div><span>Waiting</span><strong>${stats.totalWaitingPassengers} pax</strong></div>
+            <div><span>Completed</span><strong>${stats.totalCompletedJourneys}</strong></div>
+            <div><span>Avg Wait</span><strong>${stats.averageWaitSimMinutes.toFixed(1)}m</strong></div>
+            <div><span>Traffic</span><strong class="cong-${stats.cityCongestionSeverity}">${formatCongestionLabel(stats.cityCongestionSeverity)}</strong></div>
           </div>
 
           <div class="route-overlay-bar">
@@ -659,8 +681,13 @@ export class GameHud {
               .map((route) => {
                 const rs = snapshot.routeStates.find((s) => s.routeId === route.id);
                 const owned = Boolean(rs?.owned);
+                const activeFare = rs?.currentFare ?? route.baseFare;
                 const routeCov = cov.perRoute[route.id];
                 const assignedCount = routeCov?.assignedVehicleIds.length ?? 0;
+                const outQ = queueByKey.get(makeQueueKey(route.id, 'outbound'));
+                const retQ = queueByKey.get(makeQueueKey(route.id, 'return'));
+                const totalWaiting = (outQ?.waitingPassengers ?? 0) + (retQ?.waitingPassengers ?? 0);
+                const cong = snapshot.congestion.corridors[route.id];
                 const isSelected = selection.kind === 'route' && selection.id === route.id;
                 return `
                   <button class="route-card route-selectable ${owned ? 'route-active' : 'route-available'} ${isSelected ? 'selected' : ''}"
@@ -675,13 +702,13 @@ export class GameHud {
                     </div>
                     <div class="route-endpoints">${route.originName} → ${route.destinationName}</div>
                     <div class="route-metrics">
-                      <span><b>${route.distanceKm} km</b> · ${route.demandTier}</span>
-                      <span>Fare <b>$${route.baseFare.toFixed(2)}</b></span>
-                      <span>Fee <b>$${route.rankFeePerDay}/d</b></span>
+                      <span><b>${route.distanceKm} km</b> · <b class="cong-${cong?.severity ?? 'free'}">${formatCongestionLabel(cong?.severity ?? 'free')}</b></span>
+                      <span>Fare <b>$${activeFare.toFixed(2)}</b></span>
+                      <span>Queue <b>${totalWaiting} pax</b></span>
                     </div>
                     <div class="route-foot-meta">
-                      <span>${assignedCount} ${assignedCount === 1 ? 'Kombi' : 'Kombis'} assigned</span>
-                      <span class="route-inspect-hint">${owned ? 'Inspect & Dispatch →' : 'Inspect & Acquire →'}</span>
+                      <span>${assignedCount} ${assignedCount === 1 ? 'Kombi' : 'Kombis'} · ${rs?.passengersServedToday ?? 0} served</span>
+                      <span class="route-inspect-hint">${owned ? 'Inspect & Price →' : 'Inspect & Acquire →'}</span>
                     </div>
                   </button>
                 `;
@@ -748,6 +775,9 @@ export class GameHud {
           </div>
 
           <div class="finance-grid">
+            <div class="fin-row"><span>Completed Journeys</span><strong class="pos">${snapshot.cityTransportStats.totalCompletedJourneys} pax</strong></div>
+            <div class="fin-row"><span>Waiting / Abandoned</span><strong>${snapshot.cityTransportStats.totalWaitingPassengers} / ${snapshot.cityTransportStats.totalAbandonedPassengers}</strong></div>
+            <div class="fin-row"><span>Avg Wait / Traffic</span><strong>${snapshot.cityTransportStats.averageWaitSimMinutes.toFixed(1)}m · ${formatCongestionLabel(snapshot.cityTransportStats.cityCongestionSeverity)}</strong></div>
             <div class="fin-row"><span>Built Structures</span><strong>${snapshot.placedStructures.length}</strong></div>
             <div class="fin-row"><span>Passive Kiosk Rent / Day</span><strong class="pos">+US$${bonuses.dailyPassiveRevenue.toFixed(0)}</strong></div>
             <div class="fin-row"><span>Workshop Repair Discount</span><strong>${Math.round(bonuses.repairDiscountRatio * 100)}%</strong></div>
@@ -784,7 +814,9 @@ export class GameHud {
         return;
       }
 
-      const key = `v|${vehicle.id}|${vehicle.assignedRouteId}|${vehicle.status}|${vehicle.routeDirection}|${vehicle.awaitingDispatch}|${vehicle.currentRoadName}|${vehicle.passengersOnBoard}|${Math.round(vehicle.condition)}|${Math.round(vehicle.fuelLevelLitres)}|${vehicle.tripsCompletedToday}|${this.followingVehicleId}|${Object.values(vehicle.installedComponents).join(',')}`;
+      const boardingNow = countManifestBoarding(vehicle.manifest);
+      const alightingNow = countManifestAlighting(vehicle.manifest);
+      const key = `v|${vehicle.id}|${vehicle.assignedRouteId}|${vehicle.status}|${vehicle.routeDirection}|${vehicle.awaitingDispatch}|${vehicle.currentRoadName}|${vehicle.passengersOnBoard}|${boardingNow}|${alightingNow}|${vehicle.manifest.tripRevenueEarned.toFixed(2)}|${vehicle.manifest.leftBehindLastDeparture}|${Math.round(vehicle.condition)}|${Math.round(vehicle.fuelLevelLitres)}|${vehicle.tripsCompletedToday}|${this.followingVehicleId}|${Object.values(vehicle.installedComponents).join(',')}`;
       if (key === this.lastInspectorKey) return;
       this.lastInspectorKey = key;
 
@@ -804,11 +836,27 @@ export class GameHud {
         (vehicle.fuelLevelLitres / vehicle.fuelCapacityLitres) * 100
       );
 
+      const destBreakdown = getManifestDestinationBreakdown(vehicle.manifest);
+      const destEntries = Object.entries(destBreakdown).map(([nodeId, count]) => {
+        const nodeName = snapshot.roadGraph.nodeById.get(nodeId)?.name ?? nodeId;
+        return `${count} → ${nodeName}`;
+      });
+      const transferTag =
+        boardingNow > 0
+          ? `<span class="transfer-pill boarding">+${boardingNow} boarding</span>`
+          : alightingNow > 0
+            ? `<span class="transfer-pill alighting">-${alightingNow} alighting</span>`
+            : '';
+
       const statusLabel =
         vehicle.status === 'boarding'
-          ? 'Boarding at Rank'
+          ? vehicle.routeDirection === 'return'
+            ? `Boarding Return (${route?.destinationName.split(' ')[0] ?? 'Term'})`
+            : `Boarding at Bay ${vehicle.assignedBayNumber}`
           : vehicle.status === 'alighting'
-            ? 'Terminal Turnaround'
+            ? vehicle.routeDirection === 'return'
+              ? 'Alighting at CBD'
+              : 'Alighting & Turnaround'
             : vehicle.status === 'maintenance'
               ? 'Workshop Maintenance'
               : vehicle.awaitingDispatch || vehicle.status === 'idle'
@@ -845,8 +893,19 @@ export class GameHud {
 
           <div class="meter-group">
             <div class="meter-row">
-              <div class="meter-labels"><span>Passengers</span><strong>${vehicle.passengersOnBoard} / ${vehicle.capacity}</strong></div>
+              <div class="meter-labels">
+                <span>Passengers ${transferTag}</span>
+                <strong data-testid="vehicle-pax-count">${vehicle.passengersOnBoard} / ${vehicle.capacity}</strong>
+              </div>
               <div class="meter-track"><div class="meter-fill fill-ochre" style="width:${paxPct}%"></div></div>
+            </div>
+            <div class="manifest-breakdown" data-testid="vehicle-manifest-box">
+              <span>Manifest: <b>${destEntries.length > 0 ? destEntries.join(' · ') : 'No passengers onboard'}</b></span>
+              ${
+                vehicle.manifest.leftBehindLastDeparture > 0
+                  ? `<span class="manifest-left-behind">${vehicle.manifest.leftBehindLastDeparture} left waiting at last departure</span>`
+                  : ''
+              }
             </div>
             <div class="meter-row">
               <div class="meter-labels"><span>Condition</span><strong>${Math.round(vehicle.condition)}%</strong></div>
@@ -872,8 +931,10 @@ export class GameHud {
           </div>
 
           <div class="stats-mini-grid">
-            <div class="stat-cell"><span>Trips Today</span><strong>${vehicle.tripsCompletedToday}</strong></div>
+            <div class="stat-cell"><span>Trips / Pax Today</span><strong>${vehicle.tripsCompletedToday} · ${vehicle.passengersToday}p</strong></div>
             <div class="stat-cell"><span>Revenue Today</span><strong class="pos">+US$${vehicle.revenueToday.toFixed(2)}</strong></div>
+            <div class="stat-cell"><span>Current Leg Fare</span><strong class="pos">+US$${vehicle.manifest.tripRevenueEarned.toFixed(2)}</strong></div>
+            <div class="stat-cell"><span>Left Behind</span><strong>${vehicle.manifest.leftBehindLastDeparture} pax</strong></div>
           </div>
 
           <div class="inspector-actions-stack">
@@ -918,6 +979,26 @@ export class GameHud {
 
       const rs = snapshot.routeStates.find((item) => item.routeId === route.id);
       const owned = Boolean(rs?.owned);
+      const activeFare = rs?.currentFare ?? route.baseFare;
+      const pricing = snapshot.passengerState.pricing[route.id];
+      const demandMultPct = Math.round((pricing?.demandMultiplier ?? 1) * 100);
+      const outQueue = snapshot.queueSummaries.find(
+        (q) => q.queueKey === makeQueueKey(route.id, 'outbound')
+      );
+      const retQueue = snapshot.queueSummaries.find(
+        (q) => q.queueKey === makeQueueKey(route.id, 'return')
+      );
+      const cong = snapshot.congestion.corridors[route.id];
+      const combinedDemandHr = Math.round(
+        (outQueue?.hourlyDemandRate ?? 0) + (retQueue?.hourlyDemandRate ?? 0)
+      );
+      const avgCorridorWait = Number(
+        (
+          ((outQueue?.averageWaitSimMin ?? 0) + (retQueue?.averageWaitSimMin ?? 0)) /
+          2
+        ).toFixed(1)
+      );
+
       const cash = snapshot.company.finances.cash;
       const canAfford = cash >= route.acquisitionCost;
       const assignedVehicles = snapshot.fleet.filter((v) => v.assignedRouteId === route.id);
@@ -925,9 +1006,9 @@ export class GameHud {
       const totalAssignedCap = assignedVehicles.reduce((sum, v) => sum + v.capacity, 0);
 
       const key =
-        `rt|${route.id}|${owned ? 1 : 0}|${Math.floor(cash)}|${this.routeOverlayEnabled}|` +
+        `rt|${route.id}|${owned ? 1 : 0}|${activeFare.toFixed(2)}|${demandMultPct}|${outQueue?.waitingPassengers ?? 0}|${retQueue?.waitingPassengers ?? 0}|${rs?.passengersServedToday ?? 0}|${rs?.abandonedToday ?? 0}|${cong?.severity ?? 'free'}|${Math.floor(cash)}|${this.routeOverlayEnabled}|` +
         snapshot.fleet
-          .map((v) => `${v.id}:${v.assignedRouteId}:${v.status}:${v.routeDirection}:${v.awaitingDispatch ? 1 : 0}`)
+          .map((v) => `${v.id}:${v.assignedRouteId}:${v.status}:${v.routeDirection}:${v.awaitingDispatch ? 1 : 0}:${v.passengersOnBoard}`)
           .join(',');
       if (key === this.lastInspectorKey) return;
       this.lastInspectorKey = key;
@@ -940,6 +1021,9 @@ export class GameHud {
           ...retPath.edges.map((e) => e.roadName),
         ])
       ).slice(0, 5);
+
+      const canLowerFare = activeFare > route.minFare + 0.01;
+      const canRaiseFare = activeFare < route.maxFare - 0.01;
 
       this.inspectorEl.classList.remove('hidden');
       this.inspectorEl.innerHTML = `
@@ -959,7 +1043,9 @@ export class GameHud {
             <span class="status-pill ${owned ? 'status-boarding' : ''}" data-testid="route-ownership-badge">
               ${owned ? 'Owned Corridor' : 'Available to Acquire'}
             </span>
-            <span class="route-tag">${route.demandTier} Demand</span>
+            <span class="route-tag cong-${cong?.severity ?? 'free'}" data-testid="route-congestion-badge">
+              ${formatCongestionLabel(cong?.severity ?? 'free')} (${Math.round((cong?.congestionIndex ?? 0) * 100)}%)
+            </span>
           </div>
 
           <p class="route-desc">${route.corridorCharacter}</p>
@@ -969,12 +1055,39 @@ export class GameHud {
             <div class="corridor-streets-list">${streetChain.join(' · ')}</div>
           </div>
 
-          <div class="route-specs-grid">
-            <div class="stat-cell"><span>Distance</span><strong>${route.distanceKm} km</strong></div>
-            <div class="stat-cell"><span>Base Fare</span><strong>US$${route.baseFare.toFixed(2)}</strong></div>
-            <div class="stat-cell"><span>Fare Band</span><strong>$${route.minFare.toFixed(2)}–$${route.maxFare.toFixed(2)}</strong></div>
-            <div class="stat-cell"><span>Daily Fee</span><strong>US$${route.rankFeePerDay}/d</strong></div>
+          <div class="route-specs-grid" data-testid="route-transport-metrics">
+            <div class="stat-cell"><span>Demand Rate</span><strong>${combinedDemandHr} pax/hr</strong></div>
+            <div class="stat-cell"><span>Queues (CBD / Sub)</span><strong>${outQueue?.waitingPassengers ?? 0} / ${retQueue?.waitingPassengers ?? 0}</strong></div>
+            <div class="stat-cell"><span>Travel Time</span><strong>${(cong?.estimatedOneWaySimMinutes ?? 0).toFixed(1)}m <small>(base ${(cong?.baselineOneWaySimMinutes ?? 0).toFixed(1)}m)</small></strong></div>
+            <div class="stat-cell"><span>Avg Wait / Aband.</span><strong>${avgCorridorWait}m · ${rs?.abandonedToday ?? 0}</strong></div>
+            <div class="stat-cell"><span>Served / Trips</span><strong>${rs?.passengersServedToday ?? 0}p · ${rs?.tripsCompleted ?? 0}t</strong></div>
+            <div class="stat-cell"><span>Revenue Today</span><strong class="pos">+US$${(rs?.revenueToday ?? 0).toFixed(2)}</strong></div>
           </div>
+
+          ${
+            owned
+              ? `
+                <div class="fare-control-box" data-testid="route-fare-controls">
+                  <div class="fare-control-head">
+                    <span>Corridor Fare <small>(Band $${route.minFare.toFixed(2)}–$${route.maxFare.toFixed(2)})</small></span>
+                    <span class="fare-elasticity-pill" data-testid="route-demand-mult">Demand ${demandMultPct}%</span>
+                  </div>
+                  <div class="fare-control-row">
+                    <button class="mini-jump-btn" id="btn-fare-down" data-testid="btn-fare-down" ${!canLowerFare ? 'disabled' : ''}>−$0.25</button>
+                    <strong class="fare-current-val" data-testid="route-active-fare">US$${activeFare.toFixed(2)}</strong>
+                    <button class="mini-jump-btn" id="btn-fare-up" data-testid="btn-fare-up" ${!canRaiseFare ? 'disabled' : ''}>+$0.25</button>
+                  </div>
+                </div>
+              `
+              : `
+                <div class="route-specs-grid">
+                  <div class="stat-cell"><span>Distance</span><strong>${route.distanceKm} km</strong></div>
+                  <div class="stat-cell"><span>Base Fare</span><strong>US$${route.baseFare.toFixed(2)}</strong></div>
+                  <div class="stat-cell"><span>Fare Band</span><strong>$${route.minFare.toFixed(2)}–$${route.maxFare.toFixed(2)}</strong></div>
+                  <div class="stat-cell"><span>Daily Fee</span><strong>US$${route.rankFeePerDay}/d</strong></div>
+                </div>
+              `
+          }
 
           ${
             !owned
@@ -1091,6 +1204,12 @@ export class GameHud {
         .querySelector('#btn-acquire-route')
         ?.addEventListener('click', () => this.callbacks.onAcquireRoute(route.id));
       this.inspectorEl
+        .querySelector('#btn-fare-down')
+        ?.addEventListener('click', () => this.callbacks.onAdjustRouteFare(route.id, 'down'));
+      this.inspectorEl
+        .querySelector('#btn-fare-up')
+        ?.addEventListener('click', () => this.callbacks.onAdjustRouteFare(route.id, 'up'));
+      this.inspectorEl
         .querySelector('#btn-inspector-toggle-overlay')
         ?.addEventListener('click', () => this.callbacks.onToggleRouteOverlay());
       this.inspectorEl
@@ -1123,17 +1242,20 @@ export class GameHud {
       const nextSpec = getNextRankUpgradeSpec(rank.level);
       const canAfford = nextSpec ? snapshot.company.finances.cash >= nextSpec.upgradeCost : false;
 
+      const stats = snapshot.cityTransportStats;
+      const rankCongPct = Math.round(snapshot.congestion.rankCongestionIndex * 100);
       const key =
-        `r|L${rank.level}|${rank.dailyDepartures}|${Math.floor(snapshot.company.finances.cash)}|` +
+        `r|L${rank.level}|${rank.dailyDepartures}|${Math.floor(snapshot.company.finances.cash)}|${stats.rankWaitingPassengers}|${stats.totalAbandonedPassengers}|${rankCongPct}|` +
         rank.bays
           .map((b) => `${b.bayNumber}:${Math.floor(b.waitingPassengers)}:${b.occupiedByVehicleId ?? ''}`)
           .join(',');
       if (key === this.lastInspectorKey) return;
       this.lastInspectorKey = key;
 
-      const totalWaiting = Math.floor(
-        rank.bays.reduce((sum, b) => sum + b.waitingPassengers, 0)
-      );
+      const totalWaiting = stats.rankWaitingPassengers;
+      const rankAbandoned = snapshot.queueSummaries
+        .filter((q) => q.direction === 'outbound')
+        .reduce((sum, q) => sum + q.abandonedToday, 0);
 
       this.inspectorEl.classList.remove('hidden');
       this.inspectorEl.innerHTML = `
@@ -1172,26 +1294,47 @@ export class GameHud {
               : `<div class="rank-max-badge">Major Harare Terminal Fully Upgraded (Level 3)</div>`
           }
 
-          <div class="stats-mini-grid">
-            <div class="stat-cell"><span>Waiting Commuters</span><strong>${totalWaiting}</strong></div>
-            <div class="stat-cell"><span>Departures Today</span><strong>${rank.dailyDepartures}</strong></div>
+          <div class="stats-mini-grid" data-testid="rank-queue-metrics">
+            <div class="stat-cell"><span>Waiting at Rank</span><strong>${totalWaiting} pax</strong></div>
+            <div class="stat-cell"><span>Avg / Max Wait</span><strong>${stats.averageWaitSimMinutes.toFixed(1)}m / ${stats.longestRankWaitSimMinutes.toFixed(1)}m</strong></div>
+            <div class="stat-cell"><span>Departures / Aband.</span><strong>${rank.dailyDepartures} · ${rankAbandoned}</strong></div>
+            <div class="stat-cell"><span>Rank Load</span><strong>${rankCongPct}%</strong></div>
           </div>
 
           <div class="bay-list">
             ${rank.bays
               .map((bay) => {
-                const assignedKombi = snapshot.fleet.find(
-                  (v) => v.assignedBayNumber === bay.bayNumber
+                const bayNodeId = `cbd_bay_${bay.bayNumber}`;
+                const bayQueues = snapshot.queueSummaries.filter(
+                  (q) => q.direction === 'outbound' && q.originNodeId === bayNodeId
                 );
-                const occupied = Boolean(bay.occupiedByVehicleId);
+                const bayBreakdown = bayQueues
+                  .filter((q) => snapshot.routeStates.some((rs) => rs.routeId === q.routeId && rs.owned))
+                  .map((q) => {
+                    const r = getRouteById(q.routeId);
+                    const destShort = r?.destinationName.split(' ')[0] ?? q.routeId;
+                    return `${destShort}: ${q.waitingPassengers} (${q.averageWaitSimMin.toFixed(0)}m)`;
+                  });
+                const boardingKombi = bay.occupiedByVehicleId
+                  ? snapshot.fleet.find((v) => v.id === bay.occupiedByVehicleId)
+                  : undefined;
+                const assignedKombi =
+                  boardingKombi ??
+                  snapshot.fleet.find((v) => v.assignedBayNumber === bay.bayNumber);
+                const occupied = Boolean(boardingKombi);
                 return `
                   <div class="bay-card ${occupied ? 'bay-occupied' : ''}">
                     <div class="bay-top">
                       <strong>${bay.label}</strong>
                       <span class="bay-queue">${Math.floor(bay.waitingPassengers)} queued</span>
                     </div>
+                    ${
+                      bayBreakdown.length > 0
+                        ? `<div class="bay-dest-breakdown">${bayBreakdown.join(' · ')}</div>`
+                        : ''
+                    }
                     <div class="bay-bottom">
-                      <span>${occupied ? 'Kombi Boarding Now' : assignedKombi ? `${assignedKombi.name} en route` : 'Open Bay'}</span>
+                      <span>${occupied ? `${boardingKombi!.name} boarding (${boardingKombi!.passengersOnBoard}/${boardingKombi!.capacity})` : assignedKombi ? `${assignedKombi.name} en route` : 'Open Bay'}</span>
                       ${
                         assignedKombi
                           ? `<button class="mini-jump-btn" data-jump-kombi="${assignedKombi.id}">Inspect</button>`
@@ -1313,4 +1456,28 @@ function formatPeriodLabel(period: SimulationSnapshot['timePeriod']): string {
     case 'night':
       return 'NIGHT SHIFT';
   }
+}
+
+function formatCongestionLabel(
+  severity: SimulationSnapshot['congestion']['citySeverity']
+): string {
+  switch (severity) {
+    case 'severe':
+      return 'Severe';
+    case 'heavy':
+      return 'Heavy';
+    case 'moderate':
+      return 'Moderate';
+    default:
+      return 'Free Flow';
+  }
+}
+
+function formatVehicleShortStatus(status: string, awaitingDispatch: boolean): string {
+  if (status === 'maintenance') return 'Maintenance';
+  if (status === 'broken_down') return 'Breakdown';
+  if (awaitingDispatch || status === 'idle') return 'Awaiting';
+  if (status === 'boarding') return 'Boarding';
+  if (status === 'alighting') return 'Alighting';
+  return 'In Transit';
 }

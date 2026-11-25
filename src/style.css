@@ -2490,3 +2490,156 @@ body,
   padding: 2px 6px;
   border-radius: var(--ke-radius-xs);
 }
+
+/* --- KE-D3 PASSENGER DEMAND, MANIFEST, FARE ELASTICITY & CONGESTION UI (KE-VD1 Compliant) --- */
+.city-transport-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.city-transport-strip > div {
+  background: var(--ke-ivory-bright);
+  border: 1px solid var(--ke-border-light);
+  border-radius: var(--ke-radius-xs);
+  padding: 6px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.city-transport-strip span {
+  font-size: 12px;
+  color: var(--ke-text-on-light-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.city-transport-strip strong {
+  font-family: var(--ke-font-mono);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ke-text-on-light);
+}
+
+.cong-free {
+  color: var(--ke-status-positive-ink) !important;
+}
+
+.cong-moderate {
+  color: var(--ke-status-warning-ink) !important;
+}
+
+.cong-heavy {
+  color: var(--ke-terracotta) !important;
+}
+
+.cong-severe {
+  color: var(--ke-status-danger) !important;
+}
+
+.manifest-breakdown {
+  background: var(--ke-ivory-soft);
+  border: 1px solid var(--ke-border-light);
+  border-radius: var(--ke-radius-xs);
+  padding: 6px 8px;
+  font-size: 12px;
+  color: var(--ke-text-on-light-secondary);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.manifest-breakdown b {
+  color: var(--ke-text-on-light);
+}
+
+.manifest-left-behind {
+  color: var(--ke-terracotta-deep);
+  font-weight: 600;
+}
+
+.transfer-pill {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: var(--ke-radius-xs);
+  font-family: var(--ke-font-mono);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.transfer-pill.boarding {
+  background: var(--ke-green-tint);
+  color: var(--ke-green-deep);
+}
+
+.transfer-pill.alighting {
+  background: var(--ke-amber-tint);
+  color: var(--ke-status-warning-ink);
+}
+
+.fare-control-box {
+  background: var(--ke-ivory-bright);
+  border: 1px solid var(--ke-border-light-strong);
+  border-left: 4px solid var(--ke-amber);
+  border-radius: var(--ke-radius-sm);
+  padding: 10px 12px;
+  margin-bottom: 12px;
+}
+
+.fare-control-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ke-text-on-light);
+}
+
+.fare-control-head small {
+  font-weight: 400;
+  color: var(--ke-text-on-light-muted);
+}
+
+.fare-elasticity-pill {
+  font-family: var(--ke-font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: var(--ke-radius-xs);
+  background: var(--ke-charcoal);
+  color: var(--ke-amber);
+}
+
+.fare-control-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.fare-current-val {
+  font-family: var(--ke-font-mono);
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--ke-text-on-light);
+}
+
+.bay-dest-breakdown {
+  font-size: 12px;
+  color: var(--ke-text-on-light-secondary);
+  font-family: var(--ke-font-mono);
+  margin: 4px 0;
+}
+
+@media (max-width: 860px) {
+  .city-transport-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

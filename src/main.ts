@@ -61,6 +61,8 @@ declare global {
       acquireRoute: (routeId: string) => boolean;
       assignVehicleToRoute: (vehicleId: string, routeId: string, dispatch?: boolean) => boolean;
       dispatchVehicle: (vehicleId: string) => boolean;
+      setRouteFare: (routeId: string, fare: number) => boolean;
+      adjustRouteFare: (routeId: string, direction: 'up' | 'down') => boolean;
       setRouteOverlayEnabled: (enabled: boolean) => void;
       setPerfOverlayVisible: (visible: boolean) => void;
       getRenderDiagnostics: () => ReturnType<HarareThreeScene['getRenderDiagnostics']>;
@@ -153,6 +155,11 @@ class KombiEmpireApp {
       onDispatchVehicle: (vehicleId) => {
         const res = this.engine.dispatchVehicle(vehicleId);
         this.hud.showToast(res.ok ? res.message : (res.error ?? 'Unable to dispatch vehicle'));
+        this.forceHudUpdate();
+      },
+      onAdjustRouteFare: (routeId, direction) => {
+        const res = this.engine.adjustRouteFareByStep(routeId, direction);
+        this.hud.showToast(res.ok ? res.message : (res.error ?? 'Unable to adjust fare'));
         this.forceHudUpdate();
       },
       onToggleRouteOverlay: () => {
@@ -734,6 +741,16 @@ class KombiEmpireApp {
       },
       dispatchVehicle: (vehicleId) => {
         const res = this.engine.dispatchVehicle(vehicleId);
+        this.forceHudUpdate();
+        return res.ok;
+      },
+      setRouteFare: (routeId, fare) => {
+        const res = this.engine.setRouteFare(routeId, fare);
+        this.forceHudUpdate();
+        return res.ok;
+      },
+      adjustRouteFare: (routeId, direction) => {
+        const res = this.engine.adjustRouteFareByStep(routeId, direction);
         this.forceHudUpdate();
         return res.ok;
       },
