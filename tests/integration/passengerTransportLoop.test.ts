@@ -184,4 +184,49 @@ describe('KE-D3 Full End-to-End Passenger Transport & Economic Integration', () 
       beforeSnap.cityTransportStats.totalWaitingPassengers
     );
   });
+
+  it('KE-D3 Re-Audit: verifies healthy profitable starter economy, 1x vs 4x speed equivalence, and zero drift on breakdowns/sales', () => {
+    // 1. Starter Economy 1-Day Viability Check (must be profitable without abandonment/reputation death spiral)
+    const eco = new SimulationEngine({ seed: 2026 });
+    const startCash = eco.getCompany().finances.cash;
+    eco.setSpeed(4);
+    // Run 14 simulated hours (840 sim min = 35 real sec at 4x = 350 ticks of 0.1s)
+    for (let i = 0; i < 350; i += 1) {
+      eco.tick(0.1);
+    }
+    const midSnap = eco.getSnapshot();
+    expect(eco.verifyPassengerConservation().valid).toBe(true);
+    expect(midSnap.company.finances.totalTripsToday).toBeGreaterThanOrEqual(10);
+    expect(midSnap.company.finances.dailyRevenue).toBeGreaterThan(350);
+    expect(midSnap.company.finances.cash).toBeGreaterThan(startCash + 150);
+    expect(midSnap.company.reputation).toBeGreaterThanOrEqual(50);
+
+    // 2. 1x vs 4x speed deterministic consistency via <= 1.0 sim-min substepping
+    const slowEng = new SimulationEngine({ seed: 9191 });
+    const fastEng = new SimulationEngine({ seed: 9191 });
+    slowEng.setSpeed(1); // 0.1s * 6 = 0.6 sim min/tick -> 80 ticks = 48 sim min
+    fastEng.setSpeed(4); // 0.1s * 24 = 2.4 sim min/tick -> 20 ticks = 48 sim min
+    for (let i = 0; i < 80; i += 1) slowEng.tick(0.1);
+    for (let i = 0; i < 20; i += 1) fastEng.tick(0.1);
+    expect(slowEng.verifyPassengerConservation().valid).toBe(true);
+    expect(fastEng.verifyPassengerConservation().valid).toBe(true);
+    expect(Math.abs(slowEng.getCompany().finances.cash - fastEng.getCompany().finances.cash)).toBeLessThan(15);
+
+    // 3. Breakdown, Maintenance, Reassignment & Vehicle Sale preserve 100% conservation & zero fare duplication
+    const ops = new SimulationEngine({ seed: 4040 });
+    ops.setSpeed(2);
+    for (let i = 0; i < 20; i += 1) ops.tick(0.1);
+    const cashBeforeBreakdown = ops.getCompany().finances.cash;
+    const brk = ops.triggerVehicleBreakdown('kombi-1', 'Radiator hose leak');
+    expect(brk.ok).toBe(true);
+    expect(ops.getVehicleById('kombi-1')?.status).toBe('broken_down');
+    expect(ops.getCompany().finances.cash).toBe(cashBeforeBreakdown); // No fake revenue or double loss
+    expect(ops.verifyPassengerConservation().valid).toBe(true);
+
+    expect(ops.setVehicleMaintenance('kombi-2', true).ok).toBe(true);
+    expect(ops.verifyPassengerConservation().valid).toBe(true);
+
+    expect(ops.sellVehicle('kombi-1').ok).toBe(true);
+    expect(ops.verifyPassengerConservation().valid).toBe(true);
+  });
 });

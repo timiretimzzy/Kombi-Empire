@@ -231,16 +231,22 @@ export function getCorridorPeriodMultiplier(
 export const TRANSPORT_SIM_CONFIG = {
   /** Fixed simulation cadence (in sim minutes) for deterministic demand cohort generation */
   demandGenerationIntervalSimMinutes: 2.0,
+  /** Maximum deterministic substep (sim minutes) per engine tick so 1x/2x/4x speeds behave identically */
+  maxSubstepSimMinutes: 1.0,
+  /** World road-graph speed scale calibrating 18x18 compact Harare diorama tiles to realistic 15-40 min trips */
+  roadSpeedScale: 2.15,
+  /** Share of corridor baseDemandPerHour arriving per travel direction (balanced for 1-3 kombis/corridor) */
+  directionalBaseDemandShare: 0.28,
   /** Boarding time per passenger (sim minutes) at 1.0x rank & crew speed */
-  baseBoardingSimMinutesPerPax: 0.52,
+  baseBoardingSimMinutesPerPax: 0.45,
   /** Alighting time per passenger (sim minutes) at destination terminal or CBD bay */
-  baseAlightingSimMinutesPerPax: 0.34,
+  baseAlightingSimMinutesPerPax: 0.28,
   /** Minimum turnaround safety check & bay alignment dwell at suburban terminal (sim min) */
-  terminalTurnaroundPrepSimMinutes: 1.5,
+  terminalTurnaroundPrepSimMinutes: 1.2,
   /** Maximum wait dwell (sim min) at a rank/terminal when not yet full before departing */
-  maxBoardingDwellSimMinutes: 14.0,
+  maxBoardingDwellSimMinutes: 12.0,
   /** Grace dwell (sim min) when queue is completely empty before departing with empty/partial load */
-  emptyQueueDwellSimMinutes: 5.0,
+  emptyQueueDwellSimMinutes: 4.0,
   /** Smoothing time constant (sim minutes) for market perceived fare elasticity */
   fareElasticityResponseSimMinutes: 24.0,
   /** Bounds for fare elasticity demand multiplier */

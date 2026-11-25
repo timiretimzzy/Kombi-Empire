@@ -593,6 +593,30 @@ export class SimulationEngine {
     return res;
   }
 
+  public triggerVehicleBreakdown(
+    vehicleId: string,
+    reason: string = 'Mechanical breakdown on route'
+  ): RouteActionResult<{ vehicleId: string; passengersReturned: number }> {
+    const vehicle = this.getVehicleById(vehicleId);
+    if (!vehicle) {
+      return { ok: false, cost: 0, message: '', error: 'Vehicle not found.' };
+    }
+    const returned = returnVehiclePassengersToOriginQueues(this.passengerState, vehicle);
+    vehicle.status = 'broken_down';
+    vehicle.awaitingDispatch = false;
+    vehicle.condition = Math.max(15, roundCurrency(vehicle.condition - 12));
+    for (const bay of this.rank.bays) {
+      if (bay.occupiedByVehicleId === vehicleId) {
+        bay.occupiedByVehicleId = null;
+      }
+    }
+    this.syncRankBayCountersFromQueues();
+    this.congestion = this.recomputeCongestion();
+    const msg = `${vehicle.name} broke down (${reason}). ${returned > 0 ? `${returned} passengers safely returned to rank queue.` : 'No passengers aboard.'}`;
+    this.pushNotification('operations', msg);
+    return { ok: true, cost: 0, message: msg, data: { vehicleId, passengersReturned: returned } };
+  }
+
   public setVehicleMaintenance(
     vehicleId: string,
     inMaintenance: boolean
@@ -1077,7 +1101,8 @@ export class SimulationEngine {
   }
 
   /**
-   * Advances simulation deterministically by `dtRealSeconds`.
+   * Advances simulation deterministically by `dtRealSeconds`, substepping in fixed <= 1.0 sim-minute
+   * quanta so 1x, 2x, and 4x speeds produce consistent boarding, patience, congestion & financial outcomes.
    */
   public tick(dtRealSeconds: number): void {
     const safeDt = Math.max(0, Math.min(0.25, dtRealSeconds));
@@ -1087,9 +1112,27 @@ export class SimulationEngine {
       return;
     }
 
-    const dtSim = tickRes.deltaSimMinutes;
+    const totalDtSim = tickRes.deltaSimMinutes;
     const period = tickRes.period;
+    const maxStep = TRANSPORT_SIM_CONFIG.maxSubstepSimMinutes;
+    let remaining = totalDtSim;
 
+    while (remaining > 1e-9) {
+      const dtSim = Math.min(maxStep, remaining);
+      remaining -= dtSim;
+      this.stepSimulationQuanta(dtSim, period);
+    }
+
+    // Advance ambient Harare pedestrians
+    this.tickPedestrians(safeDt * this.clock.getSpeed());
+
+    // End-of-day ledger settlement on rollover
+    if (tickRes.dayRolledOver) {
+      this.settleOperatingDay();
+    }
+  }
+
+  private stepSimulationQuanta(dtSim: number, period: ReturnType<GameClock['getTimePeriod']>): void {
     // 0. Advance active construction sites -> operational
     const completedStructures = tickStructuresConstruction(this.placedStructures, dtSim);
     for (const done of completedStructures) {
@@ -1147,14 +1190,6 @@ export class SimulationEngine {
     // 4. Refresh CBD bay counters & congestion after vehicle transitions
     this.syncRankBayCountersFromQueues();
     this.congestion = this.recomputeCongestion();
-
-    // 5. Advance ambient Harare pedestrians
-    this.tickPedestrians(safeDt * this.clock.getSpeed());
-
-    // 6. End-of-day ledger settlement on rollover
-    if (tickRes.dayRolledOver) {
-      this.settleOperatingDay();
-    }
   }
 
   private tickVehicle(
@@ -1340,7 +1375,10 @@ export class SimulationEngine {
       TRANSPORT_SIM_CONFIG.congestion.minSpeedMultiplier,
       segSpeedMult * 0.65 + corridorSpeedMult * 0.35
     );
-    const effectiveSpeed = vehicle.speedTilesPerSimMin * combinedSpeedMult;
+    const effectiveSpeed =
+      vehicle.speedTilesPerSimMin *
+      TRANSPORT_SIM_CONFIG.roadSpeedScale *
+      combinedSpeedMult;
 
     const step = advanceAlongRoadPolyline(
       activePath.polyline,

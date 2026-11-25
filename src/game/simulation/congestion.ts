@@ -182,7 +182,7 @@ export function computeNetworkCongestion(params: {
 
   // 3. Aggregate per-corridor congestion & travel-time impact across outbound + return segments
   const corridors: Record<string, CorridorCongestionSummary> = {};
-  const nominalVehicleSpeed = 0.56; // Reference H200 cruise tiles/sim-min
+  const nominalVehicleSpeed = 0.56 * TRANSPORT_SIM_CONFIG.roadSpeedScale; // Reference H200 calibrated cruise tiles/sim-min
 
   for (const route of routes) {
     const outPath = resolveRouteDirectionalPath(route, 'outbound', graph);

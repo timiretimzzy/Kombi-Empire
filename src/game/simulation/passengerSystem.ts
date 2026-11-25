@@ -254,8 +254,9 @@ export function computeCorridorHourlyDemandRate(params: {
   const waitDeterrence = Math.max(0.45, Math.min(1.0, 1.08 - waitRatio * 0.42));
 
   const competitionShare = 1 - route.competitionLevel * 0.32;
-  // Split total corridor baseDemandPerHour across both travel directions (~55% weight each before directional curve)
-  const directionalBase = route.baseDemandPerHour * 0.58;
+  // Split corridor baseDemandPerHour cleanly across both travel directions using calibrated share
+  const directionalBase =
+    route.baseDemandPerHour * TRANSPORT_SIM_CONFIG.directionalBaseDemandShare;
 
   const hourly =
     directionalBase *
