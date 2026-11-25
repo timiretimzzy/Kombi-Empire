@@ -3,7 +3,7 @@ import type { GridPoint } from '../../../simulation/types';
 import { gridToWorld3D, world3DToGrid } from '../coords';
 
 export interface SelectionState3D {
-  kind: 'vehicle' | 'rank' | 'structure' | null;
+  kind: 'vehicle' | 'rank' | 'structure' | 'route' | null;
   id: string | null;
 }
 

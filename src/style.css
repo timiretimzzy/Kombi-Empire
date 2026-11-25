@@ -505,17 +505,100 @@ body,
   font-weight: 700;
 }
 
-/* Route Corridor Rows */
+/* Route Corridor Rows & KE-D2 Network Management UI */
+.network-summary-strip {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.network-summary-strip > div {
+  padding: 7px 8px;
+  border-radius: var(--ke-radius-sm);
+  background: var(--ke-ivory-bright);
+  border: 1px solid var(--ke-border-light);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.network-summary-strip span {
+  font-size: var(--ke-text-meta);
+  font-weight: 600;
+  color: var(--ke-text-on-light-muted);
+}
+
+.network-summary-strip strong {
+  font-family: var(--ke-font-mono);
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ke-text-on-light);
+}
+
+.route-overlay-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding: 6px 8px;
+  border-radius: var(--ke-radius-sm);
+  background: var(--ke-ivory-soft);
+  border: 1px solid var(--ke-border-light);
+}
+
+.route-legend-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--ke-text-meta);
+  font-weight: 600;
+  color: var(--ke-text-on-light-secondary);
+}
+
+.legend-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  margin-left: 4px;
+}
+
+.legend-dot:first-child {
+  margin-left: 0;
+}
+
+.mini-jump-btn.overlay-on {
+  background: var(--ke-green);
+  border-color: var(--ke-green-deep);
+  color: var(--ke-ivory-bright);
+}
+
 .route-card {
-  padding: 12px 10px;
+  width: 100%;
+  text-align: left;
+  padding: 11px 10px;
+  border: none;
   border-bottom: 1px solid var(--ke-border-light);
   border-left: 4px solid var(--ke-concrete);
   background: transparent;
+  color: var(--ke-text-on-light);
+  font-family: var(--ke-font-body);
 }
 
-.route-card.route-active {
-  border-left-color: var(--ke-terracotta);
-  background: rgba(250, 245, 234, 0.55);
+.route-card.route-selectable {
+  cursor: pointer;
+  transition: background var(--ke-dur-fast) var(--ke-ease);
+}
+
+.route-card.route-selectable:hover,
+.route-card.selected {
+  background: var(--ke-ivory-bright);
+}
+
+.route-card.selected {
+  box-shadow: inset 0 0 0 1px var(--ke-charcoal);
 }
 
 .route-card-head {
@@ -527,9 +610,16 @@ body,
 
 .route-card-head strong {
   font-family: var(--ke-font-display);
-  font-size: var(--ke-text-section);
+  font-size: 18px;
   font-weight: 800;
   color: var(--ke-text-on-light);
+}
+
+.route-endpoints {
+  margin-top: 2px;
+  font-size: var(--ke-text-meta);
+  font-weight: 600;
+  color: var(--ke-text-on-light-secondary);
 }
 
 .route-badge {
@@ -538,15 +628,166 @@ body,
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
-  padding: 2px 7px;
+  padding: 2px 8px;
   border-radius: var(--ke-radius-xs);
   background: var(--ke-terracotta);
   color: var(--ke-ivory-bright);
 }
 
-.route-planned .route-badge {
-  background: var(--ke-ivory-muted);
+.route-badge.badge-owned {
+  background: var(--ke-green);
+  color: var(--ke-ivory-bright);
+}
+
+.route-badge.badge-available {
+  background: var(--ke-terracotta);
+  color: var(--ke-ivory-bright);
+  font-family: var(--ke-font-mono);
+  font-size: 12px;
+}
+
+.route-foot-meta {
+  margin-top: 6px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: var(--ke-text-meta);
+  color: var(--ke-text-on-light-muted);
+}
+
+.route-inspect-hint {
+  font-weight: 700;
+  color: var(--ke-terracotta-deep);
+}
+
+.corridor-streets-box {
+  padding: 8px 10px;
+  margin-bottom: 10px;
+  border-radius: var(--ke-radius-sm);
+  background: var(--ke-ivory-soft);
+  border-left: 3px solid var(--ke-charcoal);
+}
+
+.corridor-streets-label {
+  display: block;
+  font-size: var(--ke-text-meta);
+  font-weight: 700;
   color: var(--ke-text-on-light-secondary);
+}
+
+.corridor-streets-list {
+  margin-top: 3px;
+  font-size: var(--ke-text-meta);
+  font-weight: 600;
+  color: var(--ke-text-on-light);
+  line-height: 1.35;
+}
+
+.route-specs-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+  margin-bottom: 12px;
+}
+
+.route-fleet-section {
+  margin-bottom: 12px;
+}
+
+.route-section-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 6px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--ke-border-light);
+}
+
+.route-section-head h4 {
+  font-family: var(--ke-font-display);
+  font-size: var(--ke-text-section);
+  font-weight: 800;
+  text-transform: uppercase;
+  color: var(--ke-text-on-light);
+}
+
+.route-section-head span {
+  font-family: var(--ke-font-mono);
+  font-size: var(--ke-text-meta);
+  font-weight: 700;
+  color: var(--ke-text-on-light-secondary);
+}
+
+.route-empty-note {
+  font-size: var(--ke-text-desc);
+  color: var(--ke-text-on-light-muted);
+  padding: 6px 0;
+}
+
+.route-fleet-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.route-vehicle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--ke-radius-sm);
+  background: var(--ke-ivory-bright);
+  border: 1px solid var(--ke-border-light);
+}
+
+.rv-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.rv-main strong {
+  font-family: var(--ke-font-display);
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--ke-text-on-light);
+}
+
+.rv-main span {
+  font-size: var(--ke-text-meta);
+  color: var(--ke-text-on-light-secondary);
+}
+
+.rv-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.mini-dispatch-btn {
+  padding: 5px 10px;
+  border-radius: var(--ke-radius-xs);
+  border: 1px solid var(--ke-amber-deep);
+  border-bottom: 2px solid var(--ke-amber-deep);
+  background: var(--ke-amber);
+  color: var(--ke-action-primary-text);
+  font-family: var(--ke-font-display);
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.mini-dispatch-btn:hover:not(:disabled) {
+  background: var(--ke-amber-hover);
+}
+
+.mini-dispatch-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .route-desc {

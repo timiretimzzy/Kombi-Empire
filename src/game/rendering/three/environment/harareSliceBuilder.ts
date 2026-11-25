@@ -12,14 +12,16 @@ export interface BuiltEnvironmentRefs {
 }
 
 /**
- * Assembles the Harare Vertical Slice static urban surroundings from authored Blender GLB models,
- * batched via `buildBatchedStaticEnvironment` for ultra-low draw calls (< 20 DC for all 40+ static assets):
- * - 3 visually distinct Harare commercial buildings + perimeter district architecture
- * - Mbare Musika market stalls, striped vendor umbrellas, refined blooming jacaranda trees,
- *   acacia trees, street lamps with evening point-light pools, Harare billboard & road signs.
+ * Assembles the extended 5-Corridor Harare urban surroundings from authored Blender GLB models,
+ * batched via `buildBatchedStaticEnvironment` for ultra-low draw calls (< 20 DC total):
+ * - CBD Core: Zambezi House, Chinhoyi Hardware, Sunrise Bakery, Central Rank interchange
+ * - Mbare Musika (South-Central): Dense open-air market stalls, umbrellas & wholesale shops
+ * - Avondale (North): Leafy jacaranda avenue & established commercial plaza
+ * - Warren Park (West): Western residential/commuter frontage along Bulawayo Rd & Warren Park Way
+ * - Glen View (South-West): Residential & industrial blocks along Willowvale / High Glen Rd
+ * - Chitungwiza (South-East): Seke Highway suburban blocks & Makoni turnaround corridor
  *
- * Note: The Central Commuter Rank (Level 1 / 2 / 3) and player-built structures are dynamically
- * mounted by `ConstructionRenderer3D` so upgrades & builds visibly transform the world live.
+ * Every placement is verified collision-free against all 5 road corridors and open player build plots (9..12, 10..12).
  */
 export function buildHarareSliceEnvironment(
   scene: THREE.Scene,
@@ -42,22 +44,41 @@ export function buildHarareSliceEnvironment(
     });
   };
 
-  // --- 1. THREE DISTINCT HERO COMMERCIAL BUILDINGS ---
+  // --- 1. CBD CORE HERO COMMERCIAL BUILDINGS (x=4..13, y=4..6) ---
   queueModel('bldgZambeziHouse', 8.8, 4.95, { elev: 0.16, rotYDeg: 0, scale: 0.96 });
   queueModel('bldgChinhoyiHardware', 5.2, 5.1, { elev: 0.16, rotYDeg: 0, scale: 0.88 });
   queueModel('bldgSunriseBakery', 12.25, 5.3, { elev: 0.16, rotYDeg: 0, scale: 0.88 });
 
-  // --- Supporting Harare District Framing Buildings ---
-  queueModel('bldgZambeziHouse', 15.8, 5.6, { elev: 0.16, rotYDeg: -90, scale: 0.78 });
-  queueModel('bldgChinhoyiHardware', 1.4, 5.4, { elev: 0.16, rotYDeg: 90, scale: 0.82 });
-  queueModel('bldgSunriseBakery', 15.6, 11.4, { elev: 0.16, rotYDeg: -90, scale: 0.86 });
-  queueModel('bldgChinhoyiHardware', 1.5, 11.2, { elev: 0.16, rotYDeg: 90, scale: 0.84 });
-  queueModel('bldgSunriseBakery', 6.4, 15.8, { elev: 0.16, rotYDeg: 180, scale: 0.90 });
-  queueModel('bldgChinhoyiHardware', 11.4, 15.9, { elev: 0.16, rotYDeg: 180, scale: 0.86 });
-  queueModel('bldgChinhoyiHardware', 5.5, 1.4, { elev: 0.16, rotYDeg: 0, scale: 0.84 });
-  queueModel('bldgSunriseBakery', 12.2, 1.5, { elev: 0.16, rotYDeg: 0, scale: 0.88 });
+  // --- 2. AVONDALE NORTH CORRIDOR (Leafy commercial plaza, clear of x=9..14, y=1 & x=9, y=1..3) ---
+  queueModel('bldgChinhoyiHardware', 5.6, 1.4, { elev: 0.16, rotYDeg: 0, scale: 0.82 });
+  queueModel('bldgSunriseBakery', 11.8, 2.48, { elev: 0.16, rotYDeg: 0, scale: 0.56 });
+  queueModel('bldgZambeziHouse', 16.4, 2.0, { elev: 0.16, rotYDeg: -90, scale: 0.66 });
+  queueModel('structShelter', 8.45, 1.5, { elev: 0.16, rotYDeg: 90, scale: 0.68 }); // Avondale Terminal stop shelter
 
-  // --- 2. MBARE MUSIKA MARKET STALLS & STRIPED VENDOR UMBRELLAS (West half of inner block; East half kept open for player construction!) ---
+  // --- 3. WARREN PARK WEST CORRIDOR (Residential & commuter strip clear of x=1 road & y=3/8) ---
+  queueModel('bldgSunriseBakery', 2.48, 5.3, { elev: 0.16, rotYDeg: 90, scale: 0.52 });
+  queueModel('bldgChinhoyiHardware', 0.42, 5.4, { elev: 0.16, rotYDeg: 90, scale: 0.56 });
+  queueModel('structShelter', 2.4, 6.8, { elev: 0.16, rotYDeg: -90, scale: 0.65 }); // Warren Park D stop shelter
+
+  // --- 4. GLEN VIEW SOUTH-WEST CORRIDOR (Industrial & residential blocks clear of x=1, x=3, y=14, y=16) ---
+  queueModel('bldgChinhoyiHardware', 2.48, 10.6, { elev: 0.16, rotYDeg: 90, scale: 0.54 });
+  queueModel('bldgSunriseBakery', 2.48, 12.5, { elev: 0.16, rotYDeg: 90, scale: 0.52 });
+  queueModel('bldgChinhoyiHardware', 0.42, 11.4, { elev: 0.16, rotYDeg: 90, scale: 0.54 });
+  queueModel('structShelter', 2.45, 15.45, { elev: 0.16, rotYDeg: 180, scale: 0.68 }); // Glen View Area 8 stop shelter
+
+  // --- 5. CHITUNGWIZA SOUTH-EAST & SEKE HIGHWAY CORRIDOR (Clear of x=14, x=16, y=8, y=14, y=16) ---
+  queueModel('bldgZambeziHouse', 15.5, 5.6, { elev: 0.16, rotYDeg: -90, scale: 0.56 });
+  queueModel('bldgSunriseBakery', 15.5, 10.5, { elev: 0.16, rotYDeg: -90, scale: 0.54 });
+  queueModel('bldgChinhoyiHardware', 15.5, 12.6, { elev: 0.16, rotYDeg: -90, scale: 0.54 });
+  queueModel('bldgSunriseBakery', 17.52, 10.8, { elev: 0.16, rotYDeg: -90, scale: 0.52 });
+  queueModel('bldgChinhoyiHardware', 17.52, 13.4, { elev: 0.16, rotYDeg: -90, scale: 0.52 });
+  queueModel('structShelter', 15.48, 15.45, { elev: 0.16, rotYDeg: 180, scale: 0.7 }); // Chitungwiza Makoni stop shelter
+
+  // --- 6. MBARE SOUTH WHOLESALE & BUSY MARKET (Clear of y=14 & open construction plots 9..12, 10..12) ---
+  queueModel('bldgSunriseBakery', 6.4, 15.9, { elev: 0.16, rotYDeg: 180, scale: 0.88 });
+  queueModel('bldgChinhoyiHardware', 11.4, 15.95, { elev: 0.16, rotYDeg: 180, scale: 0.84 });
+  queueModel('structShelter', 8.5, 15.55, { elev: 0.16, rotYDeg: 180, scale: 0.72 }); // Mbare Musika terminal shelter
+
   const stalls: [number, number, number][] = [
     [5.1, 10.0, 0],
     [7.0, 10.0, 0],
@@ -78,14 +99,15 @@ export function buildHarareSliceEnvironment(
     queueModel('propVendorUmbrella', gx, gy, { elev: 0.16, rotYDeg: rot, scale: 1.0 });
   }
 
-  // --- 3. REFINED HARARE BLOOMING JACARANDA & FLAT-TOPPED ACACIA TREES ---
-  // Note: Tiles (9..13, 10..12) intentionally leave open buildable civic/development plots for player workshops, offices & kiosks!
+  // --- 7. HARARE JACARANDA & ACACIA TREES (Avondale leafy character + Civic Park fringe) ---
   const jacarandas: [number, number, number, number][] = [
     [9.4, 12.7, 12, 1.02],
     [13.1, 12.7, 78, 1.05],
-    [2.0, 2.0, 35, 1.02],
-    [15.6, 2.0, 95, 1.08],
-    [1.8, 15.6, 210, 1.02],
+    [2.3, 1.8, 35, 0.96],
+    [8.1, 2.35, 62, 0.94],
+    [10.2, 2.4, 140, 0.90],
+    [13.2, 2.4, 210, 0.90],
+    [17.3, 5.2, 95, 0.92],
   ];
   for (const [gx, gy, rot, sc] of jacarandas) {
     queueModel('propJacarandaTree', gx, gy, { elev: 0.16, rotYDeg: rot, scale: sc });
@@ -94,20 +116,21 @@ export function buildHarareSliceEnvironment(
   const acacias: [number, number, number, number][] = [
     [6.7, 4.1, 110, 0.85],
     [10.9, 4.1, 64, 0.85],
-    [15.6, 15.6, 185, 1.02],
-    [9.0, 15.8, 45, 0.94],
+    [0.5, 15.6, 185, 0.92],
+    [9.0, 16.5, 45, 0.92],
+    [17.4, 16.2, 125, 0.92],
   ];
   for (const [gx, gy, rot, sc] of acacias) {
     queueModel('propAcaciaTree', gx, gy, { elev: 0.16, rotYDeg: rot, scale: sc });
   }
 
-  // --- 4. HARARE STREET LAMPS + EVENING WARM LIGHT POOLS ---
+  // --- 8. HARARE STREET LAMPS + EVENING WARM LIGHT POOLS ---
   const lamps: [number, number, number][] = [
     [5.5, 7.5, 0],
     [12.1, 7.5, 0],
-    [3.8, 3.8, 180],
-    [13.3, 3.8, 180],
-    [3.8, 13.3, 0],
+    [4.1, 4.1, 180],
+    [13.3, 4.1, 180],
+    [4.1, 13.3, 0],
     [13.3, 13.3, 0],
   ];
   for (const [gx, gy, rot] of lamps) {
@@ -116,10 +139,13 @@ export function buildHarareSliceEnvironment(
     lighting.addStreetLampPool(scene, lp.x, lp.y, lp.z);
   }
 
-  // --- 5. HARARE STREET BILLBOARD & ROAD DIRECTIONAL SIGNS ---
+  // --- 9. HARARE BILLBOARD & CORRIDOR ROADSIDE SIGNAGE ---
   queueModel('propBillboardHarare', 13.1, 9.6, { elev: 0.16, rotYDeg: -28, scale: 0.9 });
   queueModel('propRoadSign', 5.0, 9.15, { elev: 0.16, rotYDeg: 0, scale: 0.95 });
   queueModel('propRoadSign', 12.8, 9.15, { elev: 0.16, rotYDeg: 0, scale: 0.95 });
+  queueModel('propRoadSign', 8.5, 2.65, { elev: 0.16, rotYDeg: 0, scale: 0.85 }); // Avondale turnoff
+  queueModel('propRoadSign', 2.4, 7.55, { elev: 0.16, rotYDeg: 90, scale: 0.85 }); // Warren Park turnoff
+  queueModel('propRoadSign', 15.5, 7.55, { elev: 0.16, rotYDeg: -90, scale: 0.85 }); // Seke / Chitungwiza turnoff
 
   const group = buildBatchedStaticEnvironment(placements, 'HarareSliceEnvironment3D');
   scene.add(group);

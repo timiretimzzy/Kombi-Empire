@@ -94,10 +94,18 @@ export function buildHarareGround3D(
     plaza: [],
   };
 
+  const isRoadTile = (t: string) =>
+    t === 'road_h' ||
+    t === 'road_v' ||
+    t === 'road_minor_h' ||
+    t === 'road_minor_v' ||
+    t === 'road_cross' ||
+    t === 'rank_apron';
+
   for (let y = 0; y < map.gridSize; y += 1) {
     for (let x = 0; x < map.gridSize; x += 1) {
       const t = map.tiles[y][x];
-      if (t === 'road_h' || t === 'road_v' || t === 'road_cross' || t === 'rank_apron') {
+      if (isRoadTile(t)) {
         continue;
       }
       const pos = gridToWorld3D(x + 0.5, y + 0.5, 0.08);
@@ -163,25 +171,60 @@ export function buildHarareGround3D(
     target.push(m);
   };
 
-  // Dashed lane dividers along horizontal avenues (y = 3, 8, 14)
-  for (const row of [3, 8, 14]) {
-    for (let x = 4; x <= 13; x += 1) {
-      if (row === 8 && x >= 6 && x <= 11) continue;
-      const p = gridToWorld3D(x + 0.5, row + 0.5, 0.01);
-      pushBox(ivoryMatrices, p.x, p.y, p.z, 1.8, 0.015, 0.14);
+  // Dashed centerlines, intersection stop lines & minor-street shoulder curbs across the entire 5-corridor graph!
+  const concreteCurbMatrices: THREE.Matrix4[] = [];
+
+  for (let y = 0; y < map.gridSize; y += 1) {
+    for (let x = 0; x < map.gridSize; x += 1) {
+      const t = map.tiles[y][x];
+      const p = gridToWorld3D(x + 0.5, y + 0.5, 0.011);
+
+      if (t === 'road_h') {
+        // Major horizontal arterial dashed centerline
+        pushBox(ivoryMatrices, p.x, p.y, p.z, 1.85, 0.016, 0.14);
+        // Solid intersection stop lines when entering a crossroads from East or West
+        if (map.tiles[y]?.[x + 1] === 'road_cross') {
+          pushBox(ivoryMatrices, p.x + 1.65, p.y, p.z + 0.82, 0.18, 0.016, 1.55);
+        }
+        if (map.tiles[y]?.[x - 1] === 'road_cross') {
+          pushBox(ivoryMatrices, p.x - 1.65, p.y, p.z - 0.82, 0.18, 0.016, 1.55);
+        }
+      } else if (t === 'road_v') {
+        // Major vertical arterial dashed centerline
+        pushBox(ivoryMatrices, p.x, p.y, p.z, 0.14, 0.016, 1.85);
+        if (map.tiles[y + 1]?.[x] === 'road_cross') {
+          pushBox(ivoryMatrices, p.x - 0.82, p.y, p.z + 1.65, 1.55, 0.016, 0.18);
+        }
+        if (map.tiles[y - 1]?.[x] === 'road_cross') {
+          pushBox(ivoryMatrices, p.x + 0.82, p.y, p.z - 1.65, 1.55, 0.016, 0.18);
+        }
+      } else if (t === 'road_minor_h') {
+        // Distinct narrower minor street: raised concrete shoulders on N/S edges + shorter subtle center dash
+        pushBox(ivoryMatrices, p.x, p.y, p.z, 1.15, 0.014, 0.1);
+        pushBox(concreteCurbMatrices, p.x, 0.06, p.z - 1.72, TILE_METERS, 0.12, 0.56);
+        pushBox(concreteCurbMatrices, p.x, 0.06, p.z + 1.72, TILE_METERS, 0.12, 0.56);
+        if (map.tiles[y]?.[x + 1] === 'road_cross') {
+          pushBox(ivoryMatrices, p.x + 1.68, p.y, p.z, 0.16, 0.015, 2.4);
+        }
+        if (map.tiles[y]?.[x - 1] === 'road_cross') {
+          pushBox(ivoryMatrices, p.x - 1.68, p.y, p.z, 0.16, 0.015, 2.4);
+        }
+      } else if (t === 'road_minor_v') {
+        // Distinct narrower minor street: raised concrete shoulders on E/W edges + shorter subtle center dash
+        pushBox(ivoryMatrices, p.x, p.y, p.z, 0.1, 0.014, 1.15);
+        pushBox(concreteCurbMatrices, p.x - 1.72, 0.06, p.z, 0.56, 0.12, TILE_METERS);
+        pushBox(concreteCurbMatrices, p.x + 1.72, 0.06, p.z, 0.56, 0.12, TILE_METERS);
+        if (map.tiles[y + 1]?.[x] === 'road_cross') {
+          pushBox(ivoryMatrices, p.x, p.y, p.z + 1.68, 2.4, 0.015, 0.16);
+        }
+        if (map.tiles[y - 1]?.[x] === 'road_cross') {
+          pushBox(ivoryMatrices, p.x, p.y, p.z - 1.68, 2.4, 0.015, 0.16);
+        }
+      }
     }
   }
 
-  // Dashed lane dividers along vertical avenues (x = 3, 14)
-  for (const col of [3, 14]) {
-    for (let y = 4; y <= 13; y += 1) {
-      if (y === 8) continue;
-      const p = gridToWorld3D(col + 0.5, y + 0.5, 0.01);
-      pushBox(ivoryMatrices, p.x, p.y, p.z, 0.14, 0.015, 1.8);
-    }
-  }
-
-  // Zebra crosswalk stripes & 3D Speed Humps
+  // Zebra crosswalk stripes, 3D Speed Humps & 5 Corridor Terminal Bay Markings
   for (const feat of map.roadFeatures) {
     if (feat.kind === 'zebra_h') {
       for (let i = 0; i < 5; i += 1) {
@@ -198,6 +241,15 @@ export function buildHarareGround3D(
         const p = gridToWorld3D(feat.x, feat.y + 0.14 + s * 0.145, 0.04);
         pushBox(s % 2 === 0 ? yellowMatrices : darkMatrices, p.x, p.y, p.z, 0.45, 0.08, 0.55);
       }
+    } else if (feat.kind === 'terminal_stop') {
+      const c = gridToWorld3D(feat.x, feat.y, 0.014);
+      const w = 3.2;
+      const d = 3.2;
+      const lt = 0.14;
+      pushBox(yellowMatrices, c.x, c.y, c.z + d / 2, w, 0.016, lt);
+      pushBox(yellowMatrices, c.x, c.y, c.z - d / 2, w, 0.016, lt);
+      pushBox(yellowMatrices, c.x - w / 2, c.y, c.z, lt, 0.016, d);
+      pushBox(yellowMatrices, c.x + w / 2, c.y, c.z, lt, 0.016, d);
     }
   }
 
@@ -230,6 +282,11 @@ export function buildHarareGround3D(
   addInstancedBoxes(ivoryMatrices, paintIvoryMat, false);
   addInstancedBoxes(yellowMatrices, paintYellowMat, false);
   addInstancedBoxes(darkMatrices, humpDarkMat, true);
+  addInstancedBoxes(
+    concreteCurbMatrices,
+    new THREE.MeshStandardMaterial({ color: '#B9B3A7', roughness: 0.88 }),
+    false
+  );
 
   scene.add(group);
   return group;

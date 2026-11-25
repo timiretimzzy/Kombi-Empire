@@ -5,9 +5,11 @@ import {
   loadGameFromLocalStore,
   saveGameToLocalStore,
 } from './game/persistence/storage';
+import { gridToWorld3D } from './game/rendering/three/coords';
 import { HarareThreeScene } from './game/rendering/three/scene/harareThreeScene';
 import type { SelectionState3D } from './game/rendering/three/selection/raycastSelector';
 import type { InspectorCameraPreset } from './game/rendering/three/vehicles/vehicleInspector3d';
+import { getRouteById } from './game/routes/harareRoutes';
 import { SimulationEngine } from './game/simulation/engine';
 import type { SimSpeed } from './game/simulation/types';
 import { GarageModal, type GarageSlotTab } from './game/ui/garageModal';
@@ -51,6 +53,12 @@ declare global {
       confirmBuildAt: (gx: number, gy: number, rotationDeg?: RotationDeg) => boolean;
       cancelBuildMode: () => void;
       upgradeRank: () => boolean;
+      // KE-D2 Road Network & Route Management hooks
+      selectRoute: (routeId: string, focusCamera?: boolean) => void;
+      acquireRoute: (routeId: string) => boolean;
+      assignVehicleToRoute: (vehicleId: string, routeId: string, dispatch?: boolean) => boolean;
+      dispatchVehicle: (vehicleId: string) => boolean;
+      setRouteOverlayEnabled: (enabled: boolean) => void;
     };
   }
 }
@@ -123,6 +131,31 @@ class KombiEmpireApp {
       },
       onSelectRank: (focusCamera = false) => {
         this.selectRank(focusCamera);
+      },
+      onSelectRoute: (routeId, focusCamera = false) => {
+        this.selectRoute(routeId, focusCamera);
+      },
+      onAcquireRoute: (routeId) => {
+        const res = this.engine.acquireRoute(routeId);
+        this.hud.showToast(res.ok ? res.message : (res.error ?? 'Unable to acquire route'));
+        this.forceHudUpdate();
+      },
+      onAssignVehicleToRoute: (vehicleId, routeId) => {
+        const res = this.engine.assignVehicleToRoute(vehicleId, routeId, false);
+        this.hud.showToast(res.ok ? res.message : (res.error ?? 'Unable to assign vehicle'));
+        this.forceHudUpdate();
+      },
+      onDispatchVehicle: (vehicleId) => {
+        const res = this.engine.dispatchVehicle(vehicleId);
+        this.hud.showToast(res.ok ? res.message : (res.error ?? 'Unable to dispatch vehicle'));
+        this.forceHudUpdate();
+      },
+      onToggleRouteOverlay: () => {
+        const next = !this.threeScene.isRouteOverlayEnabled();
+        this.threeScene.setRouteOverlayEnabled(next);
+        this.hud.setRouteOverlayEnabled(next);
+        this.hud.showToast(next ? '3D Route Corridor Overlay enabled' : '3D Route Corridor Overlay hidden');
+        this.forceHudUpdate();
       },
       onClearSelection: () => {
         this.selection = { kind: null, id: null };
@@ -630,7 +663,10 @@ class KombiEmpireApp {
         this.threeScene.cameraController.focusOnWorld(x, y, z, zoom, azimuthDeg, true);
       },
       focusKombiCloseUp: (vehicleId, zoom = 3.6, azimuthDeg = 38) => {
-        const pos = this.threeScene.getKombiWorldPosition(vehicleId);
+        const veh = this.engine.getVehicleById(vehicleId);
+        const pos = veh
+          ? gridToWorld3D(veh.position.x, veh.position.y, 1.1)
+          : this.threeScene.getKombiWorldPosition(vehicleId);
         if (pos) {
           this.threeScene.cameraController.focusOnWorld(
             pos.x,
@@ -675,7 +711,49 @@ class KombiEmpireApp {
         this.forceHudUpdate();
         return res.ok;
       },
+      selectRoute: (routeId, focusCamera = false) => {
+        this.selectRoute(routeId, focusCamera);
+      },
+      acquireRoute: (routeId) => {
+        const res = this.engine.acquireRoute(routeId);
+        this.forceHudUpdate();
+        return res.ok;
+      },
+      assignVehicleToRoute: (vehicleId, routeId, dispatch = false) => {
+        const res = this.engine.assignVehicleToRoute(vehicleId, routeId, dispatch);
+        this.forceHudUpdate();
+        return res.ok;
+      },
+      dispatchVehicle: (vehicleId) => {
+        const res = this.engine.dispatchVehicle(vehicleId);
+        this.forceHudUpdate();
+        return res.ok;
+      },
+      setRouteOverlayEnabled: (enabled) => {
+        this.threeScene.setRouteOverlayEnabled(enabled);
+        this.hud.setRouteOverlayEnabled(enabled);
+        this.forceHudUpdate();
+      },
     };
+  }
+
+  private selectRoute(routeId: string, focusCamera = false): void {
+    const route = getRouteById(routeId);
+    if (!route) return;
+    this.cancelBuildMode();
+    this.followingVehicleId = null;
+    this.hud.setFollowingVehicle(null);
+    this.selection = { kind: 'route', id: routeId };
+    if (focusCamera) {
+      const origin = this.engine.roadGraph.nodeById.get(route.originNodeId);
+      const dest = this.engine.roadGraph.nodeById.get(route.destinationNodeId);
+      if (origin && dest) {
+        const midX = (origin.x + dest.x) * 0.5;
+        const midY = (origin.y + dest.y) * 0.5;
+        this.threeScene.cameraController.focusOnGrid(midX, midY, false, 0.72);
+      }
+    }
+    this.forceHudUpdate();
   }
 
   private frameLoop = (now: number): void => {

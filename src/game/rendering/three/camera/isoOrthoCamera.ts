@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { gridToWorld3D } from '../coords';
 
-export const MIN_ORTHO_ZOOM = 0.55;
+export const MIN_ORTHO_ZOOM = 0.42;
 export const MAX_ORTHO_ZOOM = 4.2;
 
 /**

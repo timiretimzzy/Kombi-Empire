@@ -9,11 +9,14 @@ import {
   getNextRankUpgradeSpec,
   type RotationDeg,
 } from '../construction/manager';
-import { estimateRouteProfitability } from '../economy/finance';
 import { getStaffDailyWages } from '../employees/roster';
 import type { SelectionState3D as SelectionState } from '../rendering/three/selection/raycastSelector';
 import type { SimulationSnapshot } from '../simulation/engine';
 import type { SimSpeed } from '../simulation/types';
+import {
+  getRouteById,
+  resolveRouteDirectionalPath,
+} from '../routes/harareRoutes';
 import { getVehicleArchetype } from '../vehicles/catalog';
 import { getComponentById } from '../vehicles/components';
 import { ICONS } from './icons';
@@ -36,6 +39,11 @@ export interface HudCallbacks {
   onResetCamera: () => void;
   onSelectVehicle: (vehicleId: string, focusCamera?: boolean) => void;
   onSelectRank: (focusCamera?: boolean) => void;
+  onSelectRoute: (routeId: string, focusCamera?: boolean) => void;
+  onAcquireRoute: (routeId: string) => void;
+  onAssignVehicleToRoute: (vehicleId: string, routeId: string) => void;
+  onDispatchVehicle: (vehicleId: string) => void;
+  onToggleRouteOverlay: () => void;
   onClearSelection: () => void;
   onToggleFollowVehicle: (vehicleId: string) => void;
   onOpenGarage: (vehicleId?: string) => void;
@@ -53,6 +61,7 @@ export class GameHud {
   private readonly callbacks: HudCallbacks;
   private activeTab: NavTab = 'city';
   private followingVehicleId: string | null = null;
+  private routeOverlayEnabled = true;
   private saveBannerText = '';
   private saveBannerTimer: number | null = null;
   private buildBannerState: ActiveBuildBannerState = {
@@ -93,6 +102,19 @@ export class GameHud {
   public setFollowingVehicle(vehicleId: string | null): void {
     this.followingVehicleId = vehicleId;
     this.lastInspectorKey = '';
+  }
+
+  public setRouteOverlayEnabled(enabled: boolean): void {
+    this.routeOverlayEnabled = enabled;
+    this.lastDrawerKey = '';
+    this.lastInspectorKey = '';
+  }
+
+  public openRoutesDrawer(): void {
+    this.activeTab = 'routes';
+    this.lastDrawerKey = '';
+    this.drawerEl.classList.remove('hidden');
+    this.updateNavStyles();
   }
 
   public setBuildBanner(state: ActiveBuildBannerState): void {
@@ -419,7 +441,11 @@ export class GameHud {
     const key =
       this.activeTab +
       '|' +
+      selection.kind +
+      ':' +
       selection.id +
+      '|' +
+      this.routeOverlayEnabled +
       '|' +
       Math.floor(snapshot.company.finances.cash) +
       '|' +
@@ -427,7 +453,9 @@ export class GameHud {
       '|' +
       this.buildBannerState.definitionId +
       '|' +
-      snapshot.fleet.map((v) => `${v.id}:${v.status}:${v.passengersOnBoard}`).join(',');
+      snapshot.routeStates.map((r) => `${r.routeId}:${r.owned ? 1 : 0}:${r.tripsCompleted}`).join(',') +
+      '|' +
+      snapshot.fleet.map((v) => `${v.id}:${v.assignedRouteId}:${v.status}:${v.awaitingDispatch ? 1 : 0}:${v.passengersOnBoard}`).join(',');
 
     if (key === this.lastDrawerKey) return;
     this.lastDrawerKey = key;
@@ -542,45 +570,84 @@ export class GameHud {
           });
         });
     } else if (this.activeTab === 'routes') {
-      const stdArchetype = getVehicleArchetype('standard_hiace');
+      const cov = snapshot.routeCoverage;
       this.drawerEl.innerHTML = `
         <div class="panel-header">
           <div>
-            <h3>Harare Commuter Corridors</h3>
-            <span class="panel-sub">5 Harare Routes · Projected HiAce Economics</span>
+            <h3>Harare Route Network</h3>
+            <span class="panel-sub">5 Corridors · CBD Central Interchange</span>
           </div>
           <button class="close-btn" data-close-drawer aria-label="Close">×</button>
         </div>
         <div class="panel-body">
+          <div class="network-summary-strip" data-testid="routes-network-summary">
+            <div><span>Owned</span><strong>${cov.ownedRoutes} / ${cov.totalRoutes}</strong></div>
+            <div><span>Operating</span><strong>${cov.operatingVehicles}</strong></div>
+            <div><span>Fleet Cap</span><strong>${cov.totalAssignedCapacity} pax</strong></div>
+          </div>
+
+          <div class="route-overlay-bar">
+            <span class="route-legend-inline">
+              <i class="legend-dot" style="background:#E9A13B"></i>Outbound
+              <i class="legend-dot" style="background:#579B4B"></i>Return
+            </span>
+            <button class="mini-jump-btn ${this.routeOverlayEnabled ? 'overlay-on' : ''}" id="btn-toggle-route-overlay" data-testid="btn-toggle-route-overlay">
+              3D Overlay: ${this.routeOverlayEnabled ? 'ON' : 'OFF'}
+            </button>
+          </div>
+
           <div class="drawer-list">
             ${snapshot.routes
               .map((route) => {
-                const est = estimateRouteProfitability({
-                  route,
-                  vehicle: stdArchetype,
-                  driverWage: 28,
-                  conductorWage: 20,
-                  companyReputation: snapshot.company.reputation,
-                });
+                const rs = snapshot.routeStates.find((s) => s.routeId === route.id);
+                const owned = Boolean(rs?.owned);
+                const routeCov = cov.perRoute[route.id];
+                const assignedCount = routeCov?.assignedVehicleIds.length ?? 0;
+                const isSelected = selection.kind === 'route' && selection.id === route.id;
                 return `
-                  <div class="route-card ${route.activeInPrototype ? 'route-active' : 'route-planned'}">
+                  <button class="route-card route-selectable ${owned ? 'route-active' : 'route-available'} ${isSelected ? 'selected' : ''}"
+                    style="border-left-color: ${route.corridorColor}"
+                    data-select-route="${route.id}"
+                    data-testid="route-row-${route.id}">
                     <div class="route-card-head">
                       <strong>${route.name}</strong>
-                      <span class="route-badge">${route.activeInPrototype ? `Bay ${route.assignedBayNumber} Live` : 'Upcoming'}</span>
+                      <span class="route-badge ${owned ? 'badge-owned' : 'badge-available'}">
+                        ${owned ? 'Owned' : `US$${route.acquisitionCost.toLocaleString()}`}
+                      </span>
                     </div>
-                    <p class="route-desc">${route.corridorCharacter}</p>
+                    <div class="route-endpoints">${route.originName} → ${route.destinationName}</div>
                     <div class="route-metrics">
-                      <span>Dist: <b>${route.distanceKm} km</b></span>
-                      <span>Fare: <b>$${route.baseFare.toFixed(2)}</b></span>
-                      <span>Est. Net/Day: <b class="${est.netProfit >= 0 ? 'pos' : 'neg'}">${est.netProfit >= 0 ? '+' : ''}$${est.netProfit.toFixed(0)}</b></span>
+                      <span><b>${route.distanceKm} km</b> · ${route.demandTier}</span>
+                      <span>Fare <b>$${route.baseFare.toFixed(2)}</b></span>
+                      <span>Fee <b>$${route.rankFeePerDay}/d</b></span>
                     </div>
-                  </div>
+                    <div class="route-foot-meta">
+                      <span>${assignedCount} ${assignedCount === 1 ? 'Kombi' : 'Kombis'} assigned</span>
+                      <span class="route-inspect-hint">${owned ? 'Inspect & Dispatch →' : 'Inspect & Acquire →'}</span>
+                    </div>
+                  </button>
                 `;
               })
               .join('')}
           </div>
         </div>
       `;
+
+      this.drawerEl
+        .querySelector('#btn-toggle-route-overlay')
+        ?.addEventListener('click', () => this.callbacks.onToggleRouteOverlay());
+
+      this.drawerEl
+        .querySelectorAll<HTMLButtonElement>('[data-select-route]')
+        .forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const rid = btn.dataset.selectRoute!;
+            if (window.innerWidth <= 860) {
+              this.closeDrawer();
+            }
+            this.callbacks.onSelectRoute(rid, true);
+          });
+        });
     } else if (this.activeTab === 'finance') {
       const fin = snapshot.company.finances;
       const bonuses = computeConstructionBonuses(snapshot.placedStructures);
@@ -659,7 +726,7 @@ export class GameHud {
         return;
       }
 
-      const key = `v|${vehicle.id}|${vehicle.status}|${vehicle.passengersOnBoard}|${Math.round(vehicle.condition)}|${Math.round(vehicle.fuelLevelLitres)}|${vehicle.tripsCompletedToday}|${this.followingVehicleId}|${Object.values(vehicle.installedComponents).join(',')}`;
+      const key = `v|${vehicle.id}|${vehicle.assignedRouteId}|${vehicle.status}|${vehicle.routeDirection}|${vehicle.awaitingDispatch}|${vehicle.currentRoadName}|${vehicle.passengersOnBoard}|${Math.round(vehicle.condition)}|${Math.round(vehicle.fuelLevelLitres)}|${vehicle.tripsCompletedToday}|${this.followingVehicleId}|${Object.values(vehicle.installedComponents).join(',')}`;
       if (key === this.lastInspectorKey) return;
       this.lastInspectorKey = key;
 
@@ -679,6 +746,19 @@ export class GameHud {
         (vehicle.fuelLevelLitres / vehicle.fuelCapacityLitres) * 100
       );
 
+      const statusLabel =
+        vehicle.status === 'boarding'
+          ? 'Boarding at Rank'
+          : vehicle.status === 'alighting'
+            ? 'Terminal Turnaround'
+            : vehicle.status === 'maintenance'
+              ? 'Workshop Maintenance'
+              : vehicle.awaitingDispatch || vehicle.status === 'idle'
+                ? 'Awaiting Dispatch'
+                : vehicle.routeDirection === 'return'
+                  ? 'Return → CBD'
+                  : `Outbound → ${route?.destinationName.split(' ')[0] ?? 'Dest'}`;
+
       this.inspectorEl.classList.remove('hidden');
       this.inspectorEl.innerHTML = `
         <div class="panel-header">
@@ -694,11 +774,12 @@ export class GameHud {
 
         <div class="panel-body">
           <div class="inspector-badges">
-            <span class="status-pill status-${vehicle.status}">${vehicle.status === 'boarding' ? 'Boarding at Rank' : 'In Transit'}</span>
+            <span class="status-pill status-${vehicle.status}">${statusLabel}</span>
             <span class="route-tag">${route?.name ?? vehicle.assignedRouteId}</span>
           </div>
 
           <div class="installed-summary">
+            <span>Street: <b>${vehicle.currentRoadName}</b></span>
             <span>Wheels: <b>${wheelsLabel}</b></span>
             <span>Roof: <b>${roofLabel}</b></span>
             <span>Front: <b>${bumperLabel}</b></span>
@@ -738,6 +819,11 @@ export class GameHud {
           </div>
 
           <div class="inspector-actions-stack">
+            ${
+              vehicle.awaitingDispatch || vehicle.status === 'idle'
+                ? `<button class="primary-btn" id="btn-dispatch-selected" data-testid="btn-dispatch-selected">Dispatch onto ${route?.name ?? 'Route'}</button>`
+                : ''
+            }
             <button class="primary-btn" id="btn-inspect-3d" data-testid="btn-inspect-3d">
               Inspect &amp; Customize in 3D Garage
             </button>
@@ -752,6 +838,9 @@ export class GameHud {
         .querySelector('#btn-close-inspector')!
         .addEventListener('click', () => this.callbacks.onClearSelection());
       this.inspectorEl
+        .querySelector('#btn-dispatch-selected')
+        ?.addEventListener('click', () => this.callbacks.onDispatchVehicle(vehicle.id));
+      this.inspectorEl
         .querySelector('#btn-inspect-3d')!
         .addEventListener('click', () => this.callbacks.onOpenGarage(vehicle.id));
       this.inspectorEl
@@ -759,6 +848,214 @@ export class GameHud {
         .addEventListener('click', () =>
           this.callbacks.onToggleFollowVehicle(vehicle.id)
         );
+      return;
+    }
+
+    if (selection.kind === 'route') {
+      const route = getRouteById(selection.id);
+      if (!route) {
+        this.inspectorEl.classList.add('hidden');
+        return;
+      }
+
+      const rs = snapshot.routeStates.find((item) => item.routeId === route.id);
+      const owned = Boolean(rs?.owned);
+      const cash = snapshot.company.finances.cash;
+      const canAfford = cash >= route.acquisitionCost;
+      const assignedVehicles = snapshot.fleet.filter((v) => v.assignedRouteId === route.id);
+      const reassignableVehicles = snapshot.fleet.filter((v) => v.assignedRouteId !== route.id);
+      const totalAssignedCap = assignedVehicles.reduce((sum, v) => sum + v.capacity, 0);
+
+      const key =
+        `rt|${route.id}|${owned ? 1 : 0}|${Math.floor(cash)}|${this.routeOverlayEnabled}|` +
+        snapshot.fleet
+          .map((v) => `${v.id}:${v.assignedRouteId}:${v.status}:${v.routeDirection}:${v.awaitingDispatch ? 1 : 0}`)
+          .join(',');
+      if (key === this.lastInspectorKey) return;
+      this.lastInspectorKey = key;
+
+      const outPath = resolveRouteDirectionalPath(route, 'outbound', snapshot.roadGraph);
+      const retPath = resolveRouteDirectionalPath(route, 'return', snapshot.roadGraph);
+      const streetChain = Array.from(
+        new Set([
+          ...outPath.edges.map((e) => e.roadName),
+          ...retPath.edges.map((e) => e.roadName),
+        ])
+      ).slice(0, 5);
+
+      this.inspectorEl.classList.remove('hidden');
+      this.inspectorEl.innerHTML = `
+        <div class="panel-header">
+          <div class="inspector-title-wrap">
+            <span class="livery-swatch" style="background:${route.corridorColor};"></span>
+            <div>
+              <h3 data-testid="inspector-title">${route.name}</h3>
+              <span class="panel-sub">${route.originName} ↔ ${route.destinationName}</span>
+            </div>
+          </div>
+          <button class="close-btn" id="btn-close-inspector" aria-label="Close Inspector">×</button>
+        </div>
+
+        <div class="panel-body">
+          <div class="inspector-badges">
+            <span class="status-pill ${owned ? 'status-boarding' : ''}" data-testid="route-ownership-badge">
+              ${owned ? 'Owned Corridor' : 'Available to Acquire'}
+            </span>
+            <span class="route-tag">${route.demandTier} Demand</span>
+          </div>
+
+          <p class="route-desc">${route.corridorCharacter}</p>
+
+          <div class="corridor-streets-box">
+            <span class="corridor-streets-label">Road Network Connections (${outPath.nodeIds.length - 1} out / ${retPath.nodeIds.length - 1} return legs)</span>
+            <div class="corridor-streets-list">${streetChain.join(' · ')}</div>
+          </div>
+
+          <div class="route-specs-grid">
+            <div class="stat-cell"><span>Distance</span><strong>${route.distanceKm} km</strong></div>
+            <div class="stat-cell"><span>Base Fare</span><strong>US$${route.baseFare.toFixed(2)}</strong></div>
+            <div class="stat-cell"><span>Fare Band</span><strong>$${route.minFare.toFixed(2)}–$${route.maxFare.toFixed(2)}</strong></div>
+            <div class="stat-cell"><span>Daily Fee</span><strong>US$${route.rankFeePerDay}/d</strong></div>
+          </div>
+
+          ${
+            !owned
+              ? `
+                <div class="rank-upgrade-box" data-testid="route-acquire-box">
+                  <div class="rank-upgrade-head">
+                    <strong>Commercial Route License</strong>
+                    <span>US$${route.acquisitionCost.toLocaleString()}</span>
+                  </div>
+                  <p class="route-desc">Acquire operating rights to assign kombis and dispatch bidirectional service between ${route.originName} and ${route.destinationName}.</p>
+                  <button class="primary-btn" id="btn-acquire-route" data-testid="btn-acquire-route" ${!canAfford ? 'disabled' : ''}>
+                    ${canAfford ? `Acquire Route · US$${route.acquisitionCost.toLocaleString()}` : `Need US$${route.acquisitionCost.toLocaleString()} to Acquire`}
+                  </button>
+                </div>
+              `
+              : `
+                <div class="route-fleet-section">
+                  <div class="route-section-head">
+                    <h4>Assigned Kombis (${assignedVehicles.length})</h4>
+                    <span>${totalAssignedCap} pax cap</span>
+                  </div>
+                  ${
+                    assignedVehicles.length === 0
+                      ? `<p class="route-empty-note">No kombis assigned yet. Assign a vehicle below to start corridor operations.</p>`
+                      : `<div class="route-fleet-list">
+                          ${assignedVehicles
+                            .map((v) => {
+                              const arch = getVehicleArchetype(v.archetypeId);
+                              const canDispatch =
+                                (v.awaitingDispatch || v.status === 'idle' || v.status === 'boarding') &&
+                                v.status !== 'maintenance';
+                              const legLabel =
+                                v.status === 'maintenance'
+                                  ? 'Maintenance'
+                                  : v.awaitingDispatch || v.status === 'idle'
+                                    ? 'Awaiting Dispatch'
+                                    : v.status === 'alighting'
+                                      ? 'Turning Around'
+                                      : v.routeDirection === 'return'
+                                        ? 'Return → CBD'
+                                        : 'Outbound';
+                              return `
+                                <div class="route-vehicle-row" data-testid="assigned-vehicle-${v.id}">
+                                  <div class="rv-main">
+                                    <strong>${v.name}</strong>
+                                    <span>${arch.generationTag} · ${v.capacity} pax · <b>${legLabel}</b></span>
+                                  </div>
+                                  <div class="rv-actions">
+                                    ${
+                                      canDispatch
+                                        ? `<button class="mini-dispatch-btn" data-dispatch-vehicle="${v.id}" data-testid="btn-dispatch-${v.id}">Dispatch</button>`
+                                        : ''
+                                    }
+                                    <button class="mini-jump-btn" data-jump-kombi="${v.id}">Track</button>
+                                  </div>
+                                </div>
+                              `;
+                            })
+                            .join('')}
+                        </div>`
+                  }
+                </div>
+
+                ${
+                  reassignableVehicles.length > 0
+                    ? `
+                      <div class="route-fleet-section">
+                        <div class="route-section-head">
+                          <h4>Assign Fleet Kombi</h4>
+                          <span>${reassignableVehicles.length} available</span>
+                        </div>
+                        <div class="route-fleet-list">
+                          ${reassignableVehicles
+                            .map((v) => {
+                              const arch = getVehicleArchetype(v.archetypeId);
+                              const curRoute = getRouteById(v.assignedRouteId);
+                              const blocked = v.status === 'maintenance' || v.status === 'broken_down';
+                              return `
+                                <div class="route-vehicle-row">
+                                  <div class="rv-main">
+                                    <strong>${v.name}</strong>
+                                    <span>${arch.generationTag} (${v.capacity} pax) · On ${curRoute?.name ?? 'Unassigned'}</span>
+                                  </div>
+                                  <button class="mini-dispatch-btn"
+                                    data-assign-vehicle="${v.id}"
+                                    data-testid="btn-assign-${v.id}"
+                                    ${blocked ? 'disabled' : ''}>
+                                    ${blocked ? 'Maint.' : 'Assign'}
+                                  </button>
+                                </div>
+                              `;
+                            })
+                            .join('')}
+                        </div>
+                      </div>
+                    `
+                    : ''
+                }
+              `
+          }
+
+          <div class="inspector-actions-stack">
+            <button class="secondary-btn" id="btn-inspector-toggle-overlay" data-testid="btn-inspector-toggle-overlay">
+              ${this.routeOverlayEnabled ? 'Hide 3D Corridor Overlay' : 'Show 3D Corridor Overlay'}
+            </button>
+          </div>
+        </div>
+      `;
+
+      this.inspectorEl
+        .querySelector('#btn-close-inspector')!
+        .addEventListener('click', () => this.callbacks.onClearSelection());
+      this.inspectorEl
+        .querySelector('#btn-acquire-route')
+        ?.addEventListener('click', () => this.callbacks.onAcquireRoute(route.id));
+      this.inspectorEl
+        .querySelector('#btn-inspector-toggle-overlay')
+        ?.addEventListener('click', () => this.callbacks.onToggleRouteOverlay());
+      this.inspectorEl
+        .querySelectorAll<HTMLButtonElement>('[data-assign-vehicle]')
+        .forEach((btn) => {
+          btn.addEventListener('click', () =>
+            this.callbacks.onAssignVehicleToRoute(btn.dataset.assignVehicle!, route.id)
+          );
+        });
+      this.inspectorEl
+        .querySelectorAll<HTMLButtonElement>('[data-dispatch-vehicle]')
+        .forEach((btn) => {
+          btn.addEventListener('click', () =>
+            this.callbacks.onDispatchVehicle(btn.dataset.dispatchVehicle!)
+          );
+        });
+      this.inspectorEl
+        .querySelectorAll<HTMLButtonElement>('[data-jump-kombi]')
+        .forEach((btn) => {
+          btn.addEventListener('click', () =>
+            this.callbacks.onSelectVehicle(btn.dataset.jumpKombi!, true)
+          );
+        });
       return;
     }
 

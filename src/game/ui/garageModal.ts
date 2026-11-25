@@ -610,7 +610,8 @@ export class GarageModal {
 
   private buildDealershipBodyHtml(snap: SimulationSnapshot): string {
     const models = getPurchasableArchetypes();
-    const activeRoutes = snap.routes.filter((r) => r.activeInPrototype);
+    const ownedIds = new Set(snap.routeStates.filter((rs) => rs.owned).map((rs) => rs.routeId));
+    const activeRoutes = snap.routes.filter((r) => ownedIds.has(r.id));
     const cash = snap.company.finances.cash;
 
     return `

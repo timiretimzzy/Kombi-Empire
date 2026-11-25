@@ -18,6 +18,7 @@ import {
   RaycastSelector3D,
   type SelectionState3D,
 } from '../selection/raycastSelector';
+import { RouteOverlay3D } from '../selection/routeOverlay3d';
 import {
   assembleModularKombi3D,
   computeKombiConfigSignature,
@@ -46,6 +47,7 @@ export class HarareThreeScene {
   private readonly assetLoader = new ThreeAssetLoader();
   private readonly lighting: HarareLightingRig;
   private readonly selector: RaycastSelector3D;
+  private readonly routeOverlay: RouteOverlay3D;
   private readonly envRT: THREE.WebGLRenderTarget;
 
   private assets: LoadedAssetBundle | null = null;
@@ -91,6 +93,15 @@ export class HarareThreeScene {
     );
     this.lighting = new HarareLightingRig(this.scene);
     this.selector = new RaycastSelector3D(this.scene);
+    this.routeOverlay = new RouteOverlay3D(this.scene);
+  }
+
+  public setRouteOverlayEnabled(enabled: boolean): void {
+    this.routeOverlay.setEnabled(enabled);
+  }
+
+  public isRouteOverlayEnabled(): boolean {
+    return this.routeOverlay.isEnabled();
   }
 
   public getReadyState(): boolean {
@@ -320,7 +331,7 @@ export class HarareThreeScene {
       snapshot.clock.paused
     );
 
-    // 5. Update 3D selection ring & animated route corridor ribbon
+    // 5. Update 3D selection ring & toggleable KE-D2 bidirectional route corridor overlay
     const selectedVehicle =
       selection.kind === 'vehicle' && selection.id
         ? snapshot.fleet.find((v) => v.id === selection.id)
@@ -328,9 +339,12 @@ export class HarareThreeScene {
     const selectedVehiclePos = selectedVehicle
       ? this.kombis.get(selectedVehicle.id)?.assembled.root.position ?? null
       : null;
-    const selectedRoute = selectedVehicle
-      ? snapshot.routes.find((r) => r.id === selectedVehicle.assignedRouteId)
-      : null;
+    const selectedRoute =
+      selection.kind === 'route' && selection.id
+        ? snapshot.routes.find((r) => r.id === selection.id) ?? null
+        : selectedVehicle
+          ? snapshot.routes.find((r) => r.id === selectedVehicle.assignedRouteId) ?? null
+          : null;
     const selectedStructurePos =
       selection.kind === 'structure' && selection.id
         ? this.construction3d?.getStructureWorldPosition(selection.id) ?? null
@@ -346,10 +360,11 @@ export class HarareThreeScene {
       gridToWorld3D(snapshot.rank.centerTile.x, snapshot.rank.centerTile.y, 0.25),
       selectedStructurePos,
       selectedStructureScale,
-      selectedRoute?.waypoints ?? null,
-      selectedVehicle?.customization.stripeColor ?? '#D98A2B',
+      null,
+      selectedVehicle?.customization.stripeColor ?? '#E9A13B',
       elapsedSeconds
     );
+    this.routeOverlay.update(selectedRoute, snapshot.roadGraph, elapsedSeconds);
 
     // 6. Throttled shadow-map refresh (~2.5 Hz while driving; on-demand when paused/changed)
     this.shadowUpdateAccum += dtSeconds;
@@ -366,6 +381,7 @@ export class HarareThreeScene {
     this.pedestrians3d?.dispose();
     this.construction3d?.dispose();
     this.selector.dispose();
+    this.routeOverlay.dispose();
     for (const k of this.kombis.values()) {
       k.assembled.dispose();
     }
