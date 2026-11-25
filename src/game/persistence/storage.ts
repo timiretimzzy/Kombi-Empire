@@ -1,13 +1,35 @@
 import {
   deserializeSnapshot,
   serializeSnapshot,
-  type SaveSnapshotV5,
+  type SaveSnapshotV6,
 } from './serializer';
 
 const DB_NAME = 'kombi-empire-db';
 const DB_VERSION = 1;
 const STORE_NAME = 'saves';
 const FALLBACK_PREFIX = 'kombi_empire_save_';
+
+export const SAVE_SLOT_IDS = ['autosave', 'slot-1', 'slot-2', 'slot-3'] as const;
+export type SaveSlotId = (typeof SAVE_SLOT_IDS)[number];
+
+export interface SaveSlotSummary {
+  slotId: SaveSlotId;
+  label: string;
+  exists: boolean;
+  savedAtIso?: string;
+  day?: number;
+  cash?: number;
+  fleetCount?: number;
+  companyName?: string;
+  schemaVersion?: number;
+}
+
+const SLOT_LABELS: Record<SaveSlotId, string> = {
+  autosave: 'Autosave',
+  'slot-1': 'Slot 1 · Primary',
+  'slot-2': 'Slot 2 · Expansion',
+  'slot-3': 'Slot 3 · Archive',
+};
 
 function openSaveDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -28,7 +50,7 @@ function openSaveDb(): Promise<IDBDatabase> {
 }
 
 export async function saveGameToLocalStore(
-  snapshot: SaveSnapshotV5
+  snapshot: SaveSnapshotV6
 ): Promise<'indexeddb' | 'localstorage'> {
   const raw = serializeSnapshot(snapshot);
   try {
@@ -52,7 +74,7 @@ export async function saveGameToLocalStore(
 
 export async function loadGameFromLocalStore(
   slotId: string = 'autosave'
-): Promise<SaveSnapshotV5 | null> {
+): Promise<SaveSnapshotV6 | null> {
   try {
     const db = await openSaveDb();
     const raw = await new Promise<string | undefined>((resolve, reject) => {
@@ -77,4 +99,53 @@ export async function loadGameFromLocalStore(
   }
 
   return null;
+}
+
+export async function deleteSaveSlot(slotId: string): Promise<void> {
+  try {
+    const db = await openSaveDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.objectStore(STORE_NAME).delete(slotId);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error('IDB delete failed'));
+    });
+    db.close();
+  } catch {
+    // Ignore IDB failure
+  }
+  if (typeof localStorage !== 'undefined') {
+    localStorage.removeItem(`${FALLBACK_PREFIX}${slotId}`);
+  }
+}
+
+export async function listSaveSlots(): Promise<SaveSlotSummary[]> {
+  const summaries: SaveSlotSummary[] = [];
+  for (const slotId of SAVE_SLOT_IDS) {
+    try {
+      const snap = await loadGameFromLocalStore(slotId);
+      if (snap) {
+        summaries.push({
+          slotId,
+          label: SLOT_LABELS[slotId],
+          exists: true,
+          savedAtIso: snap.savedAtIso,
+          day: snap.clock.day,
+          cash: snap.company.finances.cash,
+          fleetCount: snap.fleet.length,
+          companyName: snap.company.name,
+          schemaVersion: snap.schemaVersion,
+        });
+        continue;
+      }
+    } catch {
+      // Treat corrupted slot as empty
+    }
+    summaries.push({
+      slotId,
+      label: SLOT_LABELS[slotId],
+      exists: false,
+    });
+  }
+  return summaries;
 }

@@ -2,6 +2,16 @@ import { RANK_LEVEL_SPECS } from '../construction/catalog';
 import type { PlacedStructure } from '../construction/manager';
 import { roundCurrency } from '../economy/finance';
 import {
+  cloneFinanceLedgerState,
+  createInitialFinanceLedgerState,
+  type FinanceLedgerState,
+} from '../economy/ledger';
+import {
+  cloneCreditFacilityState,
+  createInitialCreditFacilityState,
+  type CreditFacilityState,
+} from '../economy/loans';
+import {
   cloneStaffSystemState,
   createInitialStaffSystemState,
 } from '../employees/staffManager';
@@ -35,9 +45,9 @@ import { syncVehicleDerivedStats } from '../vehicles/catalog';
 import { DEFAULT_INSTALLED_COMPONENTS } from '../vehicles/components';
 import type { FleetVehicle } from '../vehicles/types';
 
-export const SAVE_SCHEMA_VERSION = 5 as const;
+export const SAVE_SCHEMA_VERSION = 6 as const;
 
-export interface SaveSnapshotV5 {
+export interface SaveSnapshotV6 {
   schemaVersion: typeof SAVE_SCHEMA_VERSION;
   savedAtIso: string;
   slotId: string;
@@ -48,32 +58,50 @@ export interface SaveSnapshotV5 {
   routeStates: RouteRuntimeState[];
   employees: Employee[];
   staffState: StaffSystemState;
+  financeLedger: FinanceLedgerState;
+  creditFacility: CreditFacilityState;
   placedStructures: PlacedStructure[];
   notifications: SimNotification[];
   passengerState: PassengerSimulationState;
 }
 
-export type SaveSnapshotV4 = Omit<SaveSnapshotV5, 'schemaVersion' | 'staffState'> & {
+export type SaveSnapshotV5 = Omit<
+  SaveSnapshotV6,
+  'schemaVersion' | 'financeLedger' | 'creditFacility'
+> & {
+  schemaVersion: 5;
+};
+
+export type SaveSnapshotV4 = Omit<
+  SaveSnapshotV6,
+  'schemaVersion' | 'staffState' | 'financeLedger' | 'creditFacility'
+> & {
   schemaVersion: 4;
 };
 
 export type SaveSnapshotV3 = Omit<
-  SaveSnapshotV5,
-  'schemaVersion' | 'passengerState' | 'staffState'
+  SaveSnapshotV6,
+  'schemaVersion' | 'passengerState' | 'staffState' | 'financeLedger' | 'creditFacility'
 > & {
   schemaVersion: 3;
 };
 
 export type SaveSnapshotV2 = Omit<
-  SaveSnapshotV5,
-  'schemaVersion' | 'routeStates' | 'passengerState' | 'staffState'
+  SaveSnapshotV6,
+  'schemaVersion' | 'routeStates' | 'passengerState' | 'staffState' | 'financeLedger' | 'creditFacility'
 > & {
   schemaVersion: 2;
 };
 
 export type SaveSnapshotV1 = Omit<
-  SaveSnapshotV5,
-  'schemaVersion' | 'placedStructures' | 'routeStates' | 'passengerState' | 'staffState'
+  SaveSnapshotV6,
+  | 'schemaVersion'
+  | 'placedStructures'
+  | 'routeStates'
+  | 'passengerState'
+  | 'staffState'
+  | 'financeLedger'
+  | 'creditFacility'
 > & {
   schemaVersion: 1;
 };
@@ -81,7 +109,7 @@ export type SaveSnapshotV1 = Omit<
 export function createSaveSnapshot(
   engine: SimulationEngine,
   slotId: string = 'autosave'
-): SaveSnapshotV5 {
+): SaveSnapshotV6 {
   const snap = engine.getSnapshot();
   return {
     schemaVersion: SAVE_SCHEMA_VERSION,
@@ -94,21 +122,23 @@ export function createSaveSnapshot(
     routeStates: snap.routeStates,
     employees: snap.employees,
     staffState: snap.staffState,
+    financeLedger: snap.financeLedger,
+    creditFacility: snap.creditFacility,
     placedStructures: snap.placedStructures,
     notifications: snap.notifications,
     passengerState: snap.passengerState,
   };
 }
 
-export function serializeSnapshot(snapshot: SaveSnapshotV5): string {
+export function serializeSnapshot(snapshot: SaveSnapshotV6): string {
   return JSON.stringify(snapshot);
 }
 
 /**
- * Deserializes SaveSnapshotV5 OR seamlessly migrates legacy V1 / V2 / V3 / V4 saves
- * without discarding player progress (routes, fares, manifests, staff, vehicles, rank, structures, cash).
+ * Deserializes SaveSnapshotV6 OR seamlessly migrates legacy V1 / V2 / V3 / V4 / V5 saves
+ * without discarding player progress.
  */
-export function deserializeSnapshot(rawJson: string): SaveSnapshotV5 {
+export function deserializeSnapshot(rawJson: string): SaveSnapshotV6 {
   let parsed: unknown;
   try {
     parsed = JSON.parse(rawJson);
@@ -128,6 +158,7 @@ export function deserializeSnapshot(rawJson: string): SaveSnapshotV5 {
     version !== 2 &&
     version !== 3 &&
     version !== 4 &&
+    version !== 5 &&
     version !== SAVE_SCHEMA_VERSION
   ) {
     throw new Error(`Unsupported save schema version: ${String(version)}`);
@@ -375,6 +406,26 @@ export function deserializeSnapshot(rawJson: string): SaveSnapshotV5 {
       ? cloneStaffSystemState(rawStaff as StaffSystemState)
       : createInitialStaffSystemState(20260404, companyRep);
 
+  // 6. Migrate KE-D5 FinanceLedger & CreditFacility (V1..V5 -> V6)
+  const restoredCash =
+    (candidate.company as Partial<CompanyProfile>)?.finances?.cash ?? 11200;
+  const rawLedger = candidate.financeLedger as Partial<FinanceLedgerState> | undefined;
+  const migratedFinanceLedger: FinanceLedgerState =
+    rawLedger &&
+    typeof rawLedger === 'object' &&
+    Array.isArray(rawLedger.transactions) &&
+    Array.isArray(rawLedger.dailyHistory)
+      ? cloneFinanceLedgerState(rawLedger as FinanceLedgerState)
+      : createInitialFinanceLedgerState(restoredCash);
+
+  const rawCredit = candidate.creditFacility as Partial<CreditFacilityState> | undefined;
+  const migratedCreditFacility: CreditFacilityState =
+    rawCredit &&
+    typeof rawCredit === 'object' &&
+    Array.isArray(rawCredit.activeLoans)
+      ? cloneCreditFacilityState(rawCredit as CreditFacilityState)
+      : createInitialCreditFacilityState();
+
   const placedStructures: PlacedStructure[] = Array.isArray(candidate.placedStructures)
     ? (candidate.placedStructures as PlacedStructure[])
     : [];
@@ -393,6 +444,8 @@ export function deserializeSnapshot(rawJson: string): SaveSnapshotV5 {
     routeStates: migratedRouteStates,
     employees: migratedEmployees,
     staffState: migratedStaffState,
+    financeLedger: migratedFinanceLedger,
+    creditFacility: migratedCreditFacility,
     placedStructures,
     notifications: Array.isArray(candidate.notifications)
       ? (candidate.notifications as SimNotification[])

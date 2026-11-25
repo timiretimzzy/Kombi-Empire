@@ -2,8 +2,11 @@ import './style.css';
 import type { RotationDeg } from './game/construction/manager';
 import { createSaveSnapshot } from './game/persistence/serializer';
 import {
+  deleteSaveSlot,
+  listSaveSlots,
   loadGameFromLocalStore,
   saveGameToLocalStore,
+  type SaveSlotId,
 } from './game/persistence/storage';
 import { gridToWorld3D } from './game/rendering/three/coords';
 import { HarareThreeScene } from './game/rendering/three/scene/harareThreeScene';
@@ -257,6 +260,28 @@ class KombiEmpireApp {
         this.hud.showToast(res.ok ? res.message : (res.error ?? 'Unable to resolve incident'));
         this.forceHudUpdate();
       },
+      onTakeLoan: (offerId) => {
+        const res = this.engine.takeLoan(offerId);
+        this.hud.showToast(res.ok ? res.message : (res.error ?? 'Unable to disburse loan'));
+        this.forceHudUpdate();
+      },
+      onPayOffLoan: (loanId) => {
+        const res = this.engine.payOffLoan(loanId);
+        this.hud.showToast(res.ok ? res.message : (res.error ?? 'Unable to settle loan'));
+        this.forceHudUpdate();
+      },
+      onSaveToSlot: async (slotId: SaveSlotId) => {
+        await this.saveGameToSlot(slotId, true);
+      },
+      onLoadFromSlot: async (slotId: SaveSlotId) => {
+        await this.loadGameFromSlot(slotId);
+      },
+      onDeleteSlot: async (slotId: SaveSlotId) => {
+        await deleteSaveSlot(slotId);
+        this.hud.showToast(`Cleared ${slotId}`);
+        await this.refreshSaveSlots();
+      },
+      onRefreshSaveSlots: () => this.refreshSaveSlots(),
       onSaveGame: () => this.saveGame(true),
     });
 
@@ -315,11 +340,18 @@ class KombiEmpireApp {
 
   private async bootAsync(): Promise<void> {
     await this.tryRestoreAutosave();
+    await this.refreshSaveSlots();
     await this.threeScene.initialize(this.engine.map, this.engine.getSnapshot());
     document.getElementById('loading-overlay')?.classList.add('done');
     this.forceHudUpdate();
     this.lastFrameTime = performance.now();
     requestAnimationFrame(this.frameLoop);
+  }
+
+  private async refreshSaveSlots(): Promise<void> {
+    const slots = await listSaveSlots();
+    this.hud.setSaveSlots(slots);
+    this.forceHudUpdate();
   }
 
   private async tryRestoreAutosave(): Promise<void> {
@@ -334,13 +366,14 @@ class KombiEmpireApp {
     }
   }
 
-  private async saveGame(showFeedback: boolean): Promise<void> {
+  private async saveGameToSlot(slotId: SaveSlotId, showFeedback: boolean): Promise<void> {
     try {
-      const snapshot = createSaveSnapshot(this.engine, 'autosave');
+      const snapshot = createSaveSnapshot(this.engine, slotId);
       const backend = await saveGameToLocalStore(snapshot);
+      await this.refreshSaveSlots();
       if (showFeedback) {
         this.hud.showToast(
-          `Saved Day ${snapshot.clock.day} (${backend === 'indexeddb' ? 'IndexedDB' : 'Local Storage'})`
+          `Saved ${slotId} · Day ${snapshot.clock.day} (${backend === 'indexeddb' ? 'IndexedDB' : 'Local Storage'})`
         );
       }
     } catch {
@@ -348,6 +381,28 @@ class KombiEmpireApp {
         this.hud.showToast('Unable to save in this browser context');
       }
     }
+  }
+
+  private async loadGameFromSlot(slotId: SaveSlotId): Promise<void> {
+    try {
+      const saved = await loadGameFromLocalStore(slotId);
+      if (!saved) {
+        this.hud.showToast(`No save found in ${slotId}`);
+        return;
+      }
+      this.engine.restoreFromState(saved);
+      this.selection = { kind: null, id: null };
+      this.followingVehicleId = null;
+      this.hud.setFollowingVehicle(null);
+      this.hud.showToast(`Loaded ${slotId} · Day ${saved.clock.day} (US$${saved.company.finances.cash.toFixed(0)})`);
+      this.forceHudUpdate();
+    } catch {
+      this.hud.showToast(`Failed to load ${slotId}`);
+    }
+  }
+
+  private async saveGame(showFeedback: boolean): Promise<void> {
+    await this.saveGameToSlot('autosave', showFeedback);
   }
 
   private enterBuildMode(definitionId: string): void {

@@ -5,6 +5,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added — Assignment KE-D5 (Financial Management, Authoritative Ledger, Loans & Multi-Slot Saves)
+- **Authoritative Transaction Ledger & Daily P&L History (`src/game/economy/ledger.ts`, `engine.ts`):**
+  - Routed every cash inflow/outflow through `SimulationEngine.applyCashChange()`, enforcing exact accounting reconciliation (`openingCash + lifetimeInflow - lifetimeOutflow === cash`, `diff === 0`) and archiving structured 30-day P&L statements.
+- **Loans, Credit Score & Anti-Softlock Bridge (`src/game/economy/loans.ts`):**
+  - Implemented 4 Harare credit facilities (Working Capital Note, Fleet Expansion Facility, Terminal Growth Bond, Emergency Continuity Bridge unlocked below `US$500`), dynamic credit limits, credit score (`300..850`), daily installment deductions, missed-payment handling, and early payoff discounts.
+- **Save Schema V6 & Multi-Slot Save/Load (`serializer.ts`, `storage.ts`, `hud.ts`, `main.ts`):**
+  - Upgraded to `SAVE_SCHEMA_VERSION = 6` (`SaveSnapshotV6`) with V1–V5 → V6 migrations and added 4-slot Save/Load/Clear management (`autosave`, `slot-1..3`) inside the upgraded `P&L | Ledger | Loans | Saves` Finance drawer.
+- **Verification & Documentation:**
+  - Added `tests/unit/financeLedgerAndLoans.test.ts`, `tests/integration/financeOperations.test.ts`, extended `serialization.test.ts` (**69/69 Vitest tests passing across 16 files**), and added `tests/browser/ke_d5_finance.spec.ts` (desktop + mobile `390×844` & `360×800`, `< 120` DC, screenshots in `docs/reports/screenshots/ke-d5/`).
+  - Published [docs/KE-D5_IMPLEMENTATION.md](file:///c:/Users/TIMIRE/Desktop/KOMBI%20EMPIRE/docs/KE-D5_IMPLEMENTATION.md), [ADR-010](file:///c:/Users/TIMIRE/Desktop/KOMBI%20EMPIRE/docs/architecture/ADR-010_KE_D5_FINANCE_LOANS_SAVES.md), and [docs/reports/KE-D5_SESSION_REPORT.md](file:///c:/Users/TIMIRE/Desktop/KOMBI%20EMPIRE/docs/reports/KE-D5_SESSION_REPORT.md).
+
 ### Added — Assignment KE-D4 (Staff Recruitment, Shifts, Fatigue, Payroll & Incidents)
 - **Deterministic Staff Simulation (`src/game/employees/types.ts`, `roster.ts`, `staffManager.ts`):**
   - Expanded staff roles (`driver`, `conductor`, `mechanic`), 12 traits, 4 shift windows (`morning`, `afternoon`, `full_day`, `night` with midnight wrap), fatigue accumulation/recovery, overtime accrual past `8.5h/day`, and `SeededRng` candidate pool generation.

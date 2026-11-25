@@ -9,12 +9,20 @@ import {
   getNextRankUpgradeSpec,
   type RotationDeg,
 } from '../construction/manager';
+import { formatCategoryLabel } from '../economy/ledger';
+import {
+  computeEarlyPayoffAmount,
+  CREDIT_CONFIG,
+  LOAN_CATALOG,
+  type LoanOfferId,
+} from '../economy/loans';
 import {
   computeVehicleCrewEffects,
   STAFF_CONFIG,
   TRAIT_LABELS,
 } from '../employees/staffManager';
 import type { ShiftPattern } from '../employees/types';
+import type { SaveSlotId, SaveSlotSummary } from '../persistence/storage';
 import type { SelectionState3D as SelectionState } from '../rendering/three/selection/raycastSelector';
 import type { SimulationSnapshot } from '../simulation/engine';
 import {
@@ -34,6 +42,7 @@ import { ICONS } from './icons';
 
 export type NavTab = 'city' | 'fleet' | 'routes' | 'staff' | 'rank' | 'finance' | 'build';
 export type StaffSubTab = 'roster' | 'recruit' | 'incidents';
+export type FinanceSubTab = 'overview' | 'ledger' | 'loans' | 'saves';
 
 export interface ActiveBuildBannerState {
   active: boolean;
@@ -74,6 +83,12 @@ export interface HudCallbacks {
   onSetEmployeeShift: (employeeId: string, shift: ShiftPattern) => void;
   onRestEmployee: (employeeId: string) => void;
   onResolveIncident: (incidentId: string, optionId: string) => void;
+  onTakeLoan: (offerId: LoanOfferId) => void;
+  onPayOffLoan: (loanId: string) => void;
+  onSaveToSlot: (slotId: SaveSlotId) => Promise<void>;
+  onLoadFromSlot: (slotId: SaveSlotId) => Promise<void>;
+  onDeleteSlot: (slotId: SaveSlotId) => Promise<void>;
+  onRefreshSaveSlots: () => Promise<void>;
   onSaveGame: () => Promise<void>;
 }
 
@@ -82,6 +97,8 @@ export class GameHud {
   private readonly callbacks: HudCallbacks;
   private activeTab: NavTab = 'city';
   private activeStaffSubTab: StaffSubTab = 'roster';
+  private activeFinanceSubTab: FinanceSubTab = 'overview';
+  private saveSlots: SaveSlotSummary[] = [];
   private followingVehicleId: string | null = null;
   private routeOverlayEnabled = true;
   private saveBannerText = '';
@@ -529,6 +546,13 @@ export class GameHud {
     this.updateNavStyles();
   }
 
+  public setSaveSlots(slots: SaveSlotSummary[]): void {
+    this.saveSlots = slots;
+    if (this.activeTab === 'finance' && this.activeFinanceSubTab === 'saves') {
+      this.lastDrawerKey = '';
+    }
+  }
+
   private renderDrawerIfNeeded(
     snapshot: SimulationSnapshot,
     selection: SelectionState
@@ -542,6 +566,8 @@ export class GameHud {
       this.activeTab +
       ':' +
       this.activeStaffSubTab +
+      ':' +
+      this.activeFinanceSubTab +
       '|' +
       selection.kind +
       ':' +
@@ -571,7 +597,17 @@ export class GameHud {
       '|' +
       snapshot.staffState.incidents.map((i) => `${i.id}:${i.status}`).join(',') +
       '|' +
-      snapshot.dailyPayrollEstimate.totalPayroll.toFixed(2);
+      snapshot.dailyPayrollEstimate.totalPayroll.toFixed(2) +
+      '|' +
+      snapshot.financeLedger.nextTxSeq +
+      ':' +
+      snapshot.financeLedger.dailyHistory.length +
+      ':' +
+      snapshot.creditSummary.totalDebt.toFixed(2) +
+      ':' +
+      snapshot.creditFacility.creditScore +
+      '|' +
+      this.saveSlots.map((s) => `${s.slotId}:${s.exists ? (s.savedAtIso ?? '1') : '0'}`).join(',');
 
     if (key === this.lastDrawerKey) return;
     this.lastDrawerKey = key;
@@ -1064,6 +1100,11 @@ export class GameHud {
       const fin = snapshot.company.finances;
       const bonuses = computeConstructionBonuses(snapshot.placedStructures);
       const estimatedDailyWages = snapshot.dailyPayrollEstimate.totalPayroll;
+      const credit = snapshot.creditFacility;
+      const creditSum = snapshot.creditSummary;
+      const ledger = snapshot.financeLedger;
+      const activeLoans = credit.activeLoans.filter((l) => l.status === 'active');
+
       const netIntraday = fin.dailyRevenue - fin.dailyFuelCost;
       const revMax = Math.max(100, fin.dailyRevenue, fin.dailyFuelCost + estimatedDailyWages);
       const revPct = Math.min(100, Math.round((fin.dailyRevenue / revMax) * 100));
@@ -1073,42 +1114,260 @@ export class GameHud {
       this.drawerEl.innerHTML = `
         <div class="panel-header">
           <div>
-            <h3>Daily Operating Ledger</h3>
-            <span class="panel-sub">${snapshot.company.name} · Day ${snapshot.clock.day}</span>
+            <h3>Finance, Loans &amp; Saves</h3>
+            <span class="panel-sub">${snapshot.company.name} · Day ${snapshot.clock.day} · Credit ${credit.creditScore}</span>
           </div>
           <button class="close-btn" data-close-drawer aria-label="Close">×</button>
         </div>
         <div class="panel-body">
-          <div class="ledger-summary-banner ${profitable ? 'is-profit' : 'is-loss'}">
-            <div>
-              <span class="ledger-banner-label">Intraday Operating Net</span>
-              <strong class="ledger-banner-val">${profitable ? '+' : ''}US$${netIntraday.toFixed(2)}</strong>
-            </div>
-            <span class="status-pill ${profitable ? 'status-boarding' : ''}">${profitable ? 'Profitable Day' : 'Running Deficit'}</span>
+          <div class="drawer-subtabs subtabs-4" role="tablist">
+            <button class="subtab-btn ${this.activeFinanceSubTab === 'overview' ? 'active' : ''}" data-fin-subtab="overview" data-testid="fin-subtab-overview">P&amp;L</button>
+            <button class="subtab-btn ${this.activeFinanceSubTab === 'ledger' ? 'active' : ''}" data-fin-subtab="ledger" data-testid="fin-subtab-ledger">Ledger</button>
+            <button class="subtab-btn ${this.activeFinanceSubTab === 'loans' ? 'active' : ''}" data-fin-subtab="loans" data-testid="fin-subtab-loans">Loans (${activeLoans.length})</button>
+            <button class="subtab-btn ${this.activeFinanceSubTab === 'saves' ? 'active' : ''}" data-fin-subtab="saves" data-testid="fin-subtab-saves">Saves</button>
           </div>
 
-          <div class="ledger-chart">
-            <div class="ledger-bar-row">
-              <div class="ledger-bar-head"><span>Fare Revenue</span><strong class="pos">+US$${fin.dailyRevenue.toFixed(2)}</strong></div>
-              <div class="meter-track"><div class="meter-fill fill-green" style="width:${revPct}%"></div></div>
-            </div>
-            <div class="ledger-bar-row">
-              <div class="ledger-bar-head"><span>Fuel Burn</span><strong class="neg">-US$${fin.dailyFuelCost.toFixed(2)}</strong></div>
-              <div class="meter-track"><div class="meter-fill fill-terracotta" style="width:${costPct}%"></div></div>
-            </div>
-          </div>
+          ${
+            this.activeFinanceSubTab === 'overview'
+              ? `
+                <div class="ledger-summary-banner ${profitable ? 'is-profit' : 'is-loss'}">
+                  <div>
+                    <span class="ledger-banner-label">Intraday Operating Net</span>
+                    <strong class="ledger-banner-val">${profitable ? '+' : ''}US$${netIntraday.toFixed(2)}</strong>
+                  </div>
+                  <span class="status-pill ${credit.distressStatus === 'distressed' ? 'status-staff-fatigued' : profitable ? 'status-boarding' : ''}">
+                    ${credit.distressStatus === 'distressed' ? 'Cash Distress' : profitable ? 'Profitable Day' : 'Running Deficit'}
+                  </span>
+                </div>
 
-          <div class="finance-grid">
-            <div class="fin-row"><span>Completed Journeys</span><strong class="pos">${snapshot.cityTransportStats.totalCompletedJourneys} pax</strong></div>
-            <div class="fin-row"><span>Waiting / Abandoned</span><strong>${snapshot.cityTransportStats.totalWaitingPassengers} / ${snapshot.cityTransportStats.totalAbandonedPassengers}</strong></div>
-            <div class="fin-row"><span>Avg Wait / Traffic</span><strong>${snapshot.cityTransportStats.averageWaitSimMinutes.toFixed(1)}m · ${formatCongestionLabel(snapshot.cityTransportStats.cityCongestionSeverity)}</strong></div>
-            <div class="fin-row"><span>Built Structures</span><strong>${snapshot.placedStructures.length}</strong></div>
-            <div class="fin-row"><span>Passive Kiosk Rent / Day</span><strong class="pos">+US$${bonuses.dailyPassiveRevenue.toFixed(0)}</strong></div>
-            <div class="fin-row"><span>Workshop Repair Discount</span><strong>${Math.round(bonuses.repairDiscountRatio * 100)}%</strong></div>
-            <div class="fin-row"><span>Scheduled Daily Wages</span><strong>US$${estimatedDailyWages.toFixed(2)}</strong></div>
-          </div>
+                <div class="ledger-chart">
+                  <div class="ledger-bar-row">
+                    <div class="ledger-bar-head"><span>Fare Revenue</span><strong class="pos">+US$${fin.dailyRevenue.toFixed(2)}</strong></div>
+                    <div class="meter-track"><div class="meter-fill fill-green" style="width:${revPct}%"></div></div>
+                  </div>
+                  <div class="ledger-bar-row">
+                    <div class="ledger-bar-head"><span>Fuel Burn</span><strong class="neg">-US$${fin.dailyFuelCost.toFixed(2)}</strong></div>
+                    <div class="meter-track"><div class="meter-fill fill-terracotta" style="width:${costPct}%"></div></div>
+                  </div>
+                </div>
+
+                <div class="finance-grid" data-testid="finance-overview-grid">
+                  <div class="fin-row"><span>Completed Journeys</span><strong class="pos">${snapshot.cityTransportStats.totalCompletedJourneys} pax</strong></div>
+                  <div class="fin-row"><span>Scheduled Daily Payroll</span><strong>US$${estimatedDailyWages.toFixed(2)}</strong></div>
+                  <div class="fin-row"><span>Daily Loan Service</span><strong>US$${creditSum.dailyDebtService.toFixed(2)}/d</strong></div>
+                  <div class="fin-row"><span>Total Outstanding Debt</span><strong>US$${creditSum.totalDebt.toFixed(2)}</strong></div>
+                  <div class="fin-row"><span>Passive Kiosk Rent / Day</span><strong class="pos">+US$${bonuses.dailyPassiveRevenue.toFixed(0)}</strong></div>
+                  <div class="fin-row"><span>Lifetime Inflow / Outflow</span><strong>+$${ledger.lifetimeInflow.toFixed(0)} / -$${ledger.lifetimeOutflow.toFixed(0)}</strong></div>
+                </div>
+
+                ${
+                  ledger.dailyHistory.length > 0
+                    ? `
+                      <div class="staff-resolved-section" data-testid="finance-daily-history">
+                        <h4>Daily P&amp;L History</h4>
+                        ${ledger.dailyHistory
+                          .slice(0, 7)
+                          .map(
+                            (d) => `
+                              <div class="fin-row">
+                                <span>Day ${d.day} (${d.passengersServed} pax · ${d.tripsCompleted}t)</span>
+                                <strong class="${d.operatingNet >= 0 ? 'pos' : 'neg'}">${d.operatingNet >= 0 ? '+' : ''}US$${d.operatingNet.toFixed(2)}</strong>
+                              </div>
+                            `
+                          )
+                          .join('')}
+                      </div>
+                    `
+                    : ''
+                }
+              `
+              : this.activeFinanceSubTab === 'ledger'
+                ? `
+                  <div class="drawer-list" data-testid="finance-ledger-list">
+                    ${
+                      ledger.transactions.length === 0
+                        ? `<p class="route-empty-note">No transactions posted yet. Fare collections, fuel, staff, and construction events appear here live.</p>`
+                        : ledger.transactions
+                            .slice(0, 28)
+                            .map(
+                              (tx) => `
+                                <div class="ledger-tx-row" data-testid="ledger-tx-${tx.id}">
+                                  <div class="ledger-tx-main">
+                                    <strong>${formatCategoryLabel(tx.category)}</strong>
+                                    <span>D${tx.day} ${tx.timeText} · ${tx.description}</span>
+                                  </div>
+                                  <div class="ledger-tx-amt">
+                                    <strong class="${tx.amount >= 0 ? 'pos' : 'neg'}">${tx.amount >= 0 ? '+' : ''}US$${tx.amount.toFixed(2)}</strong>
+                                    <span>Bal $${tx.balanceAfter.toFixed(0)}</span>
+                                  </div>
+                                </div>
+                              `
+                            )
+                            .join('')
+                    }
+                  </div>
+                `
+                : this.activeFinanceSubTab === 'loans'
+                  ? `
+                    <div class="city-transport-strip" data-testid="credit-summary-strip">
+                      <div><span>Credit Score</span><strong>${credit.creditScore}</strong></div>
+                      <div><span>Credit Limit</span><strong>$${creditSum.maxCreditLimit.toLocaleString()}</strong></div>
+                      <div><span>Total Debt</span><strong>$${creditSum.totalDebt.toFixed(0)}</strong></div>
+                      <div><span>Daily Due</span><strong>$${creditSum.dailyDebtService.toFixed(0)}/d</strong></div>
+                    </div>
+
+                    ${
+                      activeLoans.length > 0
+                        ? `
+                          <div class="staff-resolved-section" style="margin-top:0;border-top:none;padding-top:0" data-testid="active-loans-list">
+                            <h4>Active Loans (${activeLoans.length})</h4>
+                            ${activeLoans
+                              .map((loan) => {
+                                const payoff = computeEarlyPayoffAmount(loan);
+                                const canPayOff = fin.cash >= payoff;
+                                return `
+                                  <div class="staff-card" data-testid="active-loan-${loan.loanId}">
+                                    <div class="staff-card-head">
+                                      <strong>${loan.name}</strong>
+                                      <span class="staff-wage-tag">$${loan.dailyInstallment}/d</span>
+                                    </div>
+                                    <div class="staff-status-line">
+                                      <span>Balance: <b>US$${loan.remainingBalance.toFixed(2)}</b></span>
+                                      <span>${loan.daysRemaining}d left</span>
+                                    </div>
+                                    <button class="mini-jump-btn" data-payoff-loan="${loan.loanId}" data-testid="btn-payoff-${loan.loanId}" ${!canPayOff ? 'disabled' : ''}>
+                                      Pay Off Early (US$${payoff.toFixed(0)})
+                                    </button>
+                                  </div>
+                                `;
+                              })
+                              .join('')}
+                          </div>
+                        `
+                        : ''
+                    }
+
+                    <div class="drawer-list" data-testid="loan-offers-list">
+                      ${LOAN_CATALOG.map((offer) => {
+                        const isEmergencyLocked =
+                          Boolean(offer.isEmergencyBridge) &&
+                          fin.cash >= CREDIT_CONFIG.distressCashThreshold;
+                        const repLocked = snapshot.company.reputation < offer.minReputation;
+                        const overLimit =
+                          !offer.isEmergencyBridge &&
+                          creditSum.totalDebt + offer.principal > creditSum.maxCreditLimit;
+                        const maxLoansHit =
+                          !offer.isEmergencyBridge &&
+                          activeLoans.length >= CREDIT_CONFIG.maxConcurrentLoans;
+                        const disabled = isEmergencyLocked || repLocked || overLimit || maxLoansHit;
+                        const blockNote = isEmergencyLocked
+                          ? `Unlocks if cash < $${CREDIT_CONFIG.distressCashThreshold}`
+                          : repLocked
+                            ? `Requires Rep ${offer.minReputation}+`
+                            : overLimit
+                              ? 'Exceeds Credit Limit'
+                              : maxLoansHit
+                                ? 'Max 3 Loans Active'
+                                : '';
+                        return `
+                          <div class="staff-card ${offer.isEmergencyBridge ? 'incident-open' : ''}" data-testid="loan-offer-${offer.id}">
+                            <div class="staff-card-head">
+                              <strong>${offer.name}</strong>
+                              <span class="staff-wage-tag">+US$${offer.principal.toLocaleString()}</span>
+                            </div>
+                            <p class="route-desc">${offer.lenderName} · ${Math.round(offer.interestRateTotal * 100)}% interest · US$${offer.dailyInstallment}/d × ${offer.termDays}d</p>
+                            <button class="mini-dispatch-btn" data-take-loan="${offer.id}" data-testid="btn-take-loan-${offer.id}" ${disabled ? 'disabled' : ''}>
+                              ${disabled ? blockNote : `Borrow US$${offer.principal.toLocaleString()}`}
+                            </button>
+                          </div>
+                        `;
+                      }).join('')}
+                    </div>
+                  `
+                  : `
+                    <div class="drawer-list" data-testid="save-slots-list">
+                      ${this.saveSlots
+                        .map(
+                          (slot) => `
+                            <div class="staff-card" data-testid="save-slot-${slot.slotId}">
+                              <div class="staff-card-head">
+                                <strong>${slot.label}</strong>
+                                <span class="staff-role-pill ${slot.exists ? 'role-conductor' : ''}">${slot.exists ? `Day ${slot.day ?? 1}` : 'Empty'}</span>
+                              </div>
+                              <p class="route-desc">
+                                ${
+                                  slot.exists
+                                    ? `Cash US$${(slot.cash ?? 0).toLocaleString()} · ${slot.fleetCount ?? 0} Kombis · Schema V${slot.schemaVersion ?? 6}`
+                                    : 'No saved empire in this slot yet.'
+                                }
+                              </p>
+                              <div class="staff-controls-row">
+                                <button class="mini-dispatch-btn" data-save-slot="${slot.slotId}" data-testid="btn-save-slot-${slot.slotId}">Save Here</button>
+                                <button class="mini-jump-btn" data-load-slot="${slot.slotId}" data-testid="btn-load-slot-${slot.slotId}" ${!slot.exists ? 'disabled' : ''}>Load</button>
+                                ${
+                                  slot.slotId !== 'autosave' && slot.exists
+                                    ? `<button class="mini-jump-btn danger-outline" data-delete-slot="${slot.slotId}" data-testid="btn-delete-slot-${slot.slotId}">Clear</button>`
+                                    : ''
+                                }
+                              </div>
+                            </div>
+                          `
+                        )
+                        .join('')}
+                    </div>
+                  `
+          }
         </div>
       `;
+
+      this.drawerEl
+        .querySelectorAll<HTMLButtonElement>('[data-fin-subtab]')
+        .forEach((btn) => {
+          btn.addEventListener('click', () => {
+            this.activeFinanceSubTab = btn.dataset.finSubtab as FinanceSubTab;
+            if (this.activeFinanceSubTab === 'saves') {
+              void this.callbacks.onRefreshSaveSlots();
+            }
+            this.lastDrawerKey = '';
+            this.renderDrawerIfNeeded(snapshot, selection);
+          });
+        });
+
+      this.drawerEl
+        .querySelectorAll<HTMLButtonElement>('[data-take-loan]')
+        .forEach((btn) => {
+          btn.addEventListener('click', () =>
+            this.callbacks.onTakeLoan(btn.dataset.takeLoan as LoanOfferId)
+          );
+        });
+      this.drawerEl
+        .querySelectorAll<HTMLButtonElement>('[data-payoff-loan]')
+        .forEach((btn) => {
+          btn.addEventListener('click', () =>
+            this.callbacks.onPayOffLoan(btn.dataset.payoffLoan!)
+          );
+        });
+      this.drawerEl
+        .querySelectorAll<HTMLButtonElement>('[data-save-slot]')
+        .forEach((btn) => {
+          btn.addEventListener('click', () =>
+            void this.callbacks.onSaveToSlot(btn.dataset.saveSlot as SaveSlotId)
+          );
+        });
+      this.drawerEl
+        .querySelectorAll<HTMLButtonElement>('[data-load-slot]')
+        .forEach((btn) => {
+          btn.addEventListener('click', () =>
+            void this.callbacks.onLoadFromSlot(btn.dataset.loadSlot as SaveSlotId)
+          );
+        });
+      this.drawerEl
+        .querySelectorAll<HTMLButtonElement>('[data-delete-slot]')
+        .forEach((btn) => {
+          btn.addEventListener('click', () =>
+            void this.callbacks.onDeleteSlot(btn.dataset.deleteSlot as SaveSlotId)
+          );
+        });
     }
 
     this.drawerEl

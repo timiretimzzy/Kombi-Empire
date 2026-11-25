@@ -79,3 +79,8 @@
 - **Date:** 2026-11-25
 - **Decision:** Implement pure-TypeScript staff simulation under `src/game/employees/staffManager.ts` covering drivers, conductors, and depot mechanics, 4 shift windows, fatigue accumulation/recovery, overtime pay, condition-driven staff incidents with player choices, real vehicle/depot crew multipliers (`computeVehicleCrewEffects`), company payroll settlement, and Save Schema V5 with V1–V4 migrations. See [ADR-009_KE_D4_STAFF_SYSTEM.md](file:///c:/Users/TIMIRE/Desktop/KOMBI%20EMPIRE/docs/architecture/ADR-009_KE_D4_STAFF_SYSTEM.md).
 - **Consequences:** Staff choices have direct operational and financial consequences with zero rendering/DOM coupling; 64/64 Vitest tests and KE-VD1 desktop/mobile QA pass cleanly.
+
+## ADR-010: Authoritative Cash Ledger, Harare Credit Facility & Multi-Slot Save Schema V6 (KE-D5)
+- **Date:** 2026-11-25
+- **Decision:** Centralize all cash mutations via `SimulationEngine.applyCashChange()` into `FinanceLedgerState` (`src/game/economy/ledger.ts`), implement Harare loans & Emergency Continuity Bridge (`src/game/economy/loans.ts`), upgrade to Save Schema V6 with V1–V5 migrations, and expose 4-slot IndexedDB save/load controls in the Finance drawer. See [ADR-010_KE_D5_FINANCE_LOANS_SAVES.md](file:///c:/Users/TIMIRE/Desktop/KOMBI%20EMPIRE/docs/architecture/ADR-010_KE_D5_FINANCE_LOANS_SAVES.md).
+- **Consequences:** Guaranteed zero-drift cash reconciliation (`diff === 0`), zero bankruptcy softlocks, and `69/69` passing Vitest tests.

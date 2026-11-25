@@ -2904,3 +2904,68 @@ body,
   font-size: 12px;
   color: var(--ke-status-positive-ink);
 }
+
+/* --- KE-D5 FINANCE, LEDGER, LOANS & MULTI-SLOT SAVES UI --- */
+.drawer-subtabs.subtabs-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.ledger-tx-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--ke-radius-xs);
+  background: var(--ke-ivory-bright);
+  border: 1px solid var(--ke-border-light);
+  margin-bottom: 6px;
+}
+
+.ledger-tx-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ledger-tx-main strong {
+  font-size: 13px;
+  color: var(--ke-text-on-light);
+}
+
+.ledger-tx-main span {
+  font-size: 12px;
+  color: var(--ke-text-on-light-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ledger-tx-amt {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.ledger-tx-amt strong {
+  font-family: var(--ke-font-mono);
+  font-size: 13px;
+}
+
+.ledger-tx-amt span {
+  font-family: var(--ke-font-mono);
+  font-size: 12px;
+  color: var(--ke-text-on-light-muted);
+}
+
+.fin-row strong.neg,
+.ledger-tx-amt strong.neg {
+  color: var(--ke-status-danger);
+}
+
+.ledger-tx-amt strong.pos {
+  color: var(--ke-status-positive-ink);
+}

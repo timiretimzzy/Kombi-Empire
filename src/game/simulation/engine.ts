@@ -16,6 +16,30 @@ import {
   DEFAULT_FUEL_PRICE_PER_LITRE,
   roundCurrency,
 } from '../economy/finance';
+import {
+  cloneFinanceLedgerState,
+  createInitialFinanceLedgerState,
+  recordDailyStatement,
+  recordLedgerTransaction,
+  verifyLedgerReconciliation,
+  type FinanceLedgerState,
+  type TransactionCategory,
+} from '../economy/ledger';
+import {
+  cloneCreditFacilityState,
+  computeDailyDebtService,
+  computeMaxCreditLimit,
+  computeTotalDebt,
+  createInitialCreditFacilityState,
+  evaluateDistressStatus,
+  payOffLoanEarly,
+  processDailyLoanInstallments,
+  takeLoanOffer,
+  type ActiveLoan,
+  type CreditFacilityState,
+  type LoanActionResult,
+  type LoanOfferId,
+} from '../economy/loans';
 import { createInitialEmployees } from '../employees/roster';
 import {
   assignStaffToVehicle,
@@ -154,6 +178,15 @@ export interface SimulationSnapshot {
     totalPayroll: number;
   };
   openIncidentCount: number;
+  /** KE-D5 authoritative transaction ledger, P&L history & loans/credit facility */
+  financeLedger: FinanceLedgerState;
+  creditFacility: CreditFacilityState;
+  creditSummary: {
+    totalDebt: number;
+    dailyDebtService: number;
+    maxCreditLimit: number;
+    availableCredit: number;
+  };
   placedStructures: PlacedStructure[];
   constructionBonuses: ConstructionAggregateBonuses;
   pedestrians: PedestrianAgent[];
@@ -181,6 +214,8 @@ export class SimulationEngine {
   private routeStates: RouteRuntimeState[];
   private employees: Employee[];
   private staffState: StaffSystemState;
+  private financeLedger: FinanceLedgerState;
+  private creditFacility: CreditFacilityState;
   private placedStructures: PlacedStructure[];
   private pedestrians: PedestrianAgent[];
   private notifications: SimNotification[];
@@ -204,6 +239,8 @@ export class SimulationEngine {
       options?.seed ? options.seed + 404 : 20260404,
       64
     );
+    this.financeLedger = createInitialFinanceLedgerState(11200);
+    this.creditFacility = createInitialCreditFacilityState();
     this.routeStates = createInitialRouteStates(options?.starterOwnedRouteIds);
     this.fleet = createInitialFleet();
     this.placedStructures = [];
@@ -414,6 +451,91 @@ export class SimulationEngine {
     return cloneStaffSystemState(this.staffState);
   }
 
+  public getFinanceLedger(): FinanceLedgerState {
+    return cloneFinanceLedgerState(this.financeLedger);
+  }
+
+  public getCreditFacility(): CreditFacilityState {
+    return cloneCreditFacilityState(this.creditFacility);
+  }
+
+  public verifyLedgerReconciliation() {
+    return verifyLedgerReconciliation(this.financeLedger, this.company.finances.cash);
+  }
+
+  /**
+   * Single authoritative cash mutation channel: every inflow/outflow updates company cash,
+   * appends an immutable ledger transaction, and refreshes financial distress status.
+   */
+  protected applyCashChange(
+    category: TransactionCategory,
+    delta: number,
+    description: string,
+    entityId?: string
+  ): void {
+    const roundedDelta = roundCurrency(delta);
+    if (Math.abs(roundedDelta) < 0.005) return;
+    this.company.finances.cash = roundCurrency(this.company.finances.cash + roundedDelta);
+    recordLedgerTransaction({
+      ledger: this.financeLedger,
+      day: this.clock.getDay(),
+      timeText: this.clock.getFormattedTime(),
+      category,
+      amount: roundedDelta,
+      balanceAfter: this.company.finances.cash,
+      description,
+      entityId,
+    });
+    this.creditFacility.distressStatus = evaluateDistressStatus(
+      this.company.finances.cash,
+      this.creditFacility
+    );
+  }
+
+  // =========================================================================
+  // LOANS & CREDIT FACILITY ACTIONS (KE-D5)
+  // =========================================================================
+
+  public takeLoan(offerId: LoanOfferId): LoanActionResult<{ loan: ActiveLoan }> {
+    const res = takeLoanOffer({
+      state: this.creditFacility,
+      offerId,
+      currentCash: this.company.finances.cash,
+      reputation: this.company.reputation,
+      fleetCount: this.fleet.length,
+      rankLevel: this.rank.level,
+      currentDay: this.clock.getDay(),
+    });
+    if (!res.ok || !res.data) return res;
+
+    this.applyCashChange(
+      'loan_disbursement',
+      res.cashDelta,
+      `${res.data.loan.name} (${res.data.loan.lenderName})`,
+      res.data.loan.loanId
+    );
+    this.pushNotification('finance', res.message);
+    return res;
+  }
+
+  public payOffLoan(loanId: string): LoanActionResult<{ loan: ActiveLoan; paidAmount: number }> {
+    const res = payOffLoanEarly({
+      state: this.creditFacility,
+      loanId,
+      availableCash: this.company.finances.cash,
+    });
+    if (!res.ok || !res.data) return res;
+
+    this.applyCashChange(
+      'loan_repayment',
+      res.cashDelta,
+      `Early payoff: ${res.data.loan.name}`,
+      res.data.loan.loanId
+    );
+    this.pushNotification('finance', res.message);
+    return res;
+  }
+
   public getVehicleCrewEffects(vehicleId: string): VehicleCrewEffects | null {
     const vehicle = this.getVehicleById(vehicleId);
     if (!vehicle) return null;
@@ -438,7 +560,7 @@ export class SimulationEngine {
     });
     if (!res.ok) return res;
 
-    this.company.finances.cash = roundCurrency(this.company.finances.cash - res.cost);
+    this.applyCashChange('staff_recruitment', -res.cost, `Recruited ${res.data?.employee.fullName ?? 'staff'}`, res.data?.employee.id);
     this.pushNotification('staff', res.message);
     return res;
   }
@@ -461,7 +583,7 @@ export class SimulationEngine {
         error: `Need US$${cost} to advertise and refresh the recruitment pool.`,
       };
     }
-    this.company.finances.cash = roundCurrency(this.company.finances.cash - cost);
+    this.applyCashChange('staff_recruitment', -cost, 'Harare staff recruitment advertising');
     refreshCandidatePool(this.staffState, this.clock.getDay(), this.company.reputation);
     const msg = `Published Harare recruitment call: 5 fresh candidates arrived (-US$${cost}).`;
     this.pushNotification('staff', msg);
@@ -526,7 +648,7 @@ export class SimulationEngine {
     if (!res.ok) return res;
 
     if (res.cost > 0) {
-      this.company.finances.cash = roundCurrency(this.company.finances.cash - res.cost);
+      this.applyCashChange('staff_incident', -res.cost, res.message, incidentId);
     }
     if (res.data && res.data.reputationDelta !== 0) {
       this.company.reputation = Math.max(
@@ -664,7 +786,7 @@ export class SimulationEngine {
     });
     if (!res.ok) return res;
 
-    this.company.finances.cash = roundCurrency(this.company.finances.cash - res.cost);
+    this.applyCashChange('route_license', -res.cost, `Acquired ${res.data?.route.name ?? routeId} corridor license`, routeId);
     this.company.reputation = Math.min(100, roundCurrency(this.company.reputation + 1.5));
     this.pushNotification('operations', res.message);
     return res;
@@ -838,7 +960,7 @@ export class SimulationEngine {
     });
     if (!res.ok || !res.data) return res;
 
-    this.company.finances.cash = roundCurrency(this.company.finances.cash - res.cost);
+    this.applyCashChange('vehicle_purchase', -res.cost, `Purchased ${res.data.name}`, res.data.id);
     this.fleet.push(res.data);
     this.congestion = this.recomputeCongestion();
     this.pushNotification('operations', res.message);
@@ -870,7 +992,7 @@ export class SimulationEngine {
       }
     }
 
-    this.company.finances.cash = roundCurrency(this.company.finances.cash + refund);
+    this.applyCashChange('vehicle_sale', refund, `Sold ${vehicle.name}`, vehicle.id);
     this.syncRankBayCountersFromQueues();
     this.congestion = this.recomputeCongestion();
     const message = `Sold ${vehicle.name} (${vehicle.registrationPlate}) for +$${refund.toFixed(0)}.`;
@@ -893,7 +1015,9 @@ export class SimulationEngine {
     });
     if (!res.ok) return res;
 
-    this.company.finances.cash = roundCurrency(this.company.finances.cash - res.cost);
+    if (res.cost > 0) {
+      this.applyCashChange('upgrade', -res.cost, `Installed ${componentId} on ${vehicle.name}`, vehicle.id);
+    }
     this.pushNotification('operations', res.message);
     return res;
   }
@@ -918,7 +1042,9 @@ export class SimulationEngine {
     });
     if (!res.ok) return res;
 
-    this.company.finances.cash = roundCurrency(this.company.finances.cash - res.cost);
+    if (res.cost > 0) {
+      this.applyCashChange('upgrade', -res.cost, `Repainted ${vehicle.name}`, vehicle.id);
+    }
     this.pushNotification('operations', res.message);
     return res;
   }
@@ -946,7 +1072,7 @@ export class SimulationEngine {
       };
     }
 
-    this.company.finances.cash = roundCurrency(this.company.finances.cash - cost);
+    this.applyCashChange('maintenance', -cost, `Repaired ${vehicle.name}`, vehicle.id);
     this.company.finances.dailyMaintenanceCost = roundCurrency(
       this.company.finances.dailyMaintenanceCost + cost
     );
@@ -971,7 +1097,7 @@ export class SimulationEngine {
       };
     }
 
-    this.company.finances.cash = roundCurrency(this.company.finances.cash - cost);
+    this.applyCashChange('fuel', -cost, `Refueled ${vehicle.name}`, vehicle.id);
     this.company.finances.dailyFuelCost = roundCurrency(
       this.company.finances.dailyFuelCost + cost
     );
@@ -1014,9 +1140,7 @@ export class SimulationEngine {
     }
 
     const def = getStructureDefinition(structureId)!;
-    this.company.finances.cash = roundCurrency(
-      this.company.finances.cash - check.totalCost
-    );
+    this.applyCashChange('construction', -check.totalCost, `Built ${def.displayName}`, def.id);
 
     const instance: PlacedStructure = {
       instanceId: `struct-${this.structureSeq++}`,
@@ -1056,9 +1180,7 @@ export class SimulationEngine {
       };
     }
 
-    this.company.finances.cash = roundCurrency(
-      this.company.finances.cash - nextSpec.upgradeCost
-    );
+    this.applyCashChange('construction', -nextSpec.upgradeCost, `Upgraded ${def.displayName} to L${inst.level + 1}`, inst.instanceId);
     inst.level += 1;
     if (nextSpec.reputationBonus) {
       this.company.reputation = Math.min(
@@ -1084,7 +1206,7 @@ export class SimulationEngine {
     const totalInvested = def.acquisitionCost + def.constructionCost;
     const refund = roundCurrency(totalInvested * def.demolishRefundRatio);
     this.placedStructures.splice(idx, 1);
-    this.company.finances.cash = roundCurrency(this.company.finances.cash + refund);
+    this.applyCashChange('demolition', refund, `Salvage refund: ${def.displayName}`, inst.instanceId);
     const msg = `Demolished ${def.displayName} (+$${refund.toFixed(0)} salvage).`;
     this.pushNotification('construction', msg);
     return { ok: true, cost: -refund, message: msg, data: { refund } };
@@ -1102,9 +1224,7 @@ export class SimulationEngine {
       };
     }
 
-    this.company.finances.cash = roundCurrency(
-      this.company.finances.cash - nextSpec.upgradeCost
-    );
+    this.applyCashChange('construction', -nextSpec.upgradeCost, `Upgraded Central Rank to L${nextSpec.level}`, this.rank.id);
     this.rank.level = nextSpec.level;
     this.rank.maxQueuePerBay = nextSpec.maxQueuePerBay;
     this.rank.boardingSpeedMultiplier = nextSpec.boardingSpeedMultiplier;
@@ -1208,6 +1328,23 @@ export class SimulationEngine {
       staffState: cloneStaffSystemState(this.staffState),
       dailyPayrollEstimate: calculateCompanyDailyPayroll(this.employees, this.staffState),
       openIncidentCount: this.staffState.incidents.filter((i) => i.status === 'open').length,
+      financeLedger: cloneFinanceLedgerState(this.financeLedger),
+      creditFacility: cloneCreditFacilityState(this.creditFacility),
+      creditSummary: (() => {
+        const totalDebt = computeTotalDebt(this.creditFacility);
+        const maxCreditLimit = computeMaxCreditLimit(
+          this.company.reputation,
+          this.fleet.length,
+          this.rank.level,
+          this.creditFacility.creditScore
+        );
+        return {
+          totalDebt,
+          dailyDebtService: computeDailyDebtService(this.creditFacility),
+          maxCreditLimit,
+          availableCredit: Math.max(0, roundCurrency(maxCreditLimit - totalDebt)),
+        };
+      })(),
       placedStructures: this.placedStructures.map((s) => ({ ...s })),
       constructionBonuses: this.getConstructionBonuses(),
       pedestrians: this.pedestrians,
@@ -1230,6 +1367,8 @@ export class SimulationEngine {
     routeStates?: RouteRuntimeState[];
     employees: Employee[];
     staffState?: StaffSystemState;
+    financeLedger?: FinanceLedgerState;
+    creditFacility?: CreditFacilityState;
     placedStructures: PlacedStructure[];
     notifications: SimNotification[];
     passengerState?: PassengerSimulationState;
@@ -1273,6 +1412,16 @@ export class SimulationEngine {
     this.staffState = payload.staffState
       ? cloneStaffSystemState(payload.staffState)
       : createInitialStaffSystemState(20260404, this.company.reputation);
+    this.financeLedger = payload.financeLedger
+      ? cloneFinanceLedgerState(payload.financeLedger)
+      : createInitialFinanceLedgerState(this.company.finances.cash);
+    this.creditFacility = payload.creditFacility
+      ? cloneCreditFacilityState(payload.creditFacility)
+      : createInitialCreditFacilityState();
+    this.creditFacility.distressStatus = evaluateDistressStatus(
+      this.company.finances.cash,
+      this.creditFacility
+    );
     this.placedStructures = payload.placedStructures.map((s) => ({ ...s }));
     this.notifications = [...payload.notifications];
 
@@ -1646,8 +1795,11 @@ export class SimulationEngine {
     this.company.finances.lifetimeRevenue = roundCurrency(
       this.company.finances.lifetimeRevenue + revenueEarned
     );
-    this.company.finances.cash = roundCurrency(
-      this.company.finances.cash + revenueEarned
+    this.applyCashChange(
+      'fare_revenue',
+      revenueEarned,
+      `${vehicle.name} fares (${completedCount} pax · ${route.name})`,
+      vehicle.id
     );
     this.company.finances.totalPassengersToday += completedCount;
 
@@ -1696,12 +1848,16 @@ export class SimulationEngine {
     this.company.finances.dailyFuelCost = roundCurrency(
       this.company.finances.dailyFuelCost + fuelCost
     );
-    this.company.finances.cash = roundCurrency(
-      this.company.finances.cash - fuelCost
+    this.applyCashChange(
+      'fuel',
+      -fuelCost,
+      `${vehicle.name} leg fuel (${route.name})`,
+      vehicle.id
     );
   }
 
   private settleOperatingDay(): void {
+    const settledDay = this.clock.getDay() - 1;
     const payroll = calculateCompanyDailyPayroll(this.employees, this.staffState);
     const totalWages = payroll.totalPayroll;
     let totalMaint = 0;
@@ -1727,14 +1883,68 @@ export class SimulationEngine {
 
     const bonuses = this.getConstructionBonuses();
     const rankMaint = RANK_LEVEL_SPECS[this.rank.level].dailyMaintenance;
-    const dailyFixedCosts = roundCurrency(
-      totalWages + totalMaint + totalRankFees + rankMaint + bonuses.totalDailyMaintenance
-    );
+    const totalMaintAll = roundCurrency(totalMaint + bonuses.totalDailyMaintenance);
+    const totalRankFeesAll = roundCurrency(totalRankFees + rankMaint);
     const passiveRev = bonuses.dailyPassiveRevenue;
 
-    this.company.finances.cash = roundCurrency(
-      this.company.finances.cash + passiveRev - dailyFixedCosts
+    if (passiveRev > 0) {
+      this.applyCashChange('passive_revenue', passiveRev, `Day ${settledDay} kiosk & stall rent`);
+    }
+    if (totalWages > 0) {
+      this.applyCashChange('payroll', -totalWages, `Day ${settledDay} staff payroll`);
+    }
+    if (totalMaintAll > 0) {
+      this.applyCashChange('maintenance', -totalMaintAll, `Day ${settledDay} fleet & depot maintenance`);
+    }
+    if (totalRankFeesAll > 0) {
+      this.applyCashChange('rank_fee', -totalRankFeesAll, `Day ${settledDay} rank & route fees`);
+    }
+
+    // Process daily loan installments cleanly via KE-D5 Credit Facility
+    const loanRes = processDailyLoanInstallments({
+      state: this.creditFacility,
+      availableCash: this.company.finances.cash,
+    });
+    if (loanRes.totalPaid > 0) {
+      this.applyCashChange(
+        'loan_repayment',
+        -loanRes.totalPaid,
+        `Day ${settledDay} loan installments`
+      );
+    }
+    if (loanRes.reputationDelta !== 0) {
+      this.company.reputation = Math.max(
+        10,
+        Math.min(100, roundCurrency(this.company.reputation + loanRes.reputationDelta))
+      );
+    }
+    if (loanRes.missedCount > 0) {
+      this.pushNotification(
+        'finance',
+        `Missed ${loanRes.missedCount} loan installment(s) — late fee applied. Emergency Bridge available under Cashflow → Loans.`
+      );
+    }
+    for (const paidLoan of loanRes.paidOffLoans) {
+      this.pushNotification(
+        'finance',
+        `Paid off ${paidLoan.name} in full! Credit score boosted to ${this.creditFacility.creditScore}.`
+      );
+    }
+
+    const dailyFixedCosts = roundCurrency(
+      totalWages + totalMaintAll + totalRankFeesAll + loanRes.totalPaid
     );
+
+    if (this.company.finances.cash < 0) {
+      this.creditFacility.consecutiveNegativeDays += 1;
+    } else {
+      this.creditFacility.consecutiveNegativeDays = 0;
+    }
+    this.creditFacility.distressStatus = evaluateDistressStatus(
+      this.company.finances.cash,
+      this.creditFacility
+    );
+
     this.staffState.lastDailyPayrollTotal = totalWages;
     resetDailyStaffCounters(this.employees, this.staffState);
     refreshCandidatePool(this.staffState, this.clock.getDay(), this.company.reputation);
@@ -1746,16 +1956,31 @@ export class SimulationEngine {
         dailyFixedCosts
     );
 
+    recordDailyStatement(this.financeLedger, {
+      day: settledDay,
+      fareRevenue: this.company.finances.dailyRevenue,
+      passiveRevenue: passiveRev,
+      fuelCost: this.company.finances.dailyFuelCost,
+      payrollCost: totalWages,
+      maintenanceCost: totalMaintAll,
+      rankFees: totalRankFeesAll,
+      loanRepayment: loanRes.totalPaid,
+      operatingNet: netDay,
+      endingCash: this.company.finances.cash,
+      tripsCompleted: this.company.finances.totalTripsToday,
+      passengersServed: this.company.finances.totalPassengersToday,
+    });
+
     this.pushNotification(
       'revenue',
-      `Day ${this.clock.getDay() - 1} settled: Net ${netDay >= 0 ? '+' : ''}$${netDay.toFixed(2)} (Payroll -$${totalWages.toFixed(0)}, Kiosk +$${passiveRev}, fixed -$${dailyFixedCosts.toFixed(0)}).`
+      `Day ${settledDay} settled: Net ${netDay >= 0 ? '+' : ''}$${netDay.toFixed(2)} (Payroll -$${totalWages.toFixed(0)}, Loans -$${loanRes.totalPaid.toFixed(0)}, Fixed -$${dailyFixedCosts.toFixed(0)}).`
     );
 
     this.company.finances.dailyRevenue = 0;
     this.company.finances.dailyFuelCost = 0;
     this.company.finances.dailyWageCost = totalWages;
-    this.company.finances.dailyMaintenanceCost = totalMaint + bonuses.totalDailyMaintenance;
-    this.company.finances.dailyRankFees = totalRankFees + rankMaint;
+    this.company.finances.dailyMaintenanceCost = totalMaintAll;
+    this.company.finances.dailyRankFees = totalRankFeesAll;
     this.company.finances.totalTripsToday = 0;
     this.company.finances.totalPassengersToday = 0;
     this.rank.dailyDepartures = 0;

@@ -190,6 +190,30 @@ describe('Data serialization, Save Schema V2 round-trip & V1->V2 migration', () 
     expect(restored.verifyPassengerConservation().valid).toBe(true);
   });
 
+  it('migrates KE-D4 schemaVersion 5 saves cleanly to schemaVersion 6 and preserves ledger & loans', () => {
+    const engine = new SimulationEngine({ seed: 8080 });
+    expect(engine.takeLoan('micro_working_capital').ok).toBe(true);
+    const v6 = createSaveSnapshot(engine, 'slot-2');
+
+    // Simulate a legacy V5 save without financeLedger or creditFacility
+    const legacyV5 = {
+      ...v6,
+      schemaVersion: 5,
+    } as Record<string, unknown>;
+    delete legacyV5.financeLedger;
+    delete legacyV5.creditFacility;
+
+    const migrated = deserializeSnapshot(JSON.stringify(legacyV5));
+    expect(migrated.schemaVersion).toBe(SAVE_SCHEMA_VERSION);
+    expect(migrated.financeLedger.openingCash).toBe(v6.company.finances.cash);
+    expect(migrated.creditFacility.creditScore).toBe(680);
+
+    const restored = new SimulationEngine();
+    restored.restoreFromState(deserializeSnapshot(serializeSnapshot(v6)));
+    expect(restored.getCreditFacility().activeLoans).toHaveLength(1);
+    expect(restored.verifyLedgerReconciliation().valid).toBe(true);
+  });
+
   it('rejects malformed JSON and unsupported schema versions', () => {
     expect(() => deserializeSnapshot('{not-valid-json')).toThrow(/valid JSON/i);
     expect(() =>
