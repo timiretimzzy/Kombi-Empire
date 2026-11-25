@@ -5,6 +5,21 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Verified & Fixed — Assignment KE-D9 (Final QA, 6-Scenario Economic Audit & Cross-Browser Stabilization)
+- **6-Scenario Economic Balance & Recovery Suite (`tests/integration/economicScenarios.test.ts`):**
+  - Verified Conservative Starter, Aggressive Leveraged Expansion, Financial Distress & Emergency Bridge Recovery, Strong Active Management, Poor Management, and Crisis Recovery (`83/83` Vitest tests passing across `20/20` files; `0` simulation-independence leaks; `0` `Math.random()` calls).
+- **Cross-Browser HUD Drawer Stability Fix (`src/game/ui/hud.ts`):**
+  - Refactored `GameHud.renderDrawerIfNeeded()` from a monolithic shared dirty-key to minimal tab-scoped dirty-keys, eliminating mid-click DOM detaches under `4×` simulation speed across Firefox and Mobile Chrome (`12/12` KE-D4 & KE-D6 cross-browser verification passing).
+- **Full Performance & Visual QA Sign-Off:**
+  - Confirmed `< 120` WebGL steady draw calls across Desktop Chrome (`89`/`96`/`104` DC), Desktop Firefox (`87`/`96`/`105` DC), and Mobile Chrome (`87`/`77`/`92` DC), `0` horizontal overflow at `390×844` and `360×800`, and `KE-VD1` typography compliance.
+  - Published [docs/reports/KE-D9_SESSION_REPORT.md](file:///c:/Users/TIMIRE/Desktop/KOMBI%20EMPIRE/docs/reports/KE-D9_SESSION_REPORT.md) and [docs/reports/OVERNIGHT_AUTONOMOUS_DEVELOPMENT_REPORT.md](file:///c:/Users/TIMIRE/Desktop/KOMBI%20EMPIRE/docs/reports/OVERNIGHT_AUTONOMOUS_DEVELOPMENT_REPORT.md).
+
+### Added — Assignment KE-D8 (Procedural Harare Audio Soundscape & Responsive Polish)
+- **Zero-Asset Web Audio Engine (`src/game/audio/harareAudio.ts`):**
+  - Added pure procedural Web Audio API sound effects (UI clicks, fare coins, dual-tone kombi dispatch horn, construction mallet, alert chime, and marimba-inspired milestone triad) with zero external audio assets and safe headless fallback.
+  - Added persistent topbar audio mute toggle (`data-testid="btn-toggle-audio"`) and responsive desktop/mobile dispatch rail polish.
+  - Added `tests/unit/audioEngine.test.ts` and published [docs/reports/KE-D8_SESSION_REPORT.md](file:///c:/Users/TIMIRE/Desktop/KOMBI%20EMPIRE/docs/reports/KE-D8_SESSION_REPORT.md).
+
 ### Added — Assignment KE-D7 (Progression, 5 Entrepreneurial Tiers, Unlocks & Save Schema V8)
 - **Entrepreneurial Progression (`src/game/progression/progressionEngine.ts`, `engine.ts`):**
   - Implemented 5 Entrepreneurial Tiers (`Hustler`, `The Operator`, `Fleet Boss`, `Harare Baron`, `Transport Magnate`) with real credit-limit scaling (`+5%` to `+30%`) and tier grants, plus 7 playable Harare Empire Milestones reconciled through `FinanceLedgerState` (`progression_reward`).
