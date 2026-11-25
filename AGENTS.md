@@ -24,6 +24,7 @@
 7. **Evidence-based completion.** Never report a feature complete or a browser compatible without executed commands, actual outputs, and visual verification. Report failed tests honestly.
 8. **Maintain history.** Update `CHANGELOG.md`, commit meaningful units of work with descriptive Git commit messages, and write a session report under `docs/reports/` at the end of every assignment.
 9. **Protect visual quality.** Prefer one richly rendered, lively Harare commuter rank with operating kombis over a huge barren map with twenty half-built systems.
+10. **Enforce `KE-VD1` Visual Identity & UI Design System.** All UI screens must conform to `docs/15_VISUAL_IDENTITY_AND_UI_DESIGN_SYSTEM.md` (self-hosted Barlow Condensed / Inter / IBM Plex Mono, Asphalt Charcoal / Warm Ivory / Transport Amber / Terracotta / Kombi Green / Road Concrete palette, deliberate light/dark hierarchy, minimum desktop & mobile typography, and mandatory desktop + mobile Visual QA).
 
 ## 4. Repository Structure
 ```text
@@ -47,6 +48,7 @@ kombi-empire/
 │   ├── 12_VEHICLE_CUSTOMIZATION.md
 │   ├── 13_WORLD_CONSTRUCTION_SYSTEM.md
 │   ├── 14_STRUCTURE_CATALOG.md
+│   ├── 15_VISUAL_IDENTITY_AND_UI_DESIGN_SYSTEM.md
 │   └── reports/
 ├── src/
 │   ├── game/

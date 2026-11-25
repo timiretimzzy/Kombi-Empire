@@ -5,6 +5,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added & Refactored — Directive KE-VD1 (Global Visual Identity & UI Design System)
+- **Self-Hosted Typography (`public/fonts/`, `src/styles/fonts.css`):**
+  - Bundled verified SIL OFL 1.1 WOFF2 files for **Barlow Condensed** (`600/700/800`), **Inter** (`400–700` variable), and **IBM Plex Mono** (`400/500/600/700`) with zero external runtime CDN dependencies and zero new npm dependencies.
+- **Centralized Design Tokens & Reusable Game UI Primitives (`src/styles/tokens.css`, `src/styles/components.css`):**
+  - Replaced dark-navy/orange SaaS dashboard styling with the controlled Harare palette (**Asphalt Charcoal** `#252B30`, **Warm Ivory** `#F1E8D7`, **Transport Amber** `#E9A13B`, **Terracotta** `#A95637`, **Kombi Green** `#579B4B`, **Road Concrete** `#B9B3A7`), semantic light/dark surface tokens, `4px` spacing grid, tactile beveled buttons, mechanical gauges, and minimum desktop type sizes (`26–28px` titles, `22px` panel headings, `20–22px` financial KPIs, `14px` body, `12px` metadata floor).
+- **Applied Across Main HUD, Navigation, Garage & Management Panels (`src/style.css`, `src/game/ui/hud.ts`, `src/game/ui/garageModal.ts`, `src/game/ui/icons.ts`):**
+  - Top status bar rebuilt as a Harare transport fascia with Terracotta brand pennant, concrete-divided tabular KPIs (`US$` cash pulse), and tactile Transport Amber `GARAGE` button.
+  - Left navigation rail upgraded with custom weighted transport iconography and Warm Ivory active folder tab connecting into Warm Ivory (`#F1E8D7`) management sheets (Fleet, Construction, Routes, Daily Operating Ledger with intraday revenue/fuel bar chart, and Vehicle/Rank/Structure inspectors).
+  - Garage & Dealership transformed into a two-tone Asphalt Charcoal 3D showroom + Warm Ivory workshop order sheet with live Kombi Green upgrade/acquisition confirmation banners and Warm Ivory dealership spec brochures.
+  - Deliberate responsive mobile layout (`390×844`): 2-row non-clipping top bar, bottom-docked 7-tab dispatch nav, `44vh` bottom inspector sheet preserving 3D city visibility, and clean stacked mobile Garage.
+- **Visual QA Regression Suite & Documentation:**
+  - Added [tests/browser/ke_vd1_ui_qa.spec.ts](file:///c:/Users/TIMIRE/Desktop/KOMBI%20EMPIRE/tests/browser/ke_vd1_ui_qa.spec.ts) enforcing loaded font families, minimum computed font sizes, and desktop/mobile overflow checks alongside 9 Before + 9 After browser screenshots.
+  - Created [docs/15_VISUAL_IDENTITY_AND_UI_DESIGN_SYSTEM.md](file:///c:/Users/TIMIRE/Desktop/KOMBI%20EMPIRE/docs/15_VISUAL_IDENTITY_AND_UI_DESIGN_SYSTEM.md), updated `docs/06_ASSET_REGISTER.md` & `AGENTS.md`, and published [docs/reports/KE-VD1_SESSION_REPORT.md](file:///c:/Users/TIMIRE/Desktop/KOMBI%20EMPIRE/docs/reports/KE-VD1_SESSION_REPORT.md).
+
 ### Refined — Assignment KE-D1-VR (Hero Vehicle Visual Refinement)
 - **Full Sculpted Re-authoring of All 3 Toyota HiAce Generations in Blender 4.2.16 LTS (`build_kombis_modular.py`):**
   - Replaced blocky low-poly shells with Catmull-Clark subdivided automotive bodies featuring compound tumblehome curvature, boolean-carved semicircular wheel wells with inner arch liners & sculpted eyebrow lips, recessed flush windshields & side windows with rubber gaskets/mullions, detailed visible RHD interiors (multi-tier dashboard, 3-spoke steering wheel, gear shifter, door trim cards, sculpted seats with twin chrome headrest posts), and properly oriented front & rear `AEK 4821` registration plates.

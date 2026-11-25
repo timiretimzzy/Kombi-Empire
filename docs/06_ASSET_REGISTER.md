@@ -80,3 +80,11 @@ Every runtime dependency, dev dependency, 3D model (31 `.glb` assets + editable 
 - **Environment:** `harare_asphalt_albedo.png`, `sidewalk_pavers_albedo.png`, `rank_plaza_albedo.png`, `market_earth_albedo.png`.
 - **Signage:** `sign_zambezi_house.png`, `sign_chinhoyi_hardware.png`, `sign_sunrise_bakery.png`, `sign_airtime_kiosk.png`, `sign_rank_bays.png`, `sign_rank_office.png`, `billboard_harare.png`, `road_sign_mbare.png`.
 - **Vehicles:** `kombi_plate_aek.png`, `kombi_dest_mbare.png`.
+
+## 6. Self-Hosted Typography Assets (`public/fonts/` — Added in `KE-VD1`)
+*Zero runtime external font CDN requests; all WOFF2 assets are locally bundled and verified SIL OFL 1.1.*
+| Font Family | Files in `public/fonts/` | Weights | Author / Source | License |
+| --- | --- | --- | --- | --- |
+| **Barlow Condensed** | `barlow-condensed-600.woff2` (22.3 KB), `barlow-condensed-700.woff2` (22.4 KB), `barlow-condensed-800.woff2` (22.5 KB) | 600, 700, 800 | Jeremy Tribby ([github.com/jpt/barlow](https://github.com/jpt/barlow) via Google Fonts WOFF2) | SIL Open Font License 1.1 |
+| **Inter** | `inter-variable.woff2` (48.3 KB) | Variable 400–700 | Rasmus Andersson ([github.com/rsms/inter](https://github.com/rsms/inter) via Google Fonts WOFF2) | SIL Open Font License 1.1 |
+| **IBM Plex Mono** | `ibm-plex-mono-400.woff2` (14.6 KB), `ibm-plex-mono-500.woff2` (14.9 KB), `ibm-plex-mono-600.woff2` (15.6 KB), `ibm-plex-mono-700.woff2` (14.9 KB) | 400, 500, 600, 700 | Mike Abbink / IBM Corp. ([github.com/IBM/plex](https://github.com/IBM/plex) via Google Fonts WOFF2) | SIL Open Font License 1.1 |
