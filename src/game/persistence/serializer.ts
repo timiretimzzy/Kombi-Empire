@@ -26,6 +26,11 @@ import {
   createInitialEventSystemState,
   type EventSystemState,
 } from '../events/eventEngine';
+import {
+  cloneProgressionState,
+  createInitialProgressionState,
+  type ProgressionState,
+} from '../progression/progressionEngine';
 import { getRouteById, HARARE_ROUTES } from '../routes/harareRoutes';
 import {
   createInitialRouteStates,
@@ -55,9 +60,9 @@ import { syncVehicleDerivedStats } from '../vehicles/catalog';
 import { DEFAULT_INSTALLED_COMPONENTS } from '../vehicles/components';
 import type { FleetVehicle } from '../vehicles/types';
 
-export const SAVE_SCHEMA_VERSION = 7 as const;
+export const SAVE_SCHEMA_VERSION = 8 as const;
 
-export interface SaveSnapshotV7 {
+export interface SaveSnapshotV8 {
   schemaVersion: typeof SAVE_SCHEMA_VERSION;
   savedAtIso: string;
   slotId: string;
@@ -72,10 +77,15 @@ export interface SaveSnapshotV7 {
   creditFacility: CreditFacilityState;
   competitorState: CompetitorMarketState;
   eventState: EventSystemState;
+  progression: ProgressionState;
   placedStructures: PlacedStructure[];
   notifications: SimNotification[];
   passengerState: PassengerSimulationState;
 }
+
+export type SaveSnapshotV7 = Omit<SaveSnapshotV8, 'schemaVersion' | 'progression'> & {
+  schemaVersion: 7;
+};
 
 export type SaveSnapshotV6 = Omit<
   SaveSnapshotV7,
@@ -128,7 +138,7 @@ export type SaveSnapshotV1 = Omit<
 export function createSaveSnapshot(
   engine: SimulationEngine,
   slotId: string = 'autosave'
-): SaveSnapshotV7 {
+): SaveSnapshotV8 {
   const snap = engine.getSnapshot();
   return {
     schemaVersion: SAVE_SCHEMA_VERSION,
@@ -145,21 +155,22 @@ export function createSaveSnapshot(
     creditFacility: snap.creditFacility,
     competitorState: snap.competitorState,
     eventState: snap.eventState,
+    progression: snap.progression,
     placedStructures: snap.placedStructures,
     notifications: snap.notifications,
     passengerState: snap.passengerState,
   };
 }
 
-export function serializeSnapshot(snapshot: SaveSnapshotV7): string {
+export function serializeSnapshot(snapshot: SaveSnapshotV8): string {
   return JSON.stringify(snapshot);
 }
 
 /**
- * Deserializes SaveSnapshotV7 OR seamlessly migrates legacy V1..V6 saves
+ * Deserializes SaveSnapshotV8 OR seamlessly migrates legacy V1..V7 saves
  * without discarding player progress.
  */
-export function deserializeSnapshot(rawJson: string): SaveSnapshotV7 {
+export function deserializeSnapshot(rawJson: string): SaveSnapshotV8 {
   let parsed: unknown;
   try {
     parsed = JSON.parse(rawJson);
@@ -181,6 +192,7 @@ export function deserializeSnapshot(rawJson: string): SaveSnapshotV7 {
     version !== 4 &&
     version !== 5 &&
     version !== 6 &&
+    version !== 7 &&
     version !== SAVE_SCHEMA_VERSION
   ) {
     throw new Error(`Unsupported save schema version: ${String(version)}`);
@@ -461,6 +473,13 @@ export function deserializeSnapshot(rawJson: string): SaveSnapshotV7 {
       ? cloneEventSystemState(rawEvents as EventSystemState)
       : createInitialEventSystemState();
 
+  // 8. Migrate KE-D7 ProgressionState (V1..V7 -> V8)
+  const rawProg = candidate.progression as Partial<ProgressionState> | undefined;
+  const migratedProgression: ProgressionState =
+    rawProg && typeof rawProg === 'object' && Array.isArray(rawProg.milestones)
+      ? cloneProgressionState(rawProg as ProgressionState)
+      : createInitialProgressionState();
+
   const placedStructures: PlacedStructure[] = Array.isArray(candidate.placedStructures)
     ? (candidate.placedStructures as PlacedStructure[])
     : [];
@@ -483,6 +502,7 @@ export function deserializeSnapshot(rawJson: string): SaveSnapshotV7 {
     creditFacility: migratedCreditFacility,
     competitorState: migratedCompetitorState,
     eventState: migratedEventState,
+    progression: migratedProgression,
     placedStructures,
     notifications: Array.isArray(candidate.notifications)
       ? (candidate.notifications as SimNotification[])

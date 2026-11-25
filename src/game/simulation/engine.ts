@@ -85,6 +85,13 @@ import {
   type EventSystemState,
 } from '../events/eventEngine';
 import {
+  cloneProgressionState,
+  createInitialProgressionState,
+  evaluateProgression,
+  getTierSpecById,
+  type ProgressionState,
+} from '../progression/progressionEngine';
+import {
   getRouteById,
   HARARE_ROUTES,
   resolveRouteDirectionalPath,
@@ -216,6 +223,8 @@ export interface SimulationSnapshot {
     infrastructureScore: number;
     marketShareAvgPct: number;
   };
+  /** KE-D7 entrepreneurial tiers, unlocks & empire milestones */
+  progression: ProgressionState;
   placedStructures: PlacedStructure[];
   constructionBonuses: ConstructionAggregateBonuses;
   pedestrians: PedestrianAgent[];
@@ -247,6 +256,7 @@ export class SimulationEngine {
   private creditFacility: CreditFacilityState;
   private competitorState: CompetitorMarketState;
   private eventState: EventSystemState;
+  private progression: ProgressionState;
   private placedStructures: PlacedStructure[];
   private pedestrians: PedestrianAgent[];
   private notifications: SimNotification[];
@@ -278,6 +288,7 @@ export class SimulationEngine {
     this.eventState = createInitialEventSystemState(
       options?.seed ? options.seed + 707 : 20260707
     );
+    this.progression = createInitialProgressionState();
     this.routeStates = createInitialRouteStates(options?.starterOwnedRouteIds);
     this.fleet = createInitialFleet();
     this.placedStructures = [];
@@ -509,6 +520,64 @@ export class SimulationEngine {
 
   public getEventState(): EventSystemState {
     return cloneEventSystemState(this.eventState);
+  }
+
+  public getProgressionState(): ProgressionState {
+    return cloneProgressionState(this.progression);
+  }
+
+  public evaluateEmpireProgression(): void {
+    const res = evaluateProgression({
+      state: this.progression,
+      fleet: this.fleet,
+      routeStates: this.routeStates,
+      reputation: this.company.reputation,
+      lifetimeRevenue: this.company.finances.lifetimeRevenue,
+      rankLevel: this.rank.level,
+      operationalStructuresCount: this.placedStructures.filter(
+        (s) => s.state === 'operational'
+      ).length,
+      hasDepotMechanic: this.employees.some((e) => e.role === 'mechanic'),
+      totalCompletedJourneys: this.passengerState.accounting.totalCompleted,
+      currentDay: this.clock.getDay(),
+    });
+
+    const curTier = getTierSpecById(this.progression.currentTierId);
+    this.company.tierTitle = curTier.title;
+
+    if (res.tierChangedTo) {
+      if (res.tierChangedTo.cashBonusOnReach > 0) {
+        this.applyCashChange(
+          'progression_reward',
+          res.tierChangedTo.cashBonusOnReach,
+          `Promoted to ${res.tierChangedTo.title} tier grant`
+        );
+      }
+      this.pushNotification(
+        'progression',
+        `Promoted to ${res.tierChangedTo.title}! ${res.tierChangedTo.tagline}`
+      );
+    }
+
+    for (const ms of res.newlyCompletedMilestones) {
+      if (ms.rewardCash > 0) {
+        this.applyCashChange(
+          'progression_reward',
+          ms.rewardCash,
+          `Milestone achieved: ${ms.title}`
+        );
+      }
+      if (ms.rewardReputation > 0) {
+        this.company.reputation = Math.min(
+          100,
+          roundCurrency(this.company.reputation + ms.rewardReputation)
+        );
+      }
+      this.pushNotification(
+        'progression',
+        `Milestone Complete: ${ms.title} (+US$${ms.rewardCash}, +${ms.rewardReputation} Rep)!`
+      );
+    }
   }
 
   public triggerCityEvent(definitionId: string): ActiveHarareEvent {
@@ -1416,12 +1485,16 @@ export class SimulationEngine {
       creditFacility: cloneCreditFacilityState(this.creditFacility),
       creditSummary: (() => {
         const totalDebt = computeTotalDebt(this.creditFacility);
-        const maxCreditLimit = computeMaxCreditLimit(
+        const tierSpec = getTierSpecById(this.progression.currentTierId);
+        const baseLimit = computeMaxCreditLimit(
           this.company.reputation,
           this.fleet.length,
           this.rank.level,
           this.creditFacility.creditScore
         );
+        const maxCreditLimit = Math.round(
+          (baseLimit * (1 + tierSpec.creditLimitBonusPct / 100)) / 100
+        ) * 100;
         return {
           totalDebt,
           dailyDebtService: computeDailyDebtService(this.creditFacility),
@@ -1432,6 +1505,7 @@ export class SimulationEngine {
       competitorState: cloneCompetitorMarketState(this.competitorState),
       eventState: cloneEventSystemState(this.eventState),
       reputationBreakdown: this.computeReputationBreakdown(),
+      progression: cloneProgressionState(this.progression),
       placedStructures: this.placedStructures.map((s) => ({ ...s })),
       constructionBonuses: this.getConstructionBonuses(),
       pedestrians: this.pedestrians,
@@ -1458,6 +1532,7 @@ export class SimulationEngine {
     creditFacility?: CreditFacilityState;
     competitorState?: CompetitorMarketState;
     eventState?: EventSystemState;
+    progression?: ProgressionState;
     placedStructures: PlacedStructure[];
     notifications: SimNotification[];
     passengerState?: PassengerSimulationState;
@@ -1517,6 +1592,10 @@ export class SimulationEngine {
     this.eventState = payload.eventState
       ? cloneEventSystemState(payload.eventState)
       : createInitialEventSystemState();
+    this.progression = payload.progression
+      ? cloneProgressionState(payload.progression)
+      : createInitialProgressionState();
+    this.company.tierTitle = getTierSpecById(this.progression.currentTierId).title;
     evaluateCorridorMarkets({
       state: this.competitorState,
       routeStates: this.routeStates,
@@ -1687,9 +1766,10 @@ export class SimulationEngine {
       );
     }
 
-    // 4. Refresh CBD bay counters & congestion after vehicle transitions
+    // 4. Refresh CBD bay counters, congestion & KE-D7 progression milestones
     this.syncRankBayCountersFromQueues();
     this.congestion = this.recomputeCongestion();
+    this.evaluateEmpireProgression();
   }
 
   private tickVehicle(

@@ -22,6 +22,10 @@ import {
   TRAIT_LABELS,
 } from '../employees/staffManager';
 import type { ShiftPattern } from '../employees/types';
+import {
+  ENTREPRENEUR_TIERS,
+  getTierSpecById,
+} from '../progression/progressionEngine';
 import type { SaveSlotId, SaveSlotSummary } from '../persistence/storage';
 import type { SelectionState3D as SelectionState } from '../rendering/three/selection/raycastSelector';
 import type { SimulationSnapshot } from '../simulation/engine';
@@ -40,7 +44,7 @@ import { getVehicleArchetype } from '../vehicles/catalog';
 import { getComponentById } from '../vehicles/components';
 import { ICONS } from './icons';
 
-export type NavTab = 'city' | 'fleet' | 'routes' | 'staff' | 'market' | 'rank' | 'finance' | 'build';
+export type NavTab = 'city' | 'fleet' | 'routes' | 'staff' | 'market' | 'empire' | 'rank' | 'finance' | 'build';
 export type StaffSubTab = 'roster' | 'recruit' | 'incidents';
 export type FinanceSubTab = 'overview' | 'ledger' | 'loans' | 'saves';
 export type MarketSubTab = 'rivals' | 'events' | 'reputation';
@@ -357,6 +361,10 @@ export class GameHud {
           <span class="nav-label">Market</span>
           <span class="nav-alert-badge hidden" id="nav-market-badge" data-testid="nav-market-badge">!</span>
         </button>
+        <button class="nav-btn" data-tab="empire" title="Entrepreneurial Tiers & Milestones" data-testid="nav-empire">
+          <span class="nav-icon">${ICONS.empire}</span>
+          <span class="nav-label">Empire</span>
+        </button>
         <button class="nav-btn" data-tab="rank" title="Central Commuter Rank" data-testid="nav-rank">
           <span class="nav-icon">${ICONS.rank}</span>
           <span class="nav-label">Rank</span>
@@ -636,6 +644,10 @@ export class GameHud {
       snapshot.reputationBreakdown.overallScore +
       ':' +
       snapshot.reputationBreakdown.marketShareAvgPct +
+      '|' +
+      snapshot.progression.currentTierId +
+      ':' +
+      snapshot.progression.milestones.filter((m) => m.completed).length +
       '|' +
       this.saveSlots.map((s) => `${s.slotId}:${s.exists ? (s.savedAtIso ?? '1') : '0'}`).join(',');
 
@@ -1288,6 +1300,81 @@ export class GameHud {
             this.callbacks.onRespondToEvent(btn.dataset.eventChoice!)
           );
         });
+    } else if (this.activeTab === 'empire') {
+      const prog = snapshot.progression;
+      const curTier = getTierSpecById(prog.currentTierId);
+      const nextTier = ENTREPRENEUR_TIERS.find((t) => t.rankIndex === curTier.rankIndex + 1);
+      const ownedRoutes = snapshot.routeStates.filter((r) => r.owned).length;
+      const completedCount = prog.milestones.filter((m) => m.completed).length;
+
+      this.drawerEl.innerHTML = `
+        <div class="panel-header">
+          <div>
+            <h3>Empire Progression</h3>
+            <span class="panel-sub">Tier ${curTier.rankIndex}/5 · ${completedCount}/${prog.milestones.length} Goals Done</span>
+          </div>
+          <button class="close-btn" data-close-drawer aria-label="Close">×</button>
+        </div>
+        <div class="panel-body">
+          <div class="ledger-summary-banner is-profit" data-testid="empire-tier-banner">
+            <div>
+              <span class="ledger-banner-label">Current Title</span>
+              <strong class="ledger-banner-val">${curTier.title}</strong>
+            </div>
+            <span class="status-pill status-boarding">+${curTier.creditLimitBonusPct}% Credit</span>
+          </div>
+          <p class="route-desc">${curTier.tagline}</p>
+
+          ${
+            nextTier
+              ? `
+                <div class="rank-upgrade-box" data-testid="empire-next-tier-box">
+                  <div class="rank-upgrade-head">
+                    <strong>Next: ${nextTier.title}</strong>
+                    <span>+$${nextTier.cashBonusOnReach.toLocaleString()}</span>
+                  </div>
+                  <div class="staff-attrs-grid" style="margin-top:6px">
+                    <span>Fleet <b>${snapshot.fleet.length}/${nextTier.minFleetCount}</b></span>
+                    <span>Routes <b>${ownedRoutes}/${nextTier.minOwnedRoutes}</b></span>
+                    <span>Rep <b>${Math.round(snapshot.company.reputation)}/${nextTier.minReputation}</b></span>
+                    <span>Rank <b>L${snapshot.rank.level}/L${nextTier.minRankLevel}</b></span>
+                  </div>
+                </div>
+              `
+              : `<div class="rank-max-badge">Harare Transport Magnate Achieved!</div>`
+          }
+
+          <div class="staff-resolved-section" data-testid="empire-milestones-list">
+            <h4>Harare Empire Goals (${completedCount}/${prog.milestones.length})</h4>
+            ${prog.milestones
+              .map(
+                (ms) => `
+                  <div class="staff-card ${ms.completed ? '' : ''}" style="border-left-color:${ms.completed ? 'var(--ke-green)' : 'var(--ke-amber)'}" data-testid="milestone-${ms.id}">
+                    <div class="staff-card-head">
+                      <strong>${ms.title}</strong>
+                      <span class="status-pill ${ms.completed ? 'status-boarding' : ''}">${ms.completed ? `Done D${ms.completedOnDay}` : `+$${ms.rewardCash}`}</span>
+                    </div>
+                    <p class="route-desc" style="margin:0">${ms.description}</p>
+                  </div>
+                `
+              )
+              .join('')}
+          </div>
+
+          <div class="staff-resolved-section" data-testid="empire-tiers-roadmap">
+            <h4>5 Entrepreneurial Tiers</h4>
+            ${ENTREPRENEUR_TIERS.map((t) => {
+              const reached = prog.highestTierReachedIndex >= t.rankIndex;
+              return `
+                <div class="fin-row">
+                  <span>${t.rankIndex}. ${t.title} <small>(+${t.creditLimitBonusPct}% credit)</small></span>
+                  <strong class="${reached ? 'pos' : ''}">${reached ? 'Unlocked' : 'Locked'}</strong>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `;
     } else if (this.activeTab === 'finance') {
       const fin = snapshot.company.finances;
       const bonuses = computeConstructionBonuses(snapshot.placedStructures);

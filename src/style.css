@@ -347,10 +347,13 @@ body,
   position: fixed;
   top: 86px;
   left: 12px;
+  max-height: calc(100vh - 160px);
+  overflow-y: auto;
+  scrollbar-width: none;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 6px;
+  gap: 3px;
+  padding: 5px;
   background: var(--ke-charcoal);
   border: 2px solid var(--ke-charcoal-deep);
   border-left: 4px solid var(--ke-terracotta);
@@ -358,9 +361,14 @@ body,
   box-shadow: var(--ke-shadow-hud);
 }
 
+.hud-nav-rail::-webkit-scrollbar {
+  display: none;
+}
+
 .nav-btn {
   width: 66px;
-  height: 58px;
+  height: 52px;
+  flex-shrink: 0;
   border-radius: var(--ke-radius-sm);
   border: 1px solid transparent;
   border-left: 3px solid transparent;

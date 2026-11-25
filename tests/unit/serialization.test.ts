@@ -237,6 +237,31 @@ describe('Data serialization, Save Schema V2 round-trip & V1->V2 migration', () 
     expect(restored.verifyLedgerReconciliation().valid).toBe(true);
   });
 
+  it('migrates KE-D6 schemaVersion 7 saves cleanly to schemaVersion 8 and preserves progression tiers', () => {
+    const engine = new SimulationEngine({ seed: 9191 });
+    engine.acquireRoute('warren-park-cbd');
+    engine.evaluateEmpireProgression();
+    const v8 = createSaveSnapshot(engine, 'slot-1');
+
+    const legacyV7 = {
+      ...v8,
+      schemaVersion: 7,
+    } as Record<string, unknown>;
+    delete legacyV7.progression;
+
+    const migrated = deserializeSnapshot(JSON.stringify(legacyV7));
+    expect(migrated.schemaVersion).toBe(SAVE_SCHEMA_VERSION);
+    expect(migrated.progression.currentTierId).toBe('the_operator');
+    expect(migrated.progression.milestones).toHaveLength(7);
+
+    const restored = new SimulationEngine();
+    restored.restoreFromState(deserializeSnapshot(serializeSnapshot(v8)));
+    expect(
+      restored.getProgressionState().milestones.find((m) => m.id === 'ms_expand_corridor')
+        ?.completed
+    ).toBe(true);
+  });
+
   it('rejects malformed JSON and unsupported schema versions', () => {
     expect(() => deserializeSnapshot('{not-valid-json')).toThrow(/valid JSON/i);
     expect(() =>

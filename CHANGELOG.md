@@ -5,6 +5,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added — Assignment KE-D7 (Progression, 5 Entrepreneurial Tiers, Unlocks & Save Schema V8)
+- **Entrepreneurial Progression (`src/game/progression/progressionEngine.ts`, `engine.ts`):**
+  - Implemented 5 Entrepreneurial Tiers (`Hustler`, `The Operator`, `Fleet Boss`, `Harare Baron`, `Transport Magnate`) with real credit-limit scaling (`+5%` to `+30%`) and tier grants, plus 7 playable Harare Empire Milestones reconciled through `FinanceLedgerState` (`progression_reward`).
+- **Save Schema V8 & `Empire` Drawer (`serializer.ts`, `storage.ts`, `hud.ts`, `style.css`):**
+  - Upgraded persistence to `SAVE_SCHEMA_VERSION = 8` (`SaveSnapshotV8`) with seamless V1–V7 → V8 migrations and added the `Empire` navigation tab and progression roadmap drawer.
+- **Verification & Documentation:**
+  - Added `tests/unit/progression.test.ts`, extended `serialization.test.ts` (**76/76 Vitest tests passing across 18 files**), and added `tests/browser/ke_d7_progression.spec.ts` (desktop + mobile `360×800`, `< 120` DC, screenshots in `docs/reports/screenshots/ke-d7/`).
+  - Published [docs/KE-D7_IMPLEMENTATION.md](file:///c:/Users/TIMIRE/Desktop/KOMBI%20EMPIRE/docs/KE-D7_IMPLEMENTATION.md), [ADR-012](file:///c:/Users/TIMIRE/Desktop/KOMBI%20EMPIRE/docs/architecture/ADR-012_KE_D7_PROGRESSION_SYSTEM.md), and [docs/reports/KE-D7_SESSION_REPORT.md](file:///c:/Users/TIMIRE/Desktop/KOMBI%20EMPIRE/docs/reports/KE-D7_SESSION_REPORT.md).
+
 ### Added — Assignment KE-D6 (AI Competitors, Harare Random Events, Road Rerouting & Reputation)
 - **3 Deterministic AI Competitors (`src/game/competitors/competitorEngine.ts`):**
   - Activated `Mbare Kings Transport` (volume), `ZimDollar Express` (discount), and `Jacaranda Executive Shuttles` (premium) with per-corridor market share, daily strategic adaptation, and real competitive demand pressure (`0.78×–1.20×`) feeding directly into `passengerSystem.ts`.

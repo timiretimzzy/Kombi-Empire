@@ -89,3 +89,8 @@
 - **Date:** 2026-11-25
 - **Decision:** Implement 3 deterministic AI competitors (`src/game/competitors/competitorEngine.ts`) exerting real corridor demand pressure, all 10 interactive Harare random events (`src/game/events/eventEngine.ts`), weighted Dijkstra road-disruption detouring (`src/game/routes/pathfinding.ts`), transparent reputation drivers, and Save Schema V7 with V1–V6 migrations. See [ADR-011_KE_D6_COMPETITORS_EVENTS.md](file:///c:/Users/TIMIRE/Desktop/KOMBI%20EMPIRE/docs/architecture/ADR-011_KE_D6_COMPETITORS_EVENTS.md).
 - **Consequences:** Rich market dynamics and genuine street detours with zero DOM/Three.js coupling and `73/73` passing Vitest tests.
+
+## ADR-012: Entrepreneurial Tiers, Empire Milestones & Save Schema V8 (KE-D7)
+- **Date:** 2026-11-25
+- **Decision:** Implement 5 entrepreneurial tiers (`Hustler` → `Transport Magnate`) and 7 gameplay milestones under `src/game/progression/progressionEngine.ts` integrated with credit limits and ledger-reconciled grants, persisted via Save Schema V8 with V1–V7 migrations. See [ADR-012_KE_D7_PROGRESSION_SYSTEM.md](file:///c:/Users/TIMIRE/Desktop/KOMBI%20EMPIRE/docs/architecture/ADR-012_KE_D7_PROGRESSION_SYSTEM.md).
+- **Consequences:** Clear long-term tycoon motivation with zero DOM/Three.js coupling and `76/76` passing Vitest tests.

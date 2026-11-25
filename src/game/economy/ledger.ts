@@ -17,7 +17,8 @@ export type TransactionCategory =
   | 'staff_incident'
   | 'loan_disbursement'
   | 'loan_repayment'
-  | 'event';
+  | 'event'
+  | 'progression_reward';
 
 export interface TransactionRecord {
   id: string;
@@ -190,5 +191,7 @@ export function formatCategoryLabel(cat: TransactionCategory): string {
       return 'Loan Payment';
     case 'event':
       return 'City Event';
+    case 'progression_reward':
+      return 'Milestone Grant';
   }
 }
