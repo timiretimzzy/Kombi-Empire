@@ -6,6 +6,8 @@ export type TileGroundType =
   | 'sidewalk'
   | 'road_h'
   | 'road_v'
+  | 'road_minor_h'
+  | 'road_minor_v'
   | 'road_cross'
   | 'rank_apron'
   | 'plaza'
@@ -46,7 +48,13 @@ export interface WorldStructure {
 }
 
 export interface RoadFeature {
-  kind: 'zebra_h' | 'zebra_v' | 'speed_hump_h' | 'speed_hump_v' | 'road_sign';
+  kind:
+    | 'zebra_h'
+    | 'zebra_v'
+    | 'speed_hump_h'
+    | 'speed_hump_v'
+    | 'road_sign'
+    | 'terminal_stop';
   x: number;
   y: number;
   label?: string;
@@ -99,25 +107,89 @@ export function createHarareMap(): HarareMapData {
     }
   }
 
-  // 5. Asphalt Road Network (x=3, x=14 vertical avenues; y=3, y=8, y=14 horizontal avenues)
+  // 5. Interconnected 5-Corridor Harare Asphalt Road Network (KE-D2)
+  // Major Horizontal Arterials:
+  //  - y=3: Samora Machel Ave (x=3..14)
+  //  - y=8: Bulawayo Rd -> Jason Moyo / Central Rank Apron -> Seke Link (x=1..16)
+  //  - y=14: Willowvale Rd -> Simon Mazorodze (Mbare) -> Chitungwiza Rd (x=1..16)
   for (let x = 3; x <= 14; x += 1) {
     tiles[3][x] = 'road_h';
+  }
+  for (let x = 1; x <= 16; x += 1) {
     tiles[8][x] = x >= 6 && x <= 11 ? 'rank_apron' : 'road_h';
     tiles[14][x] = 'road_h';
   }
+
+  // Major Vertical Arterials:
+  //  - x=3: Chinhoyi St (y=3..14)
+  //  - x=14: Julius Nyerere Way (y=3..14)
+  //  - x=16: Seke Highway (y=8..14, Chitungwiza arterial)
   for (let y = 3; y <= 14; y += 1) {
     tiles[y][3] = 'road_v';
     tiles[y][14] = 'road_v';
   }
+  for (let y = 8; y <= 14; y += 1) {
+    tiles[y][16] = 'road_v';
+  }
 
-  // Intersections
+  // Minor District Connector Streets (visually distinct road class):
+  //  - Avondale North Collector: x=9 (y=1..3), y=1 (x=9..14), x=14 (y=1..3)
+  for (let y = 1; y <= 3; y += 1) {
+    tiles[y][9] = 'road_minor_v';
+    tiles[y][14] = 'road_minor_v';
+  }
+  for (let x = 9; x <= 14; x += 1) {
+    tiles[1][x] = 'road_minor_h';
+  }
+
+  //  - Warren Park West Collector: y=3 (x=1..3), x=1 (y=3..8)
+  for (let x = 1; x <= 3; x += 1) {
+    tiles[3][x] = 'road_minor_h';
+  }
+  for (let y = 3; y <= 8; y += 1) {
+    tiles[y][1] = 'road_minor_v';
+  }
+
+  //  - Glen View South-West Collector & Turnaround Loop: x=1 (y=8..16), y=16 (x=1..3), x=3 (y=14..16)
+  for (let y = 8; y <= 16; y += 1) {
+    tiles[y][1] = 'road_minor_v';
+  }
+  for (let x = 1; x <= 3; x += 1) {
+    tiles[16][x] = 'road_minor_h';
+  }
+  for (let y = 14; y <= 16; y += 1) {
+    tiles[y][3] = 'road_minor_v';
+  }
+
+  //  - Chitungwiza South-East Makoni Turnaround Loop: x=16 (y=14..16), y=16 (x=14..16), x=14 (y=14..16)
+  for (let y = 14; y <= 16; y += 1) {
+    tiles[y][16] = 'road_minor_v';
+    tiles[y][14] = 'road_minor_v';
+  }
+  for (let x = 14; x <= 16; x += 1) {
+    tiles[16][x] = 'road_minor_h';
+  }
+
+  // All Connected Intersections & Corner Junctions
   const intersections: GridPoint[] = [
+    { x: 1, y: 3 },
     { x: 3, y: 3 },
+    { x: 9, y: 3 },
     { x: 14, y: 3 },
+    { x: 9, y: 1 },
+    { x: 14, y: 1 },
+    { x: 1, y: 8 },
     { x: 3, y: 8 },
     { x: 14, y: 8 },
+    { x: 16, y: 8 },
+    { x: 1, y: 14 },
     { x: 3, y: 14 },
     { x: 14, y: 14 },
+    { x: 16, y: 14 },
+    { x: 1, y: 16 },
+    { x: 3, y: 16 },
+    { x: 14, y: 16 },
+    { x: 16, y: 16 },
   ];
   for (const pt of intersections) {
     tiles[pt.y][pt.x] = 'road_cross';
@@ -485,16 +557,25 @@ export function createHarareMap(): HarareMapData {
   const roadFeatures: RoadFeature[] = [
     { kind: 'zebra_h', x: 4.4, y: 8 },
     { kind: 'zebra_h', x: 12.7, y: 8 },
-    { kind: 'zebra_h', x: 8.5, y: 3 },
-    { kind: 'zebra_h', x: 8.5, y: 14 },
+    { kind: 'zebra_h', x: 6.5, y: 3 },
+    { kind: 'zebra_h', x: 11.8, y: 3 },
+    { kind: 'zebra_h', x: 6.2, y: 14 },
+    { kind: 'zebra_h', x: 11.4, y: 14 },
     { kind: 'zebra_v', x: 3, y: 5.6 },
     { kind: 'zebra_v', x: 3, y: 11.2 },
     { kind: 'zebra_v', x: 14, y: 5.6 },
     { kind: 'zebra_v', x: 14, y: 11.2 },
+    { kind: 'zebra_v', x: 16, y: 11.2 },
     { kind: 'speed_hump_h', x: 5.3, y: 8 },
     { kind: 'speed_hump_h', x: 11.9, y: 8 },
     { kind: 'road_sign', x: 5.8, y: 8.65, label: 'RANK ENTRY' },
     { kind: 'road_sign', x: 12.2, y: 8.65, label: 'CBD EXIT' },
+    // 5 Corridor District Terminal Stops (KE-D2)
+    { kind: 'terminal_stop', x: 8.5, y: 14.5, label: 'MBARE MUSIKA' },
+    { kind: 'terminal_stop', x: 1.5, y: 14.5, label: 'GLEN VIEW' },
+    { kind: 'terminal_stop', x: 16.5, y: 14.5, label: 'CHITUNGWIZA' },
+    { kind: 'terminal_stop', x: 1.5, y: 6.0, label: 'WARREN PARK' },
+    { kind: 'terminal_stop', x: 9.5, y: 1.5, label: 'AVONDALE' },
   ];
 
   return {

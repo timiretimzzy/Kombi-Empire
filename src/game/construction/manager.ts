@@ -178,9 +178,16 @@ export function validateStructurePlacement(params: {
   for (const c of cells) {
     const ground = map.tiles[c.y]?.[c.x];
     if (!ground || !def.allowedGroundTypes.includes(ground)) {
+      const isRoad =
+        ground === 'road_h' ||
+        ground === 'road_v' ||
+        ground === 'road_minor_h' ||
+        ground === 'road_minor_v' ||
+        ground === 'road_cross' ||
+        ground === 'rank_apron';
       return {
         valid: false,
-        reason: `Cannot build on ${ground === 'road_h' || ground === 'road_v' || ground === 'road_cross' || ground === 'rank_apron' ? 'roadway or rank apron' : ground}.`,
+        reason: `Cannot build on ${isRoad ? 'roadway or rank apron' : ground}.`,
         totalCost,
         occupiedCells: cells,
       };

@@ -45,6 +45,8 @@ export interface VehicleCustomization {
   soundSystemLevel: 1 | 2 | 3;
 }
 
+export type RouteDirection = 'outbound' | 'return';
+
 export interface FleetVehicle {
   id: string;
   archetypeId: VehicleArchetypeId;
@@ -69,10 +71,13 @@ export interface FleetVehicle {
   /** Data-driven modular component installation & ownership */
   installedComponents: Record<VehicleComponentSlot, string>;
   ownedComponentIds: string[];
-  /** World grid position and route traversal telemetry */
+  /** World grid position and bidirectional road-graph traversal telemetry (KE-D2) */
   position: GridPoint;
   heading: HeadingDirection;
   headingAngleRad: number;
+  routeDirection: RouteDirection;
+  awaitingDispatch: boolean;
+  currentRoadName: string;
   waypointIndex: number;
   segmentProgress: number;
   dwellTimerSimMinutes: number;

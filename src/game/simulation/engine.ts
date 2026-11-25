@@ -19,9 +19,26 @@ import {
 } from '../economy/finance';
 import { createInitialEmployees, getStaffDailyWages } from '../employees/roster';
 import type { Employee } from '../employees/types';
-import { getRouteById, HARARE_ROUTES, type RouteDefinition } from '../routes/harareRoutes';
 import {
-  advanceAlongRouteLoop,
+  getRouteById,
+  HARARE_ROUTES,
+  resolveRouteDirectionalPath,
+  type RouteDefinition,
+} from '../routes/harareRoutes';
+import { advanceAlongRoadPolyline } from '../routes/pathfinding';
+import { HARARE_ROAD_GRAPH, type RoadGraph } from '../routes/roadGraph';
+import {
+  assignVehicleToOwnedRoute,
+  attemptAcquireRoute,
+  computeRouteCoverageSummary,
+  createInitialRouteStates,
+  dispatchAssignedVehicle,
+  isRouteOwned,
+  type RouteActionResult,
+  type RouteCoverageSummary,
+  type RouteRuntimeState,
+} from '../routes/routeManager';
+import {
   createInitialFleet,
   getVehicleArchetype,
 } from '../vehicles/catalog';
@@ -56,6 +73,9 @@ export interface SimulationSnapshot {
   rank: CommuterRankState;
   fleet: FleetVehicle[];
   routes: RouteDefinition[];
+  routeStates: RouteRuntimeState[];
+  routeCoverage: RouteCoverageSummary;
+  roadGraph: RoadGraph;
   employees: Employee[];
   placedStructures: PlacedStructure[];
   constructionBonuses: ConstructionAggregateBonuses;
@@ -63,14 +83,21 @@ export interface SimulationSnapshot {
   notifications: SimNotification[];
 }
 
+export interface SimulationEngineOptions {
+  starterOwnedRouteIds?: readonly string[];
+}
+
 const BOARDING_DWELL_SIM_MINUTES = 18;
+const TERMINAL_TURNAROUND_SIM_MINUTES = 4;
 
 export class SimulationEngine {
   public readonly map: HarareMapData;
+  public readonly roadGraph: RoadGraph;
   private readonly clock: GameClock;
   private company: CompanyProfile;
   private rank: CommuterRankState;
   private fleet: FleetVehicle[];
+  private routeStates: RouteRuntimeState[];
   private employees: Employee[];
   private placedStructures: PlacedStructure[];
   private pedestrians: PedestrianAgent[];
@@ -78,8 +105,9 @@ export class SimulationEngine {
   private notificationSeq = 1;
   private structureSeq = 1;
 
-  constructor() {
+  constructor(options?: SimulationEngineOptions) {
     this.map = createHarareMap();
+    this.roadGraph = HARARE_ROAD_GRAPH;
     this.clock = new GameClock({
       day: 1,
       minuteOfDay: 7 * 60 + 15,
@@ -88,6 +116,7 @@ export class SimulationEngine {
     });
 
     this.employees = createInitialEmployees();
+    this.routeStates = createInitialRouteStates(options?.starterOwnedRouteIds);
     this.fleet = createInitialFleet();
     this.placedStructures = [];
 
@@ -168,16 +197,22 @@ export class SimulationEngine {
     for (const vehicle of this.fleet) {
       const route = getRouteById(vehicle.assignedRouteId);
       if (!route) continue;
-      const step = advanceAlongRouteLoop(
-        route.waypoints,
+      const path = resolveRouteDirectionalPath(route, vehicle.routeDirection, this.roadGraph);
+      if (!path.reachable || path.polyline.length < 2) continue;
+      const step = advanceAlongRoadPolyline(
+        path.polyline,
+        path.intersectionPointIndices,
         vehicle.waypointIndex,
         vehicle.segmentProgress,
-        0,
-        route.rankStopWaypointIndex
+        0
       );
       vehicle.position = step.position;
       vehicle.heading = step.heading;
       vehicle.headingAngleRad = step.headingAngleRad;
+      vehicle.waypointIndex = step.waypointIndex;
+      vehicle.segmentProgress = step.segmentProgress;
+      const edgeIdx = Math.min(path.edges.length - 1, Math.floor(step.waypointIndex / 2));
+      vehicle.currentRoadName = path.edges[edgeIdx]?.roadName ?? 'Central Rank Apron';
     }
   }
 
@@ -233,6 +268,116 @@ export class SimulationEngine {
     return computeConstructionBonuses(this.placedStructures);
   }
 
+  public getRouteStates(): readonly RouteRuntimeState[] {
+    return this.routeStates;
+  }
+
+  public getOwnedRouteIds(): string[] {
+    return this.routeStates.filter((rs) => rs.owned).map((rs) => rs.routeId);
+  }
+
+  public isRouteOwned(routeId: string): boolean {
+    return isRouteOwned(this.routeStates, routeId);
+  }
+
+  public getRouteCoverage(): RouteCoverageSummary {
+    return computeRouteCoverageSummary(this.fleet, this.routeStates);
+  }
+
+  // =========================================================================
+  // ROAD NETWORK, ROUTE ACQUISITION & FLEET DISPATCH ACTIONS (KE-D2)
+  // =========================================================================
+
+  public acquireRoute(routeId: string): RouteActionResult<{ route: RouteDefinition }> {
+    const res = attemptAcquireRoute({
+      routeId,
+      routeStates: this.routeStates,
+      availableCash: this.company.finances.cash,
+      currentDay: this.clock.getState().day,
+    });
+    if (!res.ok) return res;
+
+    this.company.finances.cash = roundCurrency(this.company.finances.cash - res.cost);
+    this.company.reputation = Math.min(100, roundCurrency(this.company.reputation + 1.5));
+    this.pushNotification('operations', res.message);
+    return res;
+  }
+
+  public assignVehicleToRoute(
+    vehicleId: string,
+    routeId: string,
+    dispatchImmediately: boolean = false
+  ): RouteActionResult<{ vehicleId: string; routeId: string }> {
+    const vehicle = this.getVehicleById(vehicleId);
+    const res = assignVehicleToOwnedRoute({
+      vehicle,
+      routeId,
+      routeStates: this.routeStates,
+      graph: this.roadGraph,
+      dispatchImmediately,
+    });
+    if (!res.ok) return res;
+
+    // Release previous rank bay occupancy if this kombi was boarding
+    for (const bay of this.rank.bays) {
+      if (bay.occupiedByVehicleId === vehicleId) {
+        bay.occupiedByVehicleId = null;
+      }
+    }
+
+    this.pushNotification('operations', res.message);
+    return res;
+  }
+
+  public dispatchVehicle(
+    vehicleId: string
+  ): RouteActionResult<{ vehicleId: string; routeId: string }> {
+    const vehicle = this.getVehicleById(vehicleId);
+    const res = dispatchAssignedVehicle({
+      vehicle,
+      routeStates: this.routeStates,
+      graph: this.roadGraph,
+    });
+    if (!res.ok) return res;
+
+    for (const bay of this.rank.bays) {
+      if (bay.occupiedByVehicleId === vehicleId) {
+        bay.occupiedByVehicleId = null;
+      }
+    }
+
+    this.pushNotification('operations', res.message);
+    return res;
+  }
+
+  public setVehicleMaintenance(
+    vehicleId: string,
+    inMaintenance: boolean
+  ): RouteActionResult<{ vehicleId: string }> {
+    const vehicle = this.getVehicleById(vehicleId);
+    if (!vehicle) {
+      return { ok: false, cost: 0, message: '', error: 'Vehicle not found.' };
+    }
+    if (inMaintenance) {
+      vehicle.status = 'maintenance';
+      vehicle.awaitingDispatch = false;
+      for (const bay of this.rank.bays) {
+        if (bay.occupiedByVehicleId === vehicleId) {
+          bay.occupiedByVehicleId = null;
+        }
+      }
+      const msg = `${vehicle.name} pulled off route for workshop maintenance.`;
+      this.pushNotification('operations', msg);
+      return { ok: true, cost: 0, message: msg, data: { vehicleId } };
+    }
+
+    vehicle.status = 'idle';
+    vehicle.awaitingDispatch = true;
+    const msg = `${vehicle.name} cleared from maintenance and ready for dispatch.`;
+    this.pushNotification('operations', msg);
+    return { ok: true, cost: 0, message: msg, data: { vehicleId } };
+  }
+
   // =========================================================================
   // GARAGE & MODULAR VEHICLE ACTIONS (KE-D1)
   // =========================================================================
@@ -242,6 +387,13 @@ export class SimulationEngine {
     routeId: string,
     customName?: string
   ): GarageActionResult<FleetVehicle> {
+    if (!this.isRouteOwned(routeId)) {
+      const r = getRouteById(routeId);
+      return {
+        ok: false,
+        error: `Cannot assign new kombi to unowned route ${r?.name ?? routeId}. Acquire the route first.`,
+      };
+    }
     const res = purchaseNewVehicle({
       archetypeId,
       routeId,
@@ -538,6 +690,9 @@ export class SimulationEngine {
         ownedComponentIds: [...v.ownedComponentIds],
       })),
       routes: HARARE_ROUTES,
+      routeStates: this.routeStates.map((rs) => ({ ...rs })),
+      routeCoverage: this.getRouteCoverage(),
+      roadGraph: this.roadGraph,
       employees: this.employees.map((e) => ({
         ...e,
         attributes: { ...e.attributes },
@@ -550,13 +705,14 @@ export class SimulationEngine {
   }
 
   /**
-   * Restores mutable simulation state from a deserialized save payload (V2 or migrated V1).
+   * Restores mutable simulation state from a deserialized save payload (V3 or migrated V1/V2).
    */
   public restoreFromState(payload: {
     clock: ClockState;
     company: CompanyProfile;
     rank: CommuterRankState;
     fleet: FleetVehicle[];
+    routeStates?: RouteRuntimeState[];
     employees: Employee[];
     placedStructures: PlacedStructure[];
     notifications: SimNotification[];
@@ -570,12 +726,19 @@ export class SimulationEngine {
       ...payload.rank,
       bays: payload.rank.bays.map((b) => ({ ...b, tile: { ...b.tile } })),
     };
+    this.routeStates =
+      Array.isArray(payload.routeStates) && payload.routeStates.length > 0
+        ? payload.routeStates.map((rs) => ({ ...rs }))
+        : createInitialRouteStates();
     this.fleet = payload.fleet.map((v) => ({
       ...v,
       position: { ...v.position },
       customization: { ...v.customization },
       installedComponents: { ...v.installedComponents },
       ownedComponentIds: [...v.ownedComponentIds],
+      routeDirection: v.routeDirection === 'return' ? 'return' : 'outbound',
+      awaitingDispatch: Boolean(v.awaitingDispatch),
+      currentRoadName: v.currentRoadName ?? 'Harare Arterial',
     }));
     this.employees = payload.employees.map((e) => ({
       ...e,
@@ -699,17 +862,48 @@ export class SimulationEngine {
       return;
     }
 
-    if (vehicle.status !== 'in_transit') {
+    if (vehicle.status === 'alighting') {
+      // Destination terminal turnaround dwell before starting reverse journey to CBD
+      vehicle.dwellTimerSimMinutes -= dtSimMinutes;
+      if (vehicle.dwellTimerSimMinutes <= 0) {
+        vehicle.routeDirection = 'return';
+        vehicle.waypointIndex = 0;
+        vehicle.segmentProgress = 0;
+        vehicle.dwellTimerSimMinutes = 0;
+        vehicle.status = 'in_transit';
+        const retPath = resolveRouteDirectionalPath(route, 'return', this.roadGraph);
+        if (retPath.reachable && retPath.polyline.length >= 2) {
+          vehicle.position = { ...retPath.polyline[0] };
+          vehicle.currentRoadName = retPath.edges[0]?.roadName ?? route.destinationName;
+        }
+        this.pushNotification(
+          'operations',
+          `${vehicle.name} completed turnaround at ${route.destinationName} — returning to CBD.`
+        );
+      }
+      return;
+    }
+
+    if (vehicle.status !== 'in_transit' || vehicle.awaitingDispatch) {
+      return;
+    }
+
+    const activePath = resolveRouteDirectionalPath(
+      route,
+      vehicle.routeDirection,
+      this.roadGraph
+    );
+    if (!activePath.reachable || activePath.polyline.length < 2) {
       return;
     }
 
     const effectiveSpeed = vehicle.speedTilesPerSimMin / Math.max(0.8, route.trafficFactor);
-    const step = advanceAlongRouteLoop(
-      route.waypoints,
+    const step = advanceAlongRoadPolyline(
+      activePath.polyline,
+      activePath.intersectionPointIndices,
       vehicle.waypointIndex,
       vehicle.segmentProgress,
-      effectiveSpeed * dtSimMinutes,
-      route.rankStopWaypointIndex
+      effectiveSpeed * dtSimMinutes
     );
 
     vehicle.position = step.position;
@@ -717,9 +911,23 @@ export class SimulationEngine {
     vehicle.headingAngleRad = step.headingAngleRad;
     vehicle.waypointIndex = step.waypointIndex;
     vehicle.segmentProgress = step.segmentProgress;
+    if (activePath.edges.length > 0) {
+      const ratio = step.waypointIndex / Math.max(1, activePath.polyline.length - 1);
+      const edgeIdx = Math.min(
+        activePath.edges.length - 1,
+        Math.floor(ratio * activePath.edges.length)
+      );
+      vehicle.currentRoadName = activePath.edges[edgeIdx].roadName;
+    }
 
-    if (step.reachedRankStop || step.completedLoop) {
-      this.completeVehicleTrip(vehicle, route);
+    if (step.reachedDestination) {
+      if (vehicle.routeDirection === 'outbound') {
+        vehicle.status = 'alighting';
+        vehicle.dwellTimerSimMinutes = TERMINAL_TURNAROUND_SIM_MINUTES;
+        vehicle.currentRoadName = route.destinationName;
+      } else {
+        this.completeVehicleTrip(vehicle, route);
+      }
     }
   }
 
@@ -778,9 +986,18 @@ export class SimulationEngine {
       roundCurrency(this.company.reputation + 0.08)
     );
 
+    const rs = this.routeStates.find((item) => item.routeId === route.id);
+    if (rs) {
+      rs.tripsCompleted += 1;
+    }
+
     vehicle.passengersOnBoard = 0;
+    vehicle.routeDirection = 'outbound';
+    vehicle.waypointIndex = 0;
+    vehicle.segmentProgress = 0;
     vehicle.status = 'boarding';
     vehicle.dwellTimerSimMinutes = BOARDING_DWELL_SIM_MINUTES;
+    vehicle.currentRoadName = 'Central Rank Apron';
 
     this.pushNotification(
       'revenue',

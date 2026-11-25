@@ -1,5 +1,5 @@
 import { roundCurrency } from '../economy/finance';
-import { getRouteById } from '../routes/harareRoutes';
+import { getRouteById, resolveRouteDirectionalPath } from '../routes/harareRoutes';
 import {
   getVehicleArchetype,
   syncVehicleDerivedStats,
@@ -80,12 +80,13 @@ export function purchaseNewVehicle(params: {
   const installed = { ...DEFAULT_INSTALLED_COMPONENTS };
   const owned = Array.from(new Set(Object.values(installed)));
 
-  const startWp = route.waypoints[0] ?? { x: 7.2, y: 7.95 };
+  const outbound = resolveRouteDirectionalPath(route, 'outbound');
+  const startWp = outbound.polyline[0] ?? route.waypoints[0] ?? { x: 7.2, y: 8.2 };
 
   const vehicle: FleetVehicle = {
     id,
     archetypeId,
-    name: params.customName?.trim() || `${route.originName.split(' ')[0]} Runner #${nextNum}`,
+    name: params.customName?.trim() || `${route.destinationName.split(' ')[0]} Runner #${nextNum}`,
     registrationPlate: `${platePrefix} ${plateNum}`,
     capacity: archetype.passengerCapacity,
     passengersOnBoard: 0,
@@ -122,6 +123,9 @@ export function purchaseNewVehicle(params: {
     position: { ...startWp },
     heading: 'SE',
     headingAngleRad: 0,
+    routeDirection: 'outbound',
+    awaitingDispatch: false,
+    currentRoadName: outbound.edges[0]?.roadName ?? 'Central Rank Apron',
     waypointIndex: 0,
     segmentProgress: 0,
     dwellTimerSimMinutes: 10,
