@@ -77,8 +77,8 @@ export const LOAN_CATALOG: readonly LoanOffer[] = [
     lenderName: 'First Street Commercial Bank',
     principal: 6000,
     interestRateTotal: 0.16,
-    termDays: 16,
-    dailyInstallment: 435,
+    termDays: 29,
+    dailyInstallment: 240,
     minReputation: 50,
     description: 'Dedicated kombi acquisition financing for growing Harare fleets.',
   },
@@ -88,8 +88,8 @@ export const LOAN_CATALOG: readonly LoanOffer[] = [
     lenderName: 'Zimbabwe Urban Mobility Fund',
     principal: 12000,
     interestRateTotal: 0.20,
-    termDays: 24,
-    dailyInstallment: 600,
+    termDays: 40,
+    dailyInstallment: 360,
     minReputation: 62,
     description: 'Major capital for Rank Level 3 upgrades and executive Quantum fleet.',
   },
@@ -192,8 +192,18 @@ export function takeLoanOffer(params: {
   fleetCount: number;
   rankLevel: 1 | 2 | 3;
   currentDay: number;
+  creditScoreBonus?: number;
 }): LoanActionResult<{ loan: ActiveLoan }> {
-  const { state, offerId, currentCash, reputation, fleetCount, rankLevel, currentDay } = params;
+  const {
+    state,
+    offerId,
+    currentCash,
+    reputation,
+    fleetCount,
+    rankLevel,
+    currentDay,
+    creditScoreBonus = 0,
+  } = params;
   const offer = getLoanOfferById(offerId);
   if (!offer) {
     return { ok: false, cashDelta: 0, message: '', error: 'Loan facility not found.' };
@@ -248,7 +258,8 @@ export function takeLoanOffer(params: {
         error: `Requires Reputation ${offer.minReputation}+ (currently ${Math.round(reputation)}).`,
       };
     }
-    const maxLimit = computeMaxCreditLimit(reputation, fleetCount, rankLevel, state.creditScore);
+    const effectiveScore = Math.min(850, state.creditScore + creditScoreBonus);
+    const maxLimit = computeMaxCreditLimit(reputation, fleetCount, rankLevel, effectiveScore);
     const currentDebt = computeTotalDebt(state);
     if (currentDebt + offer.principal > maxLimit) {
       return {

@@ -436,8 +436,10 @@ export function resolveRouteDirectionalPath(
   disruptedSegmentIds?: readonly string[]
 ): RoadPathResult {
   const hasDisruptions = Boolean(disruptedSegmentIds && disruptedSegmentIds.length > 0);
-  const useCache = graph === HARARE_ROAD_GRAPH && !hasDisruptions;
-  const cacheKey = `${route.id}:${direction}`;
+  const useCache = graph === HARARE_ROAD_GRAPH;
+  const cacheKey = hasDisruptions
+    ? `${route.id}:${direction}:d:${disruptedSegmentIds!.join(',')}`
+    : `${route.id}:${direction}`;
   if (useCache) {
     const hit = directionalPathCache.get(cacheKey);
     if (hit) return hit;

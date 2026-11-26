@@ -3893,6 +3893,102 @@ body,
 .drv-contract-pill.hidden {
   display: none;
 }
+.drv-contract-pill.drv-contract-failed {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(153, 27, 27, 0.94);
+  border-color: #fca5a5;
+  color: #fff5f5;
+}
+.drv-pill-retry {
+  background: #f5f2ea;
+  color: #181e24;
+  border: none;
+  border-radius: 5px;
+  padding: 3px 8px;
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.drv-pill-retry:hover {
+  background: #e9a13b;
+}
+
+.story-conseq-line {
+  display: block;
+  margin-top: 4px;
+  font-style: normal;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: #215a3a;
+  font-weight: 600;
+}
+.conseq-tag-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 9px;
+  border-radius: 6px;
+  background: #f6f3eb;
+  border-left: 3px solid #2d7a4f;
+  margin-bottom: 6px;
+  font-size: 12px;
+}
+.conseq-tag-row.tone-mixed {
+  border-left-color: #c87b1f;
+}
+.conseq-tag-row.tone-risk {
+  border-left-color: #b83b2a;
+  background: #fdf2f0;
+}
+.conseq-tag-row strong {
+  font-size: 12px;
+  color: #1f2429;
+}
+.conseq-tag-row span {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: #4f5963;
+}
+.unified-prog-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin: 8px 0 12px;
+}
+.uprog-cell {
+  background: #f6f3eb;
+  border: 1px solid rgba(31, 36, 41, 0.12);
+  border-radius: 7px;
+  padding: 7px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.uprog-cell span {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #626b75;
+  font-weight: 600;
+}
+.uprog-cell strong {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: #1c2228;
+}
+.legacy-dim-row {
+  margin-bottom: 7px;
+}
+.legacy-dim-row small {
+  display: block;
+  font-size: 11px;
+  color: #606972;
+  margin-top: 2px;
+}
 
 .drv-top-actions {
   pointer-events: auto;

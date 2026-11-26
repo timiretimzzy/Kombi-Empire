@@ -36,6 +36,7 @@ export interface DrivingHudCallbacks {
   onToggleLights: () => void;
   onToggleEngine: () => void;
   onSelectMission: (missionId: string) => void;
+  onRetryContract?: () => void;
   onJumpDistrict: (districtId: MetropolitanDistrictId) => void;
 }
 
@@ -317,6 +318,10 @@ export class DrivingHud {
           }
           break;
         }
+        case 'retry-contract': {
+          this.callbacks.onRetryContract?.();
+          break;
+        }
         case 'jump-district': {
           const did = btn.dataset.districtId as MetropolitanDistrictId | undefined;
           if (did) {
@@ -397,7 +402,22 @@ export class DrivingHud {
     this.elExploreCount.textContent = `${summary.discoveredDistrictCount}/16`;
 
     if (summary.activeContract && !summary.activeContract.completed) {
-      this.elContract.textContent = `${summary.activeContract.title} · +US$${summary.activeContract.rewardCash}`;
+      const c = summary.activeContract;
+      if (c.failedReason) {
+        this.elContract.className = 'drv-contract-pill drv-contract-failed';
+        this.elContract.innerHTML = `
+          <span>FAILED: ${c.failedReason}</span>
+          <button type="button" class="drv-pill-retry" data-action="retry-contract">RETRY</button>
+          <button type="button" class="drv-pill-retry" data-action="missions">SWITCH</button>
+        `;
+      } else {
+        this.elContract.className = 'drv-contract-pill';
+        const limit = c.constraints?.timeLimitSeconds;
+        const timerTxt = limit
+          ? ` · ${Math.max(0, Math.ceil(limit - c.elapsedSeconds))}s`
+          : '';
+        this.elContract.textContent = `${c.title}${timerTxt} · +US$${c.rewardCash}`;
+      }
       this.elContract.classList.remove('hidden');
     } else {
       this.elContract.classList.add('hidden');

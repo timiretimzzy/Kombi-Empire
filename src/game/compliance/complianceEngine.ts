@@ -277,9 +277,9 @@ export function applyTripComplianceWear(
   const prof = ensureVehicleComplianceProfile(state, vehicleId, currentDay);
   const mult = Math.max(0.6, Math.min(2.4, roadHazardMultiplier));
   const condFactor = vehicleConditionPct < 50 ? 1.35 : 1.0;
-  prof.tyresCondition = roundCurrency(Math.max(0, prof.tyresCondition - 1.15 * mult * condFactor));
-  prof.brakesCondition = roundCurrency(Math.max(0, prof.brakesCondition - 0.9 * mult * condFactor));
-  prof.lightsCondition = roundCurrency(Math.max(0, prof.lightsCondition - 0.35 * condFactor));
+  prof.tyresCondition = roundCurrency(Math.max(0, prof.tyresCondition - 0.38 * mult * condFactor));
+  prof.brakesCondition = roundCurrency(Math.max(0, prof.brakesCondition - 0.30 * mult * condFactor));
+  prof.lightsCondition = roundCurrency(Math.max(0, prof.lightsCondition - 0.14 * condFactor));
 }
 
 export function inspectComplianceViolations(params: {

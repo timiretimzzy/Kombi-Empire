@@ -47,7 +47,9 @@ export type StoryObjectiveKind =
   | 'mechanic_hired'
   | 'staff_count'
   | 'offscreen_trips'
-  | 'districts_unlocked';
+  | 'districts_unlocked'
+  | 'driving_contracts_completed'
+  | 'districts_discovered';
 
 export interface StoryObjectiveDef {
   id: string;
@@ -68,10 +70,18 @@ export interface StoryDecisionChoice {
   id: string;
   label: string;
   tradeoffHint: string;
+  /** Explicit mechanical consequence preview shown in UI — never promise unimplemented effects */
+  consequenceSummary?: string;
+  /** Optional prerequisite story flag (e.g., reconciliation option if Tab was deferred) */
+  requiresFlag?: string;
+  /** Optional mutually exclusive story flag */
+  excludesFlag?: string;
   cashDelta: number;
   reputationDelta: number;
   relationshipDeltas: Partial<Record<StoryCharacterId, number>>;
   setFlags: string[];
+  /** Optional flags to remove when a prior obligation is settled (e.g. paying Tee's deferred tab) */
+  clearFlags?: string[];
   unlockDistrictIds?: MetropolitanDistrictId[];
   setPhilosophy?: CompanyPhilosophyId;
   outcomeText: string;
@@ -84,6 +94,11 @@ export interface StoryDecisionDef {
   speakerId: StoryCharacterId;
   title: string;
   dialogue: string;
+  /** Optional reactive dialogue override when player holds a specific earlier flag */
+  reactiveDialogues?: Array<{
+    requiresFlag: string;
+    dialogue: string;
+  }>;
   choices: StoryDecisionChoice[];
 }
 
@@ -91,13 +106,22 @@ export interface StoryChapterDef {
   chapterNumber: number; // 1..12 across 4 Seasons
   seasonNumber?: CampaignSeasonNumber;
   seasonTitle?: string;
+  /** Transparently distinguishes fully authored playable Act I (Ch.1–4) from structured Act II–IV framework */
+  arcTier?: 'playable_act1' | 'structured_framework';
   monthLabel: string;
   title: string;
   subtitle: string;
   leadSpeakerId: StoryCharacterId;
   openingBrief: string;
+  /** Reactive brief overrides triggered by persistent choices from earlier chapters */
+  reactiveBriefs?: Array<{
+    requiresFlag: string;
+    brief: string;
+  }>;
   onboardingTip: string;
   decision: StoryDecisionDef;
+  /** Optional mid-chapter character relationship / business dilemma (fully authored in Chapters 1–4) */
+  secondaryDecision?: StoryDecisionDef;
   objectives: StoryObjectiveDef[];
   rewardCash: number;
   rewardReputation: number;
@@ -114,7 +138,7 @@ export interface StoryHistoryEntry {
 }
 
 export interface StoryState {
-  currentChapterNumber: number; // 1..6
+  currentChapterNumber: number; // 1..12
   storyCompleted: boolean;
   companyPhilosophy: CompanyPhilosophyId;
   onboardingDismissed: boolean;
@@ -136,5 +160,7 @@ export interface StoryMetricsInput {
   staffCount: number;
   offscreenTripsCompleted: number;
   districtsUnlocked: number;
+  drivingContractsCompleted?: number;
+  districtsDiscovered?: number;
   currentDay: number;
 }

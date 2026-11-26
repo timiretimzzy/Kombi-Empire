@@ -158,6 +158,16 @@ import {
   type AssociationState,
 } from '../politics/associationEngine';
 import {
+  computeCampaignConsequences,
+  type CampaignConsequenceModifiers,
+} from '../story/consequences';
+import {
+  evaluateEmpireLegacy,
+  evaluatePostCampaignChallenges,
+  type EmpireLegacyAssessment,
+  type PostCampaignChallenge,
+} from '../story/endings';
+import {
   cloneStoryState,
   computeStoryRelationshipPerks,
   createInitialStoryState,
@@ -318,10 +328,14 @@ export interface SimulationSnapshot {
   progression: ProgressionState;
   /** KE-D10 Greater Harare 16-district metropolitan world & off-screen transit counters */
   metropolitanWorld: MetropolitanWorldState;
-  /** KE-D11 6-month story progression, 8 characters, relationships & onboarding */
+  /** KE-D11 / KE-BETA2 12-chapter story progression, 8 characters, persistent consequences & legacy */
   storyState: StoryState;
   activeStoryObjectives: StoryObjectiveStatus[];
   storyDecisionPending: boolean;
+  storySecondaryDecisionPending: boolean;
+  campaignConsequences: CampaignConsequenceModifiers;
+  empireLegacy: EmpireLegacyAssessment;
+  postCampaignChallenges: PostCampaignChallenge[];
   /** KE-D17 Daily operating challenges & end-of-day operating review */
   dailyOps: DailyOperationsState;
   /** KE-D18 Harare Commuter Operators Association (HCOA) & transport politics */
@@ -895,8 +909,18 @@ export class SimulationEngine {
       staffCount: this.employees.length,
       offscreenTripsCompleted: this.metropolitanWorld.totalOffscreenTripsCompleted,
       districtsUnlocked: this.metropolitanWorld.unlockedDistrictIds.length,
+      drivingContractsCompleted: this.drivingStats.mastery?.totalContractsCompleted ?? 0,
+      districtsDiscovered: this.drivingStats.discoveredDistrictIds?.length ?? 1,
       currentDay: this.clock.getDay(),
     };
+  }
+
+  public getActiveStoryFlags(): readonly string[] {
+    return this.storyState.flags;
+  }
+
+  public getCampaignConsequences(): CampaignConsequenceModifiers {
+    return computeCampaignConsequences(this.storyState);
   }
 
   public evaluateEmpireProgression(): void {
@@ -1113,6 +1137,7 @@ export class SimulationEngine {
   // =========================================================================
 
   public takeLoan(offerId: LoanOfferId): LoanActionResult<{ loan: ActiveLoan }> {
+    const campaignConseq = computeCampaignConsequences(this.storyState);
     const res = takeLoanOffer({
       state: this.creditFacility,
       offerId,
@@ -1121,6 +1146,7 @@ export class SimulationEngine {
       fleetCount: this.fleet.length,
       rankLevel: this.rank.level,
       currentDay: this.clock.getDay(),
+      creditScoreBonus: campaignConseq.creditScoreBonus,
     });
     if (!res.ok || !res.data) return res;
 
@@ -1723,10 +1749,10 @@ export class SimulationEngine {
       period: this.clock.getTimePeriod(),
     });
     const baseRepairCost = computeRepairCost(vehicle, bonuses.hasMaintenanceWorkshop);
-    const storyPerks = computeStoryRelationshipPerks(this.storyState);
+    const campaignConseq = computeCampaignConsequences(this.storyState);
     const mechanicMultiplier = Math.max(
-      0.68,
-      1 - crewEffects.depotRepairDiscountBonus - storyPerks.repairDiscountPct
+      0.62,
+      (1 - crewEffects.depotRepairDiscountBonus) * campaignConseq.repairCostMult
     );
     const cost = roundCurrency(baseRepairCost * mechanicMultiplier);
     if (cost <= 0) {
@@ -2010,11 +2036,12 @@ export class SimulationEngine {
       creditSummary: (() => {
         const totalDebt = computeTotalDebt(this.creditFacility);
         const tierSpec = getTierSpecById(this.progression.currentTierId);
+        const campaignConseq = computeCampaignConsequences(this.storyState);
         const baseLimit = computeMaxCreditLimit(
           this.company.reputation,
           this.fleet.length,
           this.rank.level,
-          this.creditFacility.creditScore
+          Math.min(850, this.creditFacility.creditScore + campaignConseq.creditScoreBonus)
         );
         const maxCreditLimit = Math.round(
           (baseLimit * (1 + tierSpec.creditLimitBonusPct / 100)) / 100
@@ -2066,15 +2093,38 @@ export class SimulationEngine {
       drivingStats: cloneDrivingCareerStats(this.drivingStats),
       drivingMasterySummary: this.getDrivingMasterySummary(),
       storyRelationshipPerks: computeStoryRelationshipPerks(this.storyState),
+      campaignConsequences: computeCampaignConsequences(this.storyState),
       playerDrivenVehicleId: this.playerDrivenVehicleId,
       ...(() => {
         const preview = evaluateStoryProgress(
           cloneStoryState(this.storyState),
           this.buildStoryMetrics()
         );
+        const legacyInput = {
+          cash: this.company.finances.cash,
+          totalDebt: computeTotalDebt(this.creditFacility),
+          lifetimeRevenue: this.company.finances.lifetimeRevenue,
+          reputation: this.company.reputation,
+          fleetCount: this.fleet.length,
+          distinctArchetypesOwned: new Set(this.fleet.map((v) => v.archetypeId)).size,
+          ownedRouteCount: this.routeStates.filter((r) => r.owned).length,
+          unlockedDistrictCount: this.metropolitanWorld.unlockedDistrictIds.length,
+          discoveredDistrictCount: this.drivingStats.discoveredDistrictIds?.length ?? 1,
+          drivingContractsCompleted: this.drivingStats.mastery?.totalContractsCompleted ?? 0,
+          operationalStructuresCount: this.placedStructures.filter(
+            (s) => s.state === 'operational'
+          ).length,
+          totalComplianceViolations: this.complianceState.history.filter(
+            (e) => e.outcome !== 'routine_pass'
+          ).length,
+          storyState: this.storyState,
+        };
         return {
           activeStoryObjectives: preview.objectiveStatuses,
           storyDecisionPending: preview.decisionPending,
+          storySecondaryDecisionPending: preview.secondaryDecisionPending,
+          empireLegacy: evaluateEmpireLegacy(legacyInput),
+          postCampaignChallenges: evaluatePostCampaignChallenges(legacyInput),
         };
       })(),
       placedStructures: this.placedStructures.map((s) => ({ ...s })),
@@ -2261,13 +2311,52 @@ export class SimulationEngine {
     const totalDtSim = tickRes.deltaSimMinutes;
     const period = tickRes.period;
     const maxStep = TRANSPORT_SIM_CONFIG.maxSubstepSimMinutes;
-    let remaining = totalDtSim;
 
+    // Precompute per-tick invariants once (instead of 6x inside 4x speed substeps!)
+    const bonuses = this.getConstructionBonuses();
+    const assocMods = getAssociationModifiers(this.associationState, this.clock.getDay());
+    const psPerks = computePlaystylePerks(this.storyState.companyPhilosophy, this.playstyleState);
+    const campaignConseq = computeCampaignConsequences(this.storyState);
+    const initialEventMods = getActiveEventModifiers(this.eventState);
+    const competitorDemandMults = evaluateCorridorMarkets({
+      state: this.competitorState,
+      routeStates: this.routeStates,
+      fleet: this.fleet,
+      companyReputation: this.company.reputation,
+      companyName: this.company.name,
+      currentDay: this.clock.getDay(),
+      rankLevel: this.rank.level,
+      priceCutEventActive: initialEventMods.priceCutActive,
+    });
+    const employeeById = new Map<string, Employee>();
+    const activeMechanics: Employee[] = [];
+    for (const e of this.employees) {
+      employeeById.set(e.id, e);
+      if (e.role === 'mechanic' && e.status !== 'suspended' && e.status !== 'off_shift') {
+        activeMechanics.push(e);
+      }
+    }
+
+    let remaining = totalDtSim;
     while (remaining > 1e-9) {
       const dtSim = Math.min(maxStep, remaining);
       remaining -= dtSim;
-      this.stepSimulationQuanta(dtSim, period);
+      this.stepSimulationQuanta(
+        dtSim,
+        period,
+        bonuses,
+        assocMods,
+        psPerks,
+        campaignConseq,
+        competitorDemandMults,
+        employeeById,
+        activeMechanics
+      );
     }
+
+    // Refresh congestion & progression milestones once per tick
+    this.congestion = this.recomputeCongestion();
+    this.evaluateEmpireProgression();
 
     // Advance ambient Harare pedestrians
     this.tickPedestrians(safeDt * this.clock.getSpeed());
@@ -2278,7 +2367,17 @@ export class SimulationEngine {
     }
   }
 
-  private stepSimulationQuanta(dtSim: number, period: ReturnType<GameClock['getTimePeriod']>): void {
+  private stepSimulationQuanta(
+    dtSim: number,
+    period: ReturnType<GameClock['getTimePeriod']>,
+    bonuses: ConstructionAggregateBonuses,
+    assocMods: ReturnType<typeof getAssociationModifiers>,
+    psPerks: PlaystyleAggregatePerks,
+    campaignConseq: CampaignConsequenceModifiers,
+    competitorDemandMults: Record<string, number>,
+    employeeById: ReadonlyMap<string, Employee>,
+    activeMechanics: readonly Employee[]
+  ): void {
     // 0. Advance active construction sites -> operational
     const completedStructures = tickStructuresConstruction(this.placedStructures, dtSim);
     for (const done of completedStructures) {
@@ -2296,11 +2395,10 @@ export class SimulationEngine {
       );
     }
 
-    const bonuses = this.getConstructionBonuses();
     const extraQueuePerRoute = Math.floor(bonuses.extraQueueCapacity / 3) + (this.rank.level - 1) * 10;
     const patienceBonusMult = 1 + (this.rank.level - 1) * 0.14 + Math.min(0.25, bonuses.extraQueueCapacity * 0.008);
 
-    // 0b. Advance KE-D6 Harare random events & compute active event/competitor modifiers
+    // 0b. Advance KE-D6 Harare random events & compute active event modifiers
     const evTick = tickEventSystem({
       state: this.eventState,
       dtSimMinutes: dtSim,
@@ -2330,23 +2428,10 @@ export class SimulationEngine {
         fuelSourceMult
     );
 
-    const competitorDemandMults = evaluateCorridorMarkets({
-      state: this.competitorState,
-      routeStates: this.routeStates,
-      fleet: this.fleet,
-      companyReputation: this.company.reputation,
-      companyName: this.company.name,
-      currentDay: this.clock.getDay(),
-      rankLevel: this.rank.level,
-      priceCutEventActive: eventMods.priceCutActive,
-    });
-
-    const assocMods = getAssociationModifiers(this.associationState, this.clock.getDay());
-    const psPerks = computePlaystylePerks(this.storyState.companyPhilosophy, this.playstyleState);
     const effectiveGlobalDemandMult =
       eventMods.demandMultiplier *
       this.zimbabweChaosState.season.demandMultiplier *
-      (1 + assocMods.demandStabilityBonus + psPerks.demandBonusRatio);
+      (1 + assocMods.demandStabilityBonus + psPerks.demandBonusRatio + campaignConseq.routeDemandBonusPct);
 
     // KE-D24: Contextual Zimbabwean operating decisions
     const newZimIncident = maybeTriggerZimbabweIncident({
@@ -2376,7 +2461,7 @@ export class SimulationEngine {
       routeStates: this.routeStates,
       fleet: this.fleet,
       extraQueueCapacityPerRoute: extraQueuePerRoute,
-      patienceBonusMultiplier: patienceBonusMult,
+      patienceBonusMultiplier: patienceBonusMult * campaignConseq.passengerPatienceMult,
       routeDemandMultipliers: competitorDemandMults,
       globalDemandMultiplier: effectiveGlobalDemandMult,
     });
@@ -2409,20 +2494,13 @@ export class SimulationEngine {
     }
 
     // 3. Advance every active kombi (O(V) indexed crew lookup for 100-vehicle city-scale performance)
-    const employeeById = new Map<string, Employee>();
-    const activeMechanics: Employee[] = [];
-    for (const e of this.employees) {
-      employeeById.set(e.id, e);
-      if (e.role === 'mechanic' && e.status !== 'suspended' && e.status !== 'off_shift') {
-        activeMechanics.push(e);
-      }
-    }
     const baseBoardingMult =
       (this.rank.boardingSpeedMultiplier +
         bonuses.extraBoardingSpeed +
         psPerks.boardingSpeedBonus) *
       eventMods.boardingSpeedMultiplier *
-      this.zimbabweChaosState.currency.boardingEfficiencyMult;
+      this.zimbabweChaosState.currency.boardingEfficiencyMult *
+      campaignConseq.boardingSpeedMult;
     for (const vehicle of this.fleet) {
       this.tickVehicle(
         vehicle,
@@ -2436,10 +2514,8 @@ export class SimulationEngine {
       );
     }
 
-    // 4. Refresh CBD bay counters, congestion & KE-D7/KE-D11 progression milestones
+    // 4. Refresh CBD bay counters
     this.syncRankBayCountersFromQueues();
-    this.congestion = this.recomputeCongestion();
-    this.evaluateEmpireProgression();
   }
 
   private tickVehicle(
@@ -2701,8 +2777,9 @@ export class SimulationEngine {
           timeText: this.clock.getFormattedTime(),
           timePeriod: period,
           safetyAuditActive:
-            this.associationState.lastSafetyAuditDay > 0 &&
-            this.clock.getDay() - this.associationState.lastSafetyAuditDay <= 4,
+            (this.associationState.lastSafetyAuditDay > 0 &&
+              this.clock.getDay() - this.associationState.lastSafetyAuditDay <= 4) ||
+            computeCampaignConsequences(this.storyState).complianceShieldActive,
         });
         if (enc) {
           if (enc.outcome === 'routine_pass') {
@@ -2938,8 +3015,9 @@ export class SimulationEngine {
       this.company.finances.fuelPricePerLitre
     );
     const psPerks = computePlaystylePerks(this.storyState.companyPhilosophy, this.playstyleState);
+    const campaignConseq = computeCampaignConsequences(this.storyState);
     const totalFuelDiscount = Math.min(0.4, bonuses.fuelDiscountRatio + psPerks.fuelDiscountBonus);
-    const fuelCost = roundCurrency(rawFuelCost * (1 - totalFuelDiscount));
+    const fuelCost = roundCurrency(rawFuelCost * (1 - totalFuelDiscount) * campaignConseq.fuelCostMult);
 
     vehicle.odometerKm = roundCurrency(vehicle.odometerKm + legDistanceKm);
     vehicle.fuelLevelLitres = Math.max(
@@ -3006,16 +3084,20 @@ export class SimulationEngine {
     const bonuses = this.getConstructionBonuses();
     const assocMods = getAssociationModifiers(this.associationState, settledDay);
     const psPerks = computePlaystylePerks(this.storyState.companyPhilosophy, this.playstyleState);
+    const campaignConseq = computeCampaignConsequences(this.storyState);
     const rankMaint = RANK_LEVEL_SPECS[this.rank.level].dailyMaintenance;
     const totalMaintAll = roundCurrency(
-      (totalMaint + bonuses.totalDailyMaintenance) * (1 - psPerks.maintenanceDiscountRatio)
+      (totalMaint + bonuses.totalDailyMaintenance) *
+        (1 - psPerks.maintenanceDiscountRatio) *
+        campaignConseq.maintenanceCostMult
     );
     const combinedRankDiscount = Math.min(
       0.4,
       assocMods.rankFeeDiscountRatio + psPerks.rankFeeDiscountBonus
     );
     const totalRankFeesAll = roundCurrency(
-      (totalRankFees + rankMaint) * (1 - combinedRankDiscount) + assocMods.dailyDuesUsd
+      (totalRankFees + rankMaint) * (1 - combinedRankDiscount) * campaignConseq.rankFeeMult +
+        assocMods.dailyDuesUsd
     );
     const passiveRev = bonuses.dailyPassiveRevenue;
 
@@ -3025,10 +3107,14 @@ export class SimulationEngine {
         roundCurrency(this.company.reputation + bonuses.dailyReputationPolish)
       );
     }
-    if (bonuses.crewMoraleDailyBonus > 0) {
+    if (bonuses.crewMoraleDailyBonus > 0 || campaignConseq.crewFatigueDailyDelta !== 0) {
       for (const emp of this.employees) {
-        emp.morale = Math.min(100, roundCurrency(emp.morale + bonuses.crewMoraleDailyBonus));
-        emp.fatigue = Math.max(0, roundCurrency(emp.fatigue - bonuses.crewMoraleDailyBonus * 1.5));
+        if (bonuses.crewMoraleDailyBonus > 0) {
+          emp.morale = Math.min(100, roundCurrency(emp.morale + bonuses.crewMoraleDailyBonus));
+        }
+        const fatigueDelta =
+          campaignConseq.crewFatigueDailyDelta - bonuses.crewMoraleDailyBonus * 1.5;
+        emp.fatigue = Math.max(0, Math.min(100, roundCurrency(emp.fatigue + fatigueDelta)));
       }
     }
 

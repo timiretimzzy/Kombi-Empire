@@ -5,6 +5,23 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added & Verified — `KE-BETA2`: Campaign Depth, Persistent Consequences, Unified Progression & 180-Day Economy Balance (`ADR-019`)
+- **Persistent Choice & Consequence Engine (`src/game/story/consequences.ts`, `engine.ts`, `loans.ts`):**
+  - Replaced dead story flags and display-only character perks with live, deterministic `computeCampaignConsequences()` wired directly into `SimulationEngine` and `takeLoanOffer()` — modifying boarding speed, workshop repairs, daily maintenance, rank fees, leg fuel burn, commuter demand, queue patience, daily crew fatigue, effective credit limits, routine VID inspection shields, and choice-unlocked Driving Mode contracts.
+- **Playable Act I Campaign (Chapters 1–4) & Transparent Chapters 5–12 Arc (`chapters.ts`, `storyEngine.ts`):**
+  - Upgraded Chapters 1–4 with 3-choice trade-off dilemmas, reactive chapter briefs & dialogues reacting to earlier decisions (including Month 2 reconciliation if Tee Moyo's Month 1 tab was deferred), and 4 mid-chapter Character Relationship Events (`Tariro's 05:30 Clinic Shift`, `Kuda Chari's Driver Poaching`, `Tee's Southerton Hydraulic Lift`, and `Act I Payoff: Harare Tribune & Corridor Reckoning`).
+  - Added duplicate-submission guards, `requiresFlag` / `clearFlags` support, and transparent `Act I Playable Arc` vs `Act II–IV Structured Framework` framing across all 12 chapters.
+- **Multi-Dimensional Empire Legacy & Unified Progression UX (`src/game/story/endings.ts`, `hud.ts`, `style.css`):**
+  - Added `evaluateEmpireLegacy()` (6-dimension score across Financial Discipline, Commuter Trust, Harare Relationships, Fleet & Depot Scale, Safety & Compliance, and Harare Road Mastery) and 6 optional Post-Campaign Endless Mastery Challenges.
+  - Upgraded the `Story` drawer (`Ch.X/12`, reactive dialogue, mid-chapter character events, explicit consequence previews, Cast Ally Perk badges, Chronicle active-consequences ledger + 12-chapter arc) and unified the `Empire` progression overview.
+- **Story-Gated Driving Contracts & Fair Failure Recovery (`drivingSession.ts`, `drivingHud.ts`, `main.ts`):**
+  - Added 4 story-choice-unlocked driving contracts (`Tariro's 05:30 Clinic Express`, `HCOA Delegate Transfer`, `Kuda's Highfield Turnaround Duel`, `VID Gold Safety Showcase`) plus `Emergency Limp-Home Recovery` (`condition < 55%`, max `45 km/h`), time-limit and condition constraints, and a live `Contract Failed` HUD pill with 1-click `RETRY` and `SWITCH` actions.
+- **180-Day 10-Archetype Long-Term Economy Calibration & Hot-Path Optimization (`dailyChallengeEngine.ts`, `complianceEngine.ts`, `transportConfig.ts`, `loans.ts`, `catalog.ts`, `engine.ts`, `harareRoutes.ts`):**
+  - Built and executed a 180-in-game-day simulation across 10 player archetypes + 3 deterministic seeds (`tests/integration/keBeta2LongTermEconomy.test.ts`), uncovering and fixing 5 real long-term balance defects: daily-challenge cash inflation (`~$400/day` -> `~$80–$120/day`), 5-day bald-tyre wear (`-1.15` -> `-0.38/trip`), unserved-corridor abandonment reputation collapse (`0.008` -> `0.003` & `0.38` -> `0.14`), repayable commercial loan terms (`29d @ $240/day` & `40d @ $360/day`), and realistic HiAce maintenance trade-offs (`H100 $18`, `H200 Siyaya $16`, `2018 Quantum $26/day`).
+  - Hoisted per-tick invariants out of the 6× substep loop in `engine.ts` and cached disrupted route paths in `harareRoutes.ts`, cutting 100-kombi scalability tick times cleanly.
+- **Verification (`docs/reports/KE-BETA2_CAMPAIGN_AND_BALANCE_REPORT.md`):**
+  - Verified `npm run build` (`0` errors), **48 pure-TS domain files · 0 leaks**, **35/35 core Vitest suites (`128/128` tests) + 180-day 10-archetype economy suite**, and **9/9 cross-browser Playwright tests PASS** across Chromium (`97/114` DC), Firefox (`97/114` DC), and Mobile Chrome (`95/96` DC) — strictly `< 120` DC with `0` console errors; public deployment remains ON HOLD.
+
 ### Added & Verified — `KE-BETA1`: Beta Readiness, Fresh-Device Launch, New Campaign, Economy Balance & Iconic Harare Landmarks (`ADR-018`)
 - **Genuine Fresh-Device Opening Experience & From-Zero `fresh_beta` Mode (`campaignLaunchModal.ts`, `engine.ts`, `catalog.ts`, `roster.ts`, `progressionEngine.ts`):**
   - Fresh devices with zero local saves now pause cleanly at 06:00 AM and open a full `KE-VD1` Harare First-Launch Opening Experience with company naming, 3 Operator Backgrounds (*Mbare Rank Protégé* `$1,250`, *Tee's Apprentice* `$1,450`, *Diaspora Savings Hustler* `$1,950`), Campaign Slot 1–3 selection, and returning-player Cloud Sign-In restore.

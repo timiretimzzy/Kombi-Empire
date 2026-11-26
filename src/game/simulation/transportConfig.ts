@@ -255,11 +255,11 @@ export const TRANSPORT_SIM_CONFIG = {
   /** Fare step increment in US$ for player pricing adjustments */
   fareStepUsd: 0.25,
   /** Reputation delta when a waiting passenger abandons the queue */
-  abandonmentReputationPenaltyPerPax: 0.008,
+  abandonmentReputationPenaltyPerPax: 0.003,
   /** Reputation gain per completed passenger journey */
   completedJourneyReputationBonusPerPax: 0.022,
-  /** Minimum owned-route demand share when no kombi is assigned (unserved latent demand still queues slowly) */
-  unservedCorridorDemandFactor: 0.38,
+  /** Minimum owned-route demand share when no kombi is assigned (commuters mostly ride rivals until you deploy a kombi) */
+  unservedCorridorDemandFactor: 0.14,
   /** Congestion parameters (Workstream G) */
   congestion: {
     /** Road class nominal vehicle capacity before saturation */

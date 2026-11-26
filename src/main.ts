@@ -763,6 +763,11 @@ class KombiEmpireApp {
           this.audio.playClick();
         }
       },
+      onRetryContract: () => {
+        if (this.drivingSession?.retryActiveContract()) {
+          this.audio.playClick();
+        }
+      },
       onJumpDistrict: (districtId) => {
         if (!this.drivingSession) return;
         this.drivingSession.jumpToDistrict(districtId);

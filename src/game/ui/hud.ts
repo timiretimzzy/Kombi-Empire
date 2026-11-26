@@ -58,12 +58,17 @@ import {
   getRouteById,
   resolveRouteDirectionalPath,
 } from '../routes/harareRoutes';
-import { getChapterByNumber } from '../story/chapters';
+import { getChapterByNumber, HARARE_STORY_CHAPTERS } from '../story/chapters';
 import {
   getCharacterById,
   getRelationshipStandingLabel,
   HARARE_STORY_CAST,
 } from '../story/characters';
+import {
+  getAvailableChoicesForDecision,
+  resolveDynamicChapterBrief,
+  resolveDynamicDecisionDialogue,
+} from '../story/storyEngine';
 import {
   computeOffscreenLegDistanceKm,
   getDistrictById,
@@ -784,7 +789,10 @@ export class GameHud {
 
     const storyBadgeEl = this.root.querySelector('#nav-story-badge');
     if (storyBadgeEl) {
-      storyBadgeEl.classList.toggle('hidden', !snapshot.storyDecisionPending);
+      storyBadgeEl.classList.toggle(
+        'hidden',
+        !snapshot.storyDecisionPending && !snapshot.storySecondaryDecisionPending
+      );
     }
 
     this.renderStoryPillIfNeeded(snapshot, selection);
@@ -831,16 +839,21 @@ export class GameHud {
 
     const chapter = getChapterByNumber(story.currentChapterNumber);
     const nextObj = snapshot.activeStoryObjectives.find((o) => !o.completed);
-    const key = `${chapter.chapterNumber}|${snapshot.storyDecisionPending ? 1 : 0}|${nextObj ? `${nextObj.id}:${nextObj.current}/${nextObj.target}` : 'done'}`;
+    const key = `${chapter.chapterNumber}|${snapshot.storyDecisionPending ? 1 : 0}|${snapshot.storySecondaryDecisionPending ? 1 : 0}|${nextObj ? `${nextObj.id}:${nextObj.current}/${nextObj.target}` : 'done'}`;
     if (key === this.lastStoryPillKey) return;
     this.lastStoryPillKey = key;
 
     const speaker = getCharacterById(chapter.leadSpeakerId);
+    const secSpeaker = chapter.secondaryDecision
+      ? getCharacterById(chapter.secondaryDecision.speakerId)
+      : speaker;
     const summaryText = snapshot.storyDecisionPending
       ? `${speaker.name}: Decision ready`
-      : nextObj
-        ? `${nextObj.label} (${nextObj.current}/${nextObj.target})`
-        : 'All chapter goals ready';
+      : snapshot.storySecondaryDecisionPending
+        ? `${secSpeaker.name}: Character event ready`
+        : nextObj
+          ? `${nextObj.label} (${nextObj.current}/${nextObj.target})`
+          : 'All chapter goals ready';
 
     this.storyPillEl.classList.remove('hidden');
     this.storyPillEl.innerHTML = `
@@ -978,13 +991,22 @@ export class GameHud {
       const speaker = getCharacterById(chapter.leadSpeakerId);
       const decisionSpeaker = getCharacterById(chapter.decision.speakerId);
       const decisionResolved = st.resolvedDecisionIds.includes(chapter.decision.id);
+      const secDecision = chapter.secondaryDecision ?? null;
+      const secSpeaker = secDecision ? getCharacterById(secDecision.speakerId) : null;
+      const secResolved = secDecision ? st.resolvedDecisionIds.includes(secDecision.id) : true;
       const cash = snapshot.company.finances.cash;
+      const dynamicBrief = resolveDynamicChapterBrief(chapter, st);
+      const dynamicPrimaryDialogue = resolveDynamicDecisionDialogue(chapter.decision, st);
+      const primaryChoices = getAvailableChoicesForDecision(chapter.decision, st);
+      const secChoices = secDecision ? getAvailableChoicesForDecision(secDecision, st) : [];
+      const conseq = snapshot.campaignConsequences;
+      const totalChapters = HARARE_STORY_CHAPTERS.length;
 
       this.drawerEl.innerHTML = `
         <div class="panel-header">
           <div>
-            <h3>Harare Story &amp; Cast</h3>
-            <span class="panel-sub">${st.storyCompleted ? '6-Month Campaign Complete · Endless Metro' : `${chapter.monthLabel} · Ch.${chapter.chapterNumber}/6 · ${chapter.title}`}</span>
+            <h3>Harare Campaign &amp; Cast</h3>
+            <span class="panel-sub">${st.storyCompleted ? '12-Chapter Campaign Complete · Endless Harare' : `${chapter.monthLabel} · Ch.${chapter.chapterNumber}/${totalChapters} · ${chapter.arcTier === 'playable_act1' ? 'Act I Playable Arc' : 'Act II–IV'}`}</span>
           </div>
           <button class="close-btn" data-close-drawer aria-label="Close">×</button>
         </div>
@@ -997,7 +1019,7 @@ export class GameHud {
               Cast (8)
             </button>
             <button class="subtab-btn ${this.activeStorySubTab === 'chronicle' ? 'active' : ''}" data-story-subtab="chronicle" data-testid="story-subtab-chronicle">
-              Chronicle
+              Chronicle (${conseq.activeTags.length})
             </button>
           </div>
 
@@ -1008,12 +1030,12 @@ export class GameHud {
                   <div class="story-chapter-banner">
                     <span class="story-avatar-lg" style="background:${speaker.accentColor}">${speaker.monogram}</span>
                     <div class="story-chapter-head-text">
-                      <span class="story-kicker">${chapter.monthLabel} · ${chapter.subtitle}</span>
+                      <span class="story-kicker">${chapter.seasonTitle ?? chapter.monthLabel} · ${chapter.subtitle}</span>
                       <strong>${chapter.title}</strong>
                       <small>${speaker.name} · ${speaker.roleTitle}</small>
                     </div>
                   </div>
-                  <p class="story-brief-text">"${chapter.openingBrief}"</p>
+                  <p class="story-brief-text">"${dynamicBrief}"</p>
                   <div class="story-tip-box">
                     <strong>Harare Ops Guide:</strong> ${chapter.onboardingTip}
                   </div>
@@ -1028,12 +1050,12 @@ export class GameHud {
                         ${decisionResolved ? 'Decided' : 'Decision Needed'}
                       </span>
                     </div>
-                    <p class="route-desc">"${chapter.decision.dialogue}"</p>
+                    <p class="route-desc">"${dynamicPrimaryDialogue}"</p>
                     ${
                       decisionResolved
-                        ? `<p class="staff-depot-note">Decision recorded in your Harare company chronicle.</p>`
+                        ? `<p class="staff-depot-note">Decision recorded — persistent consequences are active in your Chronicle.</p>`
                         : `<div class="inspector-actions-stack">
-                            ${chapter.decision.choices
+                            ${primaryChoices
                               .map((choice) => {
                                 const cantAfford =
                                   choice.cashDelta < 0 && cash < Math.abs(choice.cashDelta);
@@ -1045,6 +1067,7 @@ export class GameHud {
                                     ${cantAfford ? 'disabled' : ''}>
                                     <strong>${choice.label}</strong>
                                     <span>${choice.tradeoffHint}</span>
+                                    ${choice.consequenceSummary ? `<em class="story-conseq-line">${choice.consequenceSummary}</em>` : ''}
                                   </button>
                                 `;
                               })
@@ -1052,6 +1075,48 @@ export class GameHud {
                           </div>`
                     }
                   </div>
+
+                  ${
+                    secDecision && secSpeaker && decisionResolved
+                      ? `
+                        <div class="staff-card ${secResolved ? '' : 'incident-open'}" data-testid="story-secondary-decision-card">
+                          <div class="staff-card-head">
+                            <div class="story-inline-speaker">
+                              <span class="story-avatar-sm" style="background:${secSpeaker.accentColor}">${secSpeaker.monogram}</span>
+                              <strong>${secDecision.title}</strong>
+                            </div>
+                            <span class="status-pill ${secResolved ? 'status-boarding' : 'status-staff-fatigued'}">
+                              ${secResolved ? 'Resolved' : 'Character Event'}
+                            </span>
+                          </div>
+                          <p class="route-desc">"${resolveDynamicDecisionDialogue(secDecision, st)}"</p>
+                          ${
+                            secResolved
+                              ? `<p class="staff-depot-note">Character event resolved — recorded in Harare cast memory.</p>`
+                              : `<div class="inspector-actions-stack">
+                                  ${secChoices
+                                    .map((choice) => {
+                                      const cantAfford =
+                                        choice.cashDelta < 0 && cash < Math.abs(choice.cashDelta);
+                                      return `
+                                        <button class="story-choice-btn"
+                                          data-story-decision="${secDecision.id}"
+                                          data-story-choice="${choice.id}"
+                                          data-testid="story-choice-${choice.id}"
+                                          ${cantAfford ? 'disabled' : ''}>
+                                          <strong>${choice.label}</strong>
+                                          <span>${choice.tradeoffHint}</span>
+                                          ${choice.consequenceSummary ? `<em class="story-conseq-line">${choice.consequenceSummary}</em>` : ''}
+                                        </button>
+                                      `;
+                                    })
+                                    .join('')}
+                                </div>`
+                          }
+                        </div>
+                      `
+                      : ''
+                  }
 
                   <div class="staff-resolved-section" data-testid="story-objectives-list">
                     <h4>Chapter ${chapter.chapterNumber} Objectives</h4>
@@ -1093,6 +1158,7 @@ export class GameHud {
                       const rel = st.relationships[char.id];
                       const score = rel?.score ?? char.initialRelationship;
                       const standing = getRelationshipStandingLabel(score);
+                      const isAlly = score >= 50;
                       const barPct = Math.round(((score + 100) / 200) * 100);
                       const notes = rel?.rememberedNotes ?? [];
                       return `
@@ -1105,15 +1171,16 @@ export class GameHud {
                                 <div class="story-role-sub">${char.roleTitle}</div>
                               </div>
                             </div>
-                            <span class="status-pill ${score >= 25 ? 'status-boarding' : score <= -15 ? 'status-staff-fatigued' : ''}">
+                            <span class="status-pill ${isAlly ? 'status-boarding' : score <= -15 ? 'status-staff-fatigued' : ''}">
                               ${standing} (${score >= 0 ? '+' : ''}${score})
                             </span>
                           </div>
                           <div class="meter-track"><div class="meter-fill ${score >= 25 ? 'fill-green' : score <= -15 ? 'fill-terracotta' : 'fill-ochre'}" style="width:${barPct}%"></div></div>
                           <p class="route-desc" style="margin:0">${char.bio}</p>
+                          <div class="story-conseq-line">${isAlly ? '✓ ALLY PERK ACTIVE: ' : 'At 50+ Trust: '}${char.ambition}</div>
                           ${
                             notes.length > 0
-                              ? `<div class="story-memory-note">Remembers: ${notes[0]}</div>`
+                              ? `<div class="story-memory-note">Remembers: ${notes.slice(0, 2).join(' · ')}</div>`
                               : ''
                           }
                         </div>
@@ -1125,11 +1192,45 @@ export class GameHud {
                   <div class="story-chronicle" data-testid="story-chronicle-panel">
                     <div class="ledger-summary-banner is-profit">
                       <div>
-                        <span class="ledger-banner-label">Company Philosophy</span>
-                        <strong class="ledger-banner-val">${formatPhilosophyLabel(st.companyPhilosophy)}</strong>
+                        <span class="ledger-banner-label">Legacy Trajectory · ${formatPhilosophyLabel(st.companyPhilosophy)}</span>
+                        <strong class="ledger-banner-val">${snapshot.empireLegacy.recommendedArchetypeTitle}</strong>
                       </div>
-                      <span class="status-pill status-boarding">${st.claimedChapterIds.length}/6 Chapters</span>
+                      <span class="status-pill status-boarding">${st.claimedChapterIds.length}/${totalChapters} Ch.</span>
                     </div>
+
+                    <div class="staff-resolved-section" data-testid="active-consequences-list">
+                      <h4>Active Persistent Consequences (${conseq.activeTags.length})</h4>
+                      ${
+                        conseq.activeTags.length === 0
+                          ? `<p class="route-desc" style="margin:0">Make your opening decision in Chapter 1 to begin shaping Harare’s operating rules.</p>`
+                          : conseq.activeTags
+                              .map(
+                                (tag) => `
+                                  <div class="conseq-tag-row tone-${tag.tone}">
+                                    <strong>Ch.${tag.sourceChapter} · ${tag.label}</strong>
+                                    <span>${tag.effect}</span>
+                                  </div>
+                                `
+                              )
+                              .join('')
+                      }
+                    </div>
+
+                    <div class="staff-resolved-section" data-testid="campaign-arc-roadmap">
+                      <h4>12-Chapter Harare Campaign Arc</h4>
+                      ${HARARE_STORY_CHAPTERS.map((ch) => {
+                        const done = st.claimedChapterIds.includes(ch.chapterNumber);
+                        const active = !st.storyCompleted && st.currentChapterNumber === ch.chapterNumber;
+                        const tierBadge = ch.arcTier === 'playable_act1' ? 'Act I' : `S${ch.seasonNumber ?? 2}`;
+                        return `
+                          <div class="fin-row">
+                            <span>${ch.chapterNumber}. ${ch.title} <small>(${tierBadge})</small></span>
+                            <strong class="${done ? 'pos' : active ? '' : ''}">${done ? 'Done' : active ? 'Active' : 'Upcoming'}</strong>
+                          </div>
+                        `;
+                      }).join('')}
+                    </div>
+
                     <div class="drawer-list">
                       ${st.history
                         .map((h) => {
@@ -2422,6 +2523,43 @@ export class GameHud {
             <span class="status-pill status-boarding">+${curTier.creditLimitBonusPct}% Credit</span>
           </div>
           <p class="route-desc">${curTier.tagline}</p>
+
+          <div class="unified-prog-grid" data-testid="empire-unified-overview">
+            <div class="uprog-cell"><span>Campaign</span><strong>Ch.${snapshot.storyState.currentChapterNumber}/${HARARE_STORY_CHAPTERS.length}</strong></div>
+            <div class="uprog-cell"><span>Driving Rank</span><strong>${snapshot.drivingMasterySummary.overallRankTitle}</strong></div>
+            <div class="uprog-cell"><span>Trusted Allies</span><strong>${snapshot.storyRelationshipPerks.activeAllyNames.length}/6 Active</strong></div>
+            <div class="uprog-cell"><span>Harare Map</span><strong>${snapshot.drivingStats.discoveredDistrictIds.length}/16 Driven</strong></div>
+          </div>
+
+          <div class="staff-resolved-section" data-testid="empire-legacy-panel">
+            <h4>Empire Legacy Assessment (${snapshot.empireLegacy.overallLegacyScore}/100)</h4>
+            <p class="route-desc" style="margin:0 0 8px"><strong>${snapshot.empireLegacy.recommendedArchetypeTitle}:</strong> ${snapshot.empireLegacy.recommendedArchetypeSummary}</p>
+            ${snapshot.empireLegacy.dimensions
+              .map(
+                (dim) => `
+                  <div class="legacy-dim-row">
+                    <div class="story-obj-top"><span>${dim.label}</span><strong>${dim.score}/100</strong></div>
+                    <div class="meter-track"><div class="meter-fill ${dim.score >= 70 ? 'fill-green' : 'fill-ochre'}" style="width:${dim.score}%"></div></div>
+                    <small>${dim.summary}</small>
+                  </div>
+                `
+              )
+              .join('')}
+          </div>
+
+          <div class="staff-resolved-section" data-testid="empire-post-campaign-challenges">
+            <h4>Long-Term &amp; Endless Mastery (${snapshot.postCampaignChallenges.filter((c) => c.completed).length}/${snapshot.postCampaignChallenges.length})</h4>
+            ${snapshot.postCampaignChallenges
+              .map(
+                (ch) => `
+                  <div class="fin-row">
+                    <span>${ch.completed ? '✓ ' : ''}${ch.title}</span>
+                    <strong class="${ch.completed ? 'pos' : ''}">${ch.current}/${ch.target}</strong>
+                  </div>
+                `
+              )
+              .join('')}
+          </div>
 
           ${
             nextTier

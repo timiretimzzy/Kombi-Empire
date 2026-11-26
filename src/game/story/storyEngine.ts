@@ -7,6 +7,7 @@ import type {
   StoryCharacterId,
   StoryChapterDef,
   StoryDecisionChoice,
+  StoryDecisionDef,
   StoryMetricsInput,
   StoryObjectiveDef,
   StoryObjectiveStatus,
@@ -29,6 +30,43 @@ export interface StoryEvaluationResult {
   unlockDistrictIds: MetropolitanDistrictId[];
   objectiveStatuses: StoryObjectiveStatus[];
   decisionPending: boolean;
+  secondaryDecisionPending: boolean;
+}
+
+export function resolveDynamicChapterBrief(chapter: StoryChapterDef, state: StoryState): string {
+  if (chapter.reactiveBriefs) {
+    for (const rb of chapter.reactiveBriefs) {
+      if (state.flags.includes(rb.requiresFlag)) {
+        return rb.brief;
+      }
+    }
+  }
+  return chapter.openingBrief;
+}
+
+export function resolveDynamicDecisionDialogue(
+  decision: StoryDecisionDef,
+  state: StoryState
+): string {
+  if (decision.reactiveDialogues) {
+    for (const rd of decision.reactiveDialogues) {
+      if (state.flags.includes(rd.requiresFlag)) {
+        return rd.dialogue;
+      }
+    }
+  }
+  return decision.dialogue;
+}
+
+export function getAvailableChoicesForDecision(
+  decision: StoryDecisionDef,
+  state: StoryState
+): StoryDecisionChoice[] {
+  return decision.choices.filter((c) => {
+    if (c.requiresFlag && !state.flags.includes(c.requiresFlag)) return false;
+    if (c.excludesFlag && state.flags.includes(c.excludesFlag)) return false;
+    return true;
+  });
 }
 
 export interface StoryRelationshipPerks {
@@ -165,6 +203,12 @@ export function evaluateObjective(
     case 'districts_unlocked':
       current = metrics.districtsUnlocked;
       break;
+    case 'driving_contracts_completed':
+      current = metrics.drivingContractsCompleted ?? 0;
+      break;
+    case 'districts_discovered':
+      current = metrics.districtsDiscovered ?? 1;
+      break;
   }
 
   return {
@@ -183,6 +227,9 @@ export function evaluateStoryProgress(
   const chapter = getChapterByNumber(state.currentChapterNumber);
   const objectiveStatuses = chapter.objectives.map((o) => evaluateObjective(o, metrics));
   const decisionResolved = state.resolvedDecisionIds.includes(chapter.decision.id);
+  const secondaryResolved = chapter.secondaryDecision
+    ? state.resolvedDecisionIds.includes(chapter.secondaryDecision.id)
+    : true;
   const allObjectivesDone = objectiveStatuses.every((o) => o.completed);
 
   if (
@@ -199,7 +246,7 @@ export function evaluateStoryProgress(
       title: `Completed Ch.${chapter.chapterNumber}: ${chapter.title}`,
       summary: chapter.completionSummary,
     });
-    if (state.history.length > 30) state.history.length = 30;
+    if (state.history.length > 40) state.history.length = 40;
 
     if (chapter.chapterNumber < HARARE_STORY_CHAPTERS.length) {
       state.currentChapterNumber = chapter.chapterNumber + 1;
@@ -214,6 +261,7 @@ export function evaluateStoryProgress(
       unlockDistrictIds: [...chapter.unlockDistrictIds],
       objectiveStatuses,
       decisionPending: false,
+      secondaryDecisionPending: false,
     };
   }
 
@@ -224,6 +272,8 @@ export function evaluateStoryProgress(
     unlockDistrictIds: [],
     objectiveStatuses,
     decisionPending: !state.storyCompleted && !decisionResolved,
+    secondaryDecisionPending:
+      !state.storyCompleted && decisionResolved && Boolean(chapter.secondaryDecision) && !secondaryResolved,
   };
 }
 
@@ -236,7 +286,15 @@ export function resolveStoryDecision(params: {
 }): StoryChoiceActionResult {
   const { state, decisionId, choiceId, availableCash, currentDay } = params;
   const chapter = getChapterByNumber(state.currentChapterNumber);
-  if (chapter.decision.id !== decisionId) {
+
+  let activeDecision: StoryDecisionDef | null = null;
+  if (chapter.decision.id === decisionId) {
+    activeDecision = chapter.decision;
+  } else if (chapter.secondaryDecision && chapter.secondaryDecision.id === decisionId) {
+    activeDecision = chapter.secondaryDecision;
+  }
+
+  if (!activeDecision) {
     return {
       ok: false,
       cashDelta: 0,
@@ -257,7 +315,8 @@ export function resolveStoryDecision(params: {
     };
   }
 
-  const choice: StoryDecisionChoice | undefined = chapter.decision.choices.find(
+  const availableChoices = getAvailableChoicesForDecision(activeDecision, state);
+  const choice: StoryDecisionChoice | undefined = availableChoices.find(
     (c) => c.id === choiceId
   );
   if (!choice) {
@@ -267,7 +326,7 @@ export function resolveStoryDecision(params: {
       reputationDelta: 0,
       unlockDistrictIds: [],
       message: '',
-      error: 'Invalid story choice.',
+      error: 'Invalid or locked story choice.',
     };
   }
 
@@ -283,6 +342,9 @@ export function resolveStoryDecision(params: {
   }
 
   state.resolvedDecisionIds.push(decisionId);
+  if (choice.clearFlags && choice.clearFlags.length > 0) {
+    state.flags = state.flags.filter((f) => !choice.clearFlags!.includes(f));
+  }
   for (const flag of choice.setFlags) {
     if (!state.flags.includes(flag)) {
       state.flags.push(flag);
@@ -307,17 +369,17 @@ export function resolveStoryDecision(params: {
   state.history.unshift({
     day: currentDay,
     chapterNumber: chapter.chapterNumber,
-    speakerId: chapter.decision.speakerId,
-    title: chapter.decision.title,
+    speakerId: activeDecision.speakerId,
+    title: activeDecision.title,
     summary: choice.outcomeText,
   });
-  if (state.history.length > 30) state.history.length = 30;
+  if (state.history.length > 40) state.history.length = 40;
 
   return {
     ok: true,
     cashDelta: choice.cashDelta,
     reputationDelta: choice.reputationDelta,
     unlockDistrictIds: [...(choice.unlockDistrictIds ?? [])],
-    message: `${chapter.decision.title}: ${choice.outcomeText}`,
+    message: `${activeDecision.title}: ${choice.outcomeText}`,
   };
 }

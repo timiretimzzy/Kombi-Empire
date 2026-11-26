@@ -49,6 +49,12 @@ export interface DrivingContractConstraints {
   maxSpeedKmh?: number;
   /** Must carry at least N real passengers onboard upon arrival */
   minPassengersOnboard?: number;
+  /** Optional real-time driving budget in seconds (e.g. clinic shift or corridor duel) */
+  timeLimitSeconds?: number;
+  /** Optional minimum vehicle condition required to start/complete cleanly */
+  minConditionPct?: number;
+  /** Optional campaign story flag that unlocked this exclusive contract */
+  unlockedByFlagLabel?: string;
   /** Optional story character who gains trust on completion */
   characterTrustId?: 'tee_moyo' | 'mai_rudo' | 'tariro' | 'big_sam';
   characterTrustDelta?: number;
@@ -67,11 +73,13 @@ export interface ActiveDrivingContract {
   constraints?: DrivingContractConstraints;
   completed: boolean;
   failedReason?: string | null;
+  failedRecoveryHint?: string | null;
   onCooldownToday?: boolean;
   /** Live counters tracked during this contract attempt */
   contractCollisions: number;
   contractPotholes: number;
   contractMaxSpeedSeenKmh: number;
+  elapsedSeconds: number;
 }
 
 export interface DrivingPromptAction {
@@ -183,6 +191,7 @@ export interface DrivingBusinessBridge {
   }): boolean;
   isDrivingContractOnCooldown?: (contractId: string) => boolean;
   getDrivingMasterySummary?: () => DrivingMasteryLevels;
+  getActiveStoryFlags?: () => readonly string[];
   recordDiscoveredDistrict?: (districtId: string) => boolean;
   getDiscoveredDistrictIds?: () => readonly string[];
   setVehiclePlayerDriven(vehicleId: string | null): void;
@@ -271,24 +280,45 @@ export class HarareDrivingSession {
       rewardReputation: 2,
       completed: false,
       failedReason: null,
+      failedRecoveryHint: null,
       contractCollisions: 0,
       contractPotholes: 0,
       contractMaxSpeedSeenKmh: 0,
+      elapsedSeconds: 0,
     };
   }
 
   /**
-   * Returns 7 genuinely varied, mechanically constrained Harare driving contracts
-   * with live anti-farming cooldown status and real story/economy integration!
+   * Returns genuinely varied, mechanically constrained Harare driving contracts
+   * including story-choice-unlocked runs, emergency recovery jobs & anti-farming cooldowns.
    */
   public getAvailableMissions(): ActiveDrivingContract[] {
     const veh = this.getVehicle();
     const assignedDest = getDestinationPoiForRoute(veh.assignedRouteId);
     const cash = this.bridge.getCompanyCash?.() ?? 2000;
+    const flags = this.bridge.getActiveStoryFlags?.() ?? [];
+    const hasFlag = (f: string) => flags.includes(f);
     const isCd = (id: string) => Boolean(this.bridge.isDrivingContractOnCooldown?.(id));
 
+    const makeContract = (
+      base: Omit<
+        ActiveDrivingContract,
+        'completed' | 'failedReason' | 'failedRecoveryHint' | 'onCooldownToday' | 'contractCollisions' | 'contractPotholes' | 'contractMaxSpeedSeenKmh' | 'elapsedSeconds'
+      >
+    ): ActiveDrivingContract => ({
+      ...base,
+      completed: false,
+      failedReason: null,
+      failedRecoveryHint: null,
+      onCooldownToday: isCd(base.id),
+      contractCollisions: 0,
+      contractPotholes: 0,
+      contractMaxSpeedSeenKmh: 0,
+      elapsedSeconds: 0,
+    });
+
     const list: ActiveDrivingContract[] = [
-      {
+      makeContract({
         id: `drv_recon_${assignedDest.districtId}`,
         kind: 'route_recon',
         title: `Route Recon: ${assignedDest.name}`,
@@ -298,14 +328,8 @@ export class HarareDrivingSession {
         targetName: assignedDest.name,
         rewardCash: 95,
         rewardReputation: 2,
-        completed: false,
-        failedReason: null,
-        onCooldownToday: isCd(`drv_recon_${assignedDest.districtId}`),
-        contractCollisions: 0,
-        contractPotholes: 0,
-        contractMaxSpeedSeenKmh: 0,
-      },
-      {
+      }),
+      makeContract({
         id: 'drv_express_mbare',
         kind: 'commuter_express',
         title: 'Peak Commuter Express: Mbare Musika',
@@ -320,18 +344,12 @@ export class HarareDrivingSession {
           characterTrustId: 'mai_rudo',
           characterTrustDelta: 6,
         },
-        completed: false,
-        failedReason: null,
-        onCooldownToday: isCd('drv_express_mbare'),
-        contractCollisions: 0,
-        contractPotholes: 0,
-        contractMaxSpeedSeenKmh: 0,
-      },
-      {
+      }),
+      makeContract({
         id: 'drv_story_tee_parts',
         kind: 'story_parts_run',
         title: "Tee's Urgent Spares Run: Southerton Garage",
-        description: 'Deliver a replacement 3L diesel gasket set to Southerton Heavy Diesel Workshop without slamming potholes.',
+        description: 'Deliver a replacement 3L diesel gasket set to Southerton Heavy Diesel Workshop without exceeding 65 km/h.',
         ruleSummary: 'Max 65 km/h · +10 Tee Moyo Trust',
         targetPoiId: 'poi_workshop_southerton',
         targetName: 'Southerton Heavy Diesel Workshop',
@@ -342,14 +360,8 @@ export class HarareDrivingSession {
           characterTrustId: 'tee_moyo',
           characterTrustDelta: 10,
         },
-        completed: false,
-        failedReason: null,
-        onCooldownToday: isCd('drv_story_tee_parts'),
-        contractCollisions: 0,
-        contractPotholes: 0,
-        contractMaxSpeedSeenKmh: 0,
-      },
-      {
+      }),
+      makeContract({
         id: 'drv_charter_borrowdale',
         kind: 'charter_vip',
         title: "Zero-Damage VIP Charter: Borrowdale Sam Levy's",
@@ -362,14 +374,8 @@ export class HarareDrivingSession {
         constraints: {
           zeroDamageRequired: true,
         },
-        completed: false,
-        failedReason: null,
-        onCooldownToday: isCd('drv_charter_borrowdale'),
-        contractCollisions: 0,
-        contractPotholes: 0,
-        contractMaxSpeedSeenKmh: 0,
-      },
-      {
+      }),
+      makeContract({
         id: 'drv_recon_glenview',
         kind: 'route_recon',
         title: 'Clinic Commuter Survey: Glen View Area 8',
@@ -383,14 +389,8 @@ export class HarareDrivingSession {
           characterTrustId: 'tariro',
           characterTrustDelta: 8,
         },
-        completed: false,
-        failedReason: null,
-        onCooldownToday: isCd('drv_recon_glenview'),
-        contractCollisions: 0,
-        contractPotholes: 0,
-        contractMaxSpeedSeenKmh: 0,
-      },
-      {
+      }),
+      makeContract({
         id: 'drv_express_chitungwiza',
         kind: 'commuter_express',
         title: 'Seke Highway Endurance: Chitungwiza Makoni',
@@ -404,37 +404,155 @@ export class HarareDrivingSession {
           characterTrustId: 'big_sam',
           characterTrustDelta: 8,
         },
-        completed: false,
-        failedReason: null,
-        onCooldownToday: isCd('drv_express_chitungwiza'),
-        contractCollisions: 0,
-        contractPotholes: 0,
-        contractMaxSpeedSeenKmh: 0,
-      },
+      }),
     ];
+
+    // Story-Consequence-Unlocked Contracts (KE-BETA2: Management choices create unique driving jobs!)
+    if (hasFlag('ch1_tariro_clinic_pledge')) {
+      list.unshift(
+        makeContract({
+          id: 'drv_story_tariro_clinic',
+          kind: 'commuter_express',
+          title: 'Story Contract · Tariro’s 05:30 Clinic Express',
+          description: 'Deliver Harare night-shift nurses to Mbare safely within a 4-minute driving window.',
+          ruleSummary: 'STORY UNLOCK · 240s Limit · +10 Tariro Trust',
+          targetPoiId: 'poi_mbare_stop',
+          targetName: 'Mbare Musika Terminus',
+          rewardCash: 140,
+          rewardReputation: 3,
+          constraints: {
+            timeLimitSeconds: 240,
+            unlockedByFlagLabel: 'Ch.1 Clinic Pledge',
+            characterTrustId: 'tariro',
+            characterTrustDelta: 10,
+          },
+        })
+      );
+    }
+
+    if (hasFlag('ch3_charter_signed')) {
+      list.unshift(
+        makeContract({
+          id: 'drv_story_hcoa_escort',
+          kind: 'charter_vip',
+          title: 'Story Contract · HCOA Delegate Transfer',
+          description: 'Chairman Gondo requests a spotless, smooth transfer to Avondale for visiting association elders.',
+          ruleSummary: 'STORY UNLOCK · 0 Damage · Max 70 km/h',
+          targetPoiId: 'poi_avondale_stop',
+          targetName: 'Avondale Plaza Stop',
+          rewardCash: 190,
+          rewardReputation: 3,
+          constraints: {
+            zeroDamageRequired: true,
+            maxSpeedKmh: 70,
+            unlockedByFlagLabel: 'Ch.3 HCOA Charter',
+          },
+        })
+      );
+    }
+
+    if (hasFlag('ch3_independent_operator')) {
+      list.unshift(
+        makeContract({
+          id: 'drv_story_kuda_duel',
+          kind: 'commuter_express',
+          title: 'Story Contract · Kuda’s Highfield Turnaround Duel',
+          description: 'Beat Kuda Chari’s independent pace to Highfield Machipisa within 260s without reckless wrecks.',
+          ruleSummary: 'STORY UNLOCK · 260s Limit · +4 Rep',
+          targetPoiId: 'poi_highfield_stop',
+          targetName: 'Highfield Machipisa Rank',
+          rewardCash: 210,
+          rewardReputation: 4,
+          constraints: {
+            timeLimitSeconds: 260,
+            unlockedByFlagLabel: 'Ch.3 Independent Path',
+          },
+        })
+      );
+    }
+
+    if (hasFlag('ch4_gold_safety')) {
+      list.unshift(
+        makeContract({
+          id: 'drv_story_makoni_audit',
+          kind: 'charter_vip',
+          title: 'Story Contract · VID Gold Safety Showcase',
+          description: 'Inspector Makoni rides along to Southerton — keep vehicle 75%+ condition with zero impacts.',
+          ruleSummary: 'STORY UNLOCK · 0 Damage · Cond 75%+',
+          targetPoiId: 'poi_workshop_southerton',
+          targetName: 'Southerton Heavy Diesel Workshop',
+          rewardCash: 230,
+          rewardReputation: 4,
+          constraints: {
+            zeroDamageRequired: true,
+            minConditionPct: 75,
+            unlockedByFlagLabel: 'Ch.4 VID Gold Audit',
+          },
+        })
+      );
+    }
+
+    // Operational Emergency: Limp-Home Breakdown Recovery when vehicle condition < 55%!
+    if (veh.condition < 55) {
+      list.unshift(
+        makeContract({
+          id: 'drv_emergency_limp_recovery',
+          kind: 'emergency_cover',
+          title: 'Emergency Limp-Home Recovery: Southerton Bay',
+          description: `Your ${veh.name} is worn (${Math.round(veh.condition)}% cond). Limp carefully below 45 km/h to Tee's workshop to save towing fees.`,
+          ruleSummary: 'EMERGENCY · Max 45 km/h · +US$110 Tow Rebate',
+          targetPoiId: 'poi_workshop_southerton',
+          targetName: 'Southerton Heavy Diesel Workshop',
+          rewardCash: 110,
+          rewardReputation: 1,
+          constraints: {
+            maxSpeedKmh: 45,
+            characterTrustId: 'tee_moyo',
+            characterTrustDelta: 6,
+          },
+        })
+      );
+    }
 
     // Anti-softlock honest sweat-equity contract when company cash is tight (< $900)!
     if (cash < 900) {
-      list.unshift({
-        id: 'drv_hustler_avondale_shuttle',
-        kind: 'hustler_shuttle',
-        title: 'Hustler Cashflow Shuttle: Avondale Plaza',
-        description: 'Short, honest private drop-off up King George Rd to stabilize tight working capital (1/day limit).',
-        ruleSummary: 'Emergency Honest Work · 4.8 km · 1/day',
-        targetPoiId: 'poi_avondale_stop',
-        targetName: 'Avondale Plaza Stop',
-        rewardCash: 90,
-        rewardReputation: 1,
-        completed: false,
-        failedReason: null,
-        onCooldownToday: isCd('drv_hustler_avondale_shuttle'),
-        contractCollisions: 0,
-        contractPotholes: 0,
-        contractMaxSpeedSeenKmh: 0,
-      });
+      list.unshift(
+        makeContract({
+          id: 'drv_hustler_avondale_shuttle',
+          kind: 'hustler_shuttle',
+          title: 'Hustler Cashflow Shuttle: Avondale Plaza',
+          description: 'Short, honest private drop-off up King George Rd to stabilize tight working capital (1/day limit).',
+          ruleSummary: 'Emergency Honest Work · 4.8 km · 1/day',
+          targetPoiId: 'poi_avondale_stop',
+          targetName: 'Avondale Plaza Stop',
+          rewardCash: 90,
+          rewardReputation: 1,
+        })
+      );
     }
 
     return list;
+  }
+
+  public retryActiveContract(): boolean {
+    if (!this.activeContract) return false;
+    if (this.bridge.isDrivingContractOnCooldown?.(this.activeContract.id)) {
+      this.lastNotification = `"${this.activeContract.title}" already completed today — pick another run in MAP.`;
+      return false;
+    }
+    this.activeContract = {
+      ...this.activeContract,
+      completed: false,
+      failedReason: null,
+      failedRecoveryHint: null,
+      contractCollisions: 0,
+      contractPotholes: 0,
+      contractMaxSpeedSeenKmh: 0,
+      elapsedSeconds: 0,
+    };
+    this.recomputeNavRoute(true);
+    this.lastNotification = `Retrying contract: ${this.activeContract.title} (${this.activeContract.ruleSummary})`;
+    return true;
   }
 
   public selectMission(missionId: string): boolean {
@@ -605,18 +723,29 @@ export class HarareDrivingSession {
       this.lastNotification = `Collision impact! Vehicle condition reduced — visit a workshop to repair.`;
     }
 
-    // Evaluate live contract constraints (e.g. Zero-Damage VIP or Max-Speed Recovery)
+    // Evaluate live contract constraints (Zero-Damage VIP, Max-Speed, Time-Budget, Condition)
     if (this.activeContract && !this.activeContract.completed && !this.activeContract.failedReason) {
+      this.activeContract.elapsedSeconds += dt;
       this.activeContract.contractMaxSpeedSeenKmh = Math.max(
         this.activeContract.contractMaxSpeedSeenKmh,
         this.physics.speedKmh
       );
       const c = this.activeContract.constraints;
       if (c?.zeroDamageRequired && (this.activeContract.contractCollisions > 0 || this.activeContract.contractPotholes > 0)) {
-        this.activeContract.failedReason = 'VIP charter voided: collision or pothole slam detected.';
-        this.lastNotification = `Contract Failed: ${this.activeContract.failedReason} Pick another run in MAP.`;
+        this.activeContract.failedReason = 'VIP charter voided: collision or pothole slam recorded.';
+        this.activeContract.failedRecoveryHint = 'No cash fine — click Retry to restart cleanly or switch runs in MAP.';
+        this.lastNotification = `Contract Failed: ${this.activeContract.failedReason}`;
       } else if (c?.maxSpeedKmh && this.physics.speedKmh > c.maxSpeedKmh + 8) {
-        this.activeContract.failedReason = `Exceeded ${c.maxSpeedKmh} km/h safe recovery limit.`;
+        this.activeContract.failedReason = `Exceeded ${c.maxSpeedKmh} km/h safe ceiling (${Math.round(this.physics.speedKmh)} km/h).`;
+        this.activeContract.failedRecoveryHint = 'Ease off the throttle and click Retry, or pick another corridor in MAP.';
+        this.lastNotification = `Contract Failed: ${this.activeContract.failedReason}`;
+      } else if (c?.timeLimitSeconds && this.activeContract.elapsedSeconds > c.timeLimitSeconds) {
+        this.activeContract.failedReason = `Time budget expired (${c.timeLimitSeconds}s) — passengers took another kombi.`;
+        this.activeContract.failedRecoveryHint = 'Click Retry to try a faster line, or pick a non-timed run in MAP.';
+        this.lastNotification = `Contract Failed: ${this.activeContract.failedReason}`;
+      } else if (c?.minConditionPct && vehicle.condition < c.minConditionPct) {
+        this.activeContract.failedReason = `Vehicle condition dropped below ${c.minConditionPct}% (${Math.round(vehicle.condition)}%).`;
+        this.activeContract.failedRecoveryHint = 'Repair at a Harare workshop first, then retry the inspection run.';
         this.lastNotification = `Contract Failed: ${this.activeContract.failedReason}`;
       }
     }
