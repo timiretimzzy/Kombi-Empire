@@ -3,6 +3,7 @@ import { getRouteById, resolveRouteDirectionalPath } from '../routes/harareRoute
 import { createEmptyManifest } from '../simulation/passengerSystem';
 import { computeOffscreenLegDistanceKm } from '../world/metropolitanHarare';
 import {
+  createDefaultOwnershipHistory,
   getVehicleArchetype,
   syncVehicleDerivedStats,
 } from './catalog';
@@ -60,11 +61,27 @@ export function purchaseNewVehicle(params: {
   routeId: string;
   availableCash: number;
   existingFleet: FleetVehicle[];
+  companyReputation?: number;
+  currentDay?: number;
 }): GarageActionResult<FleetVehicle> {
-  const { archetypeId, routeId, availableCash, existingFleet } = params;
+  const {
+    archetypeId,
+    routeId,
+    availableCash,
+    existingFleet,
+    companyReputation = 100,
+    currentDay = 1,
+  } = params;
   const archetype = getVehicleArchetype(archetypeId);
   if (!archetype.availableInKE01) {
     return { ok: false, error: `${archetype.displayName} is not yet available in KE-01.` };
+  }
+  const minRep = archetype.minReputation ?? 0;
+  if (companyReputation < minRep) {
+    return {
+      ok: false,
+      error: `${archetype.displayName} requires Reputation ${minRep}+ at Harare Dealership (current: ${Math.round(companyReputation)}).`,
+    };
   }
   if (availableCash < archetype.purchasePrice) {
     return {
@@ -144,6 +161,7 @@ export function purchaseNewVehicle(params: {
       currentLocationLabel: 'Harare CBD Central Rank',
       corridorProgress01: 0,
     },
+    ownership: createDefaultOwnershipHistory(archetypeId, currentDay),
   };
 
   syncVehicleDerivedStats(vehicle);

@@ -31,11 +31,23 @@ export type VehicleStatus =
   | 'maintenance'
   | 'broken_down';
 
+export interface VehicleOwnershipHistory {
+  purchasedOnDay: number;
+  purchasePricePaid: number;
+  lifetimeRevenue: number;
+  lifetimeTrips: number;
+  lifetimePassengers: number;
+  maintenanceSpentLifetime: number;
+  upgradesSpentLifetime: number;
+}
+
 export interface VehicleArchetype {
   id: VehicleArchetypeId;
   displayName: string;
   subtitle: string;
   generationTag: string;
+  classRole?: string;
+  minReputation?: number;
   availableInKE01: boolean;
   purchasePrice: number;
   passengerCapacity: number;
@@ -103,4 +115,6 @@ export interface FleetVehicle {
   manifest: VehiclePassengerManifest;
   /** Authoritative KE-D10 3-tier metropolitan simulation & off-screen highway transit state */
   metropolitan?: VehicleMetropolitanState;
+  /** KE-D15 Lifetime vehicle ownership, service spend & ROI tracking */
+  ownership?: VehicleOwnershipHistory;
 }

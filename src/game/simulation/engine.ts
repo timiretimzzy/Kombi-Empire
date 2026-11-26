@@ -130,6 +130,7 @@ import {
   type RouteRuntimeState,
 } from '../routes/routeManager';
 import {
+  createDefaultOwnershipHistory,
   createInitialFleet,
   getVehicleArchetype,
 } from '../vehicles/catalog';
@@ -1283,6 +1284,8 @@ export class SimulationEngine {
       customName,
       availableCash: this.company.finances.cash,
       existingFleet: this.fleet,
+      companyReputation: this.company.reputation,
+      currentDay: this.clock.getDay(),
     });
     if (!res.ok || !res.data) return res;
 
@@ -1291,6 +1294,20 @@ export class SimulationEngine {
     this.congestion = this.recomputeCongestion();
     this.pushNotification('operations', res.message);
     return res;
+  }
+
+  public renameVehicle(vehicleId: string, proposedName: string): GarageActionResult<{ name: string }> {
+    const vehicle = this.getVehicleById(vehicleId);
+    if (!vehicle) return { ok: false, error: 'Vehicle not found.' };
+    const clean = proposedName.replace(/\s+/g, ' ').trim();
+    if (clean.length < 2 || clean.length > 28) {
+      return { ok: false, error: 'Kombi name must be between 2 and 28 characters.' };
+    }
+    const prev = vehicle.name;
+    vehicle.name = clean;
+    const msg = `Renamed ${prev} to "${clean}" (${vehicle.registrationPlate}).`;
+    this.pushNotification('operations', msg);
+    return { ok: true, cost: 0, message: msg, data: { name: clean } };
   }
 
   public sellVehicle(vehicleId: string): GarageActionResult<{ refund: number }> {
@@ -1343,6 +1360,10 @@ export class SimulationEngine {
 
     if (res.cost > 0) {
       this.applyCashChange('upgrade', -res.cost, `Installed ${componentId} on ${vehicle.name}`, vehicle.id);
+      if (!vehicle.ownership) vehicle.ownership = createDefaultOwnershipHistory(vehicle.archetypeId, 1);
+      vehicle.ownership.upgradesSpentLifetime = roundCurrency(
+        vehicle.ownership.upgradesSpentLifetime + res.cost
+      );
     }
     this.pushNotification('operations', res.message);
     return res;
@@ -1399,6 +1420,10 @@ export class SimulationEngine {
     }
 
     this.applyCashChange('maintenance', -cost, `Repaired ${vehicle.name}`, vehicle.id);
+    if (!vehicle.ownership) vehicle.ownership = createDefaultOwnershipHistory(vehicle.archetypeId, 1);
+    vehicle.ownership.maintenanceSpentLifetime = roundCurrency(
+      vehicle.ownership.maintenanceSpentLifetime + cost
+    );
     this.company.finances.dailyMaintenanceCost = roundCurrency(
       this.company.finances.dailyMaintenanceCost + cost
     );
@@ -1642,6 +1667,9 @@ export class SimulationEngine {
         ownedComponentIds: [...v.ownedComponentIds],
         manifest: cloneManifest(v.manifest),
         metropolitan: v.metropolitan ? { ...v.metropolitan } : undefined,
+        ownership: v.ownership
+          ? { ...v.ownership }
+          : createDefaultOwnershipHistory(v.archetypeId, 1),
       })),
       routes: HARARE_ROUTES,
       routeStates: this.routeStates.map((rs) => ({ ...rs })),
@@ -1749,6 +1777,9 @@ export class SimulationEngine {
       currentRoadName: v.currentRoadName ?? 'Harare Arterial',
       manifest: v.manifest ? cloneManifest(v.manifest) : createEmptyManifest(),
       metropolitan: v.metropolitan ? { ...v.metropolitan } : undefined,
+      ownership: v.ownership
+        ? { ...v.ownership }
+        : createDefaultOwnershipHistory(v.archetypeId, 1),
     }));
     this.employees = payload.employees.map((e) => ({
       ...e,
@@ -2159,6 +2190,8 @@ export class SimulationEngine {
       } else {
         // Completed full round-trip back to CBD Central Rank!
         vehicle.tripsCompletedToday += 1;
+        if (!vehicle.ownership) vehicle.ownership = createDefaultOwnershipHistory(vehicle.archetypeId, 1);
+        vehicle.ownership.lifetimeTrips += 1;
         this.company.finances.totalTripsToday += 1;
         const rs = this.routeStates.find((item) => item.routeId === route.id);
         if (rs) {
@@ -2363,6 +2396,11 @@ export class SimulationEngine {
   ): void {
     vehicle.passengersToday += completedCount;
     vehicle.revenueToday = roundCurrency(vehicle.revenueToday + revenueEarned);
+    if (!vehicle.ownership) vehicle.ownership = createDefaultOwnershipHistory(vehicle.archetypeId, 1);
+    vehicle.ownership.lifetimeRevenue = roundCurrency(
+      vehicle.ownership.lifetimeRevenue + revenueEarned
+    );
+    vehicle.ownership.lifetimePassengers += completedCount;
 
     this.company.finances.dailyRevenue = roundCurrency(
       this.company.finances.dailyRevenue + revenueEarned

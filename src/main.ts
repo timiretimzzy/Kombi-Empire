@@ -416,8 +416,8 @@ class KombiEmpireApp {
     this.garageModal = new GarageModal(hudRoot, {
       getSnapshot: () => this.engine.getSnapshot(),
       getAssets: () => this.threeScene.getAssets(),
-      onBuyVehicle: (archetypeId, routeId) => {
-        const res = this.engine.buyVehicle(archetypeId, routeId);
+      onBuyVehicle: (archetypeId, routeId, customName) => {
+        const res = this.engine.buyVehicle(archetypeId, routeId, customName);
         if (res.ok && res.data) {
           this.audio.playMilestone();
           this.hud.showCelebration({
@@ -428,6 +428,11 @@ class KombiEmpireApp {
             tone: 'amber',
           });
         }
+        this.hud.showToast(res.ok ? res.message : res.error);
+        this.forceHudUpdate();
+      },
+      onRenameVehicle: (vehicleId, newName) => {
+        const res = this.engine.renameVehicle(vehicleId, newName);
         this.hud.showToast(res.ok ? res.message : res.error);
         this.forceHudUpdate();
       },

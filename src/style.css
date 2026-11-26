@@ -3416,3 +3416,97 @@ body,
     top: 148px;
   }
 }
+
+/* --- KE-D15 KOMBI DEALERSHIP SHOWROOM & OWNERSHIP LEDGER --- */
+.ownership-ledger-strip {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: var(--ke-radius-sm);
+  background: var(--ke-ivory-bright);
+  border: 1px solid var(--ke-border-light);
+  border-left: 4px solid var(--ke-terracotta);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.own-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--ke-text-on-light-secondary);
+}
+
+.own-metrics b {
+  font-family: var(--ke-font-mono);
+  color: var(--ke-text-on-light);
+}
+
+.own-rename-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.own-rename-input,
+.dealer-name-input {
+  padding: 5px 8px;
+  border-radius: var(--ke-radius-xs);
+  border: 1px solid var(--ke-border-light-strong);
+  background: #ffffff;
+  color: var(--ke-text-on-light);
+  font-family: var(--ke-font-body);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.own-rename-input {
+  width: 164px;
+}
+
+.dealer-name-input {
+  width: 100%;
+  margin-top: 4px;
+}
+
+.dealer-head-badges {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.dealer-class-pill {
+  font-family: var(--ke-font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  padding: 2px 6px;
+  border-radius: var(--ke-radius-xs);
+  background: var(--ke-amber);
+  color: var(--ke-charcoal-deep);
+}
+
+.dealer-spec-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.d-bar-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ke-text-on-light-secondary);
+}
+
+.dealer-card.is-rep-locked {
+  opacity: 0.78;
+}

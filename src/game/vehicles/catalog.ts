@@ -17,6 +17,8 @@ export const VEHICLE_CATALOG: Record<VehicleArchetypeId, VehicleArchetype> = {
     displayName: 'Old HiAce (1998 H100)',
     subtitle: 'Starter Hustler Kombi',
     generationTag: 'H100 High-Roof',
+    classRole: 'Entry Workhorse',
+    minReputation: 0,
     availableInKE01: true,
     purchasePrice: 4500,
     passengerCapacity: 15,
@@ -34,6 +36,8 @@ export const VEHICLE_CATALOG: Record<VehicleArchetypeId, VehicleArchetype> = {
     displayName: 'Standard HiAce (2007 H200)',
     subtitle: 'Harare Workhorse',
     generationTag: 'H200 Siyaya / Commuter',
+    classRole: 'Corridor Backbone',
+    minReputation: 48,
     availableInKE01: true,
     purchasePrice: 8200,
     passengerCapacity: 18,
@@ -51,6 +55,8 @@ export const VEHICLE_CATALOG: Record<VehicleArchetypeId, VehicleArchetype> = {
     displayName: 'Newer HiAce Quantum (2018)',
     subtitle: 'Executive Commuter',
     generationTag: 'H200 Facelift Executive',
+    classRole: 'Executive Flagship',
+    minReputation: 62,
     availableInKE01: true,
     purchasePrice: 14500,
     passengerCapacity: 18,
@@ -105,6 +111,22 @@ export function getVehicleArchetype(id: VehicleArchetypeId): VehicleArchetype {
 
 export function getPurchasableArchetypes(): VehicleArchetype[] {
   return Object.values(VEHICLE_CATALOG).filter((v) => v.availableInKE01);
+}
+
+export function createDefaultOwnershipHistory(
+  archetypeId: VehicleArchetypeId,
+  purchasedOnDay: number = 1
+) {
+  const arch = getVehicleArchetype(archetypeId);
+  return {
+    purchasedOnDay,
+    purchasePricePaid: arch?.purchasePrice ?? 4500,
+    lifetimeRevenue: 0,
+    lifetimeTrips: 0,
+    lifetimePassengers: 0,
+    maintenanceSpentLifetime: 0,
+    upgradesSpentLifetime: 0,
+  };
 }
 
 /**

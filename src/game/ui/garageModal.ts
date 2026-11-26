@@ -27,7 +27,8 @@ export type GarageSlotTab = VehicleComponentSlot | 'paint';
 export interface GarageModalCallbacks {
   getSnapshot: () => SimulationSnapshot;
   getAssets: () => LoadedAssetBundle | null;
-  onBuyVehicle: (archetypeId: VehicleArchetypeId, routeId: string) => void;
+  onBuyVehicle: (archetypeId: VehicleArchetypeId, routeId: string, customName?: string) => void;
+  onRenameVehicle: (vehicleId: string, newName: string) => void;
   onSellVehicle: (vehicleId: string) => void;
   onInstallComponent: (vehicleId: string, componentId: string) => void;
   onApplyPaint: (vehicleId: string, preset: PaintLiveryPreset) => void;
@@ -281,6 +282,8 @@ export class GarageModal {
           </div>
 
           <div class="studio-stats-bar" id="studio-stats-bar"></div>
+
+          <div class="ownership-ledger-strip" id="studio-ownership-bar" data-testid="garage-ownership-ledger"></div>
         </div>
 
         <div class="garage-parts-col" id="garage-parts-col"></div>
@@ -416,6 +419,40 @@ export class GarageModal {
       <div class="s-stat"><span>Condition</span><strong>${Math.round(v.condition)}%</strong></div>
       <div class="s-stat"><span>Fuel</span><strong>${Math.round(v.fuelLevelLitres)}/${v.fuelCapacityLitres}L</strong></div>
     `;
+
+    const ownBar = this.overlayEl.querySelector('#studio-ownership-bar');
+    if (ownBar) {
+      const own = v.ownership;
+      const invested = Math.max(
+        1,
+        (own?.purchasePricePaid ?? getVehicleArchetype(v.archetypeId).purchasePrice) +
+          (own?.upgradesSpentLifetime ?? 0)
+      );
+      const netRev = (own?.lifetimeRevenue ?? 0) - (own?.maintenanceSpentLifetime ?? 0);
+      const roiPct = Math.round((netRev / invested) * 100);
+      ownBar.innerHTML = `
+        <div class="own-metrics">
+          <span>Odometer <b>${Math.round(v.odometerKm).toLocaleString()} km</b></span>
+          <span>Day <b>#${own?.purchasedOnDay ?? 1}</b></span>
+          <span>Lifetime <b>${own?.lifetimeTrips ?? 0}t · +$${(own?.lifetimeRevenue ?? 0).toFixed(0)}</b></span>
+          <span>ROI <b class="${roiPct >= 0 ? 'pos' : 'neg'}">${roiPct >= 0 ? '+' : ''}${roiPct}%</b></span>
+        </div>
+        <div class="own-rename-form">
+          <input type="text" class="own-rename-input" id="garage-rename-input" data-testid="garage-rename-input" maxlength="28" value="${v.name.replace(/"/g, '&quot;')}" aria-label="Rename Kombi" />
+          <button class="mini-jump-btn" id="btn-garage-rename" data-testid="btn-garage-rename">Rename</button>
+        </div>
+      `;
+      const renameBtn = ownBar.querySelector<HTMLButtonElement>('#btn-garage-rename');
+      const renameInput = ownBar.querySelector<HTMLInputElement>('#garage-rename-input');
+      renameBtn?.addEventListener('click', () => {
+        const nextName = renameInput?.value?.trim() ?? '';
+        if (nextName.length >= 2) {
+          this.callbacks.onRenameVehicle(v.id, nextName);
+          this.showFeedback(`Renamed kombi to "${nextName}".`);
+          this.render();
+        }
+      });
+    }
   }
 
   private renderRightPanel(): void {
@@ -613,30 +650,46 @@ export class GarageModal {
     const ownedIds = new Set(snap.routeStates.filter((rs) => rs.owned).map((rs) => rs.routeId));
     const activeRoutes = snap.routes.filter((r) => ownedIds.has(r.id));
     const cash = snap.company.finances.cash;
+    const rep = snap.company.reputation;
 
     return `
       <div class="dealership-grid">
         ${models
           .map((arch) => {
-            const canAfford = cash >= arch.purchasePrice;
+            const minRep = arch.minReputation ?? 0;
+            const repLocked = rep < minRep;
+            const canAfford = cash >= arch.purchasePrice && !repLocked;
+            const fuelEconPct = Math.round(((0.22 - arch.fuelConsumptionLPerKm) / 0.12) * 100);
+            const speedPct = Math.round((arch.speedTilesPerSimMin / 0.36) * 100);
             return `
-              <article class="dealer-card" data-testid="dealer-card-${arch.id}">
+              <article class="dealer-card ${repLocked ? 'is-rep-locked' : ''}" data-testid="dealer-card-${arch.id}">
                 <div class="dealer-head">
-                  <span class="gen-pill">${arch.generationTag}</span>
+                  <div class="dealer-head-badges">
+                    <span class="gen-pill">${arch.generationTag}</span>
+                    <span class="dealer-class-pill">${arch.classRole ?? 'Commuter'}</span>
+                  </div>
                   <h3>${arch.displayName}</h3>
-                  <p>${arch.subtitle}</p>
+                  <p>${arch.subtitle} · ${minRep > 0 ? `Rep ${minRep}+ Showroom Tier` : 'Day-1 Starter Access'}</p>
                 </div>
                 <div class="dealer-body">
                   <div class="dealer-price-row">
                     <span>Showroom Price</span>
                     <strong>US$${arch.purchasePrice.toLocaleString()}</strong>
                   </div>
-                  <div class="dealer-specs">
-                    <div><span>Capacity</span><strong>${arch.passengerCapacity} pax</strong></div>
-                    <div><span>Reliability</span><strong>${Math.round(arch.reliability * 100)}%</strong></div>
-                    <div><span>Comfort</span><strong>${Math.round(arch.comfort * 100)}%</strong></div>
-                    <div><span>Daily Maint.</span><strong>US$${arch.maintenanceCostPerDay}/d</strong></div>
+                  <div class="dealer-spec-bars">
+                    <div class="d-bar-row"><span>Capacity (${arch.passengerCapacity} pax)</span><div class="meter-track"><div class="meter-fill fill-ochre" style="width:${Math.round((arch.passengerCapacity / 20) * 100)}%"></div></div></div>
+                    <div class="d-bar-row"><span>Reliability (${Math.round(arch.reliability * 100)}%)</span><div class="meter-track"><div class="meter-fill fill-green" style="width:${Math.round(arch.reliability * 100)}%"></div></div></div>
+                    <div class="d-bar-row"><span>Comfort (${Math.round(arch.comfort * 100)}%)</span><div class="meter-track"><div class="meter-fill fill-green" style="width:${Math.round(arch.comfort * 100)}%"></div></div></div>
+                    <div class="d-bar-row"><span>Speed &amp; Economy (${(arch.fuelConsumptionLPerKm * 100).toFixed(1)}L/100km)</span><div class="meter-track"><div class="meter-fill fill-ochre" style="width:${Math.min(100, Math.round((speedPct + fuelEconPct) / 2))}%"></div></div></div>
                   </div>
+                  <div class="dealer-specs">
+                    <div><span>Daily Maint.</span><strong>US$${arch.maintenanceCostPerDay}/d</strong></div>
+                    <div><span>Fuel Tank</span><strong>${arch.fuelCapacityLitres} L</strong></div>
+                  </div>
+                  <label class="dealer-route-label">
+                    Custom Fleet Name (Optional)
+                    <input type="text" class="dealer-name-input" data-name-for="${arch.id}" data-testid="dealer-name-${arch.id}" maxlength="28" placeholder="e.g. Harare Thunder #${snap.fleet.length + 1}" />
+                  </label>
                   <label class="dealer-route-label">
                     Assign Operating Corridor
                     <select class="dealer-route-select" data-route-for="${arch.id}">
@@ -646,7 +699,13 @@ export class GarageModal {
                     </select>
                   </label>
                   <button class="primary-btn" data-buy-arch="${arch.id}" data-testid="buy-arch-${arch.id}" ${!canAfford ? 'disabled' : ''}>
-                    ${canAfford ? `Acquire Kombi · US$${arch.purchasePrice.toLocaleString()}` : `Insufficient Funds (US$${arch.purchasePrice.toLocaleString()})`}
+                    ${
+                      repLocked
+                        ? `Requires Reputation ${minRep}+`
+                        : canAfford
+                          ? `Acquire Kombi · US$${arch.purchasePrice.toLocaleString()}`
+                          : `Insufficient Funds (US$${arch.purchasePrice.toLocaleString()})`
+                    }
                   </button>
                 </div>
               </article>
@@ -665,12 +724,16 @@ export class GarageModal {
         const select = this.overlayEl.querySelector<HTMLSelectElement>(
           `[data-route-for="${archId}"]`
         );
+        const nameInput = this.overlayEl.querySelector<HTMLInputElement>(
+          `[data-name-for="${archId}"]`
+        );
         const routeId = select?.value ?? 'mbare-cbd';
-        this.callbacks.onBuyVehicle(archId, routeId);
+        const customName = nameInput?.value?.trim() || undefined;
+        this.callbacks.onBuyVehicle(archId, routeId, customName);
         const latest = this.callbacks.getSnapshot().fleet;
         this.selectedVehicleId = latest[latest.length - 1]?.id ?? this.selectedVehicleId;
         this.mode = 'inspect';
-        this.feedbackMessage = `New ${arch.displayName} acquired and dispatched!`;
+        this.feedbackMessage = `New ${customName ?? arch.displayName} acquired and dispatched!`;
         this.render();
       });
     });
