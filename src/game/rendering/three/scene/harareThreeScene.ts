@@ -117,6 +117,10 @@ export class HarareThreeScene {
     return this.assets;
   }
 
+  public getEnvTexture(): THREE.Texture {
+    return this.envRT.texture;
+  }
+
   public async initialize(
     map: HarareMapData,
     initialSnapshot: SimulationSnapshot
@@ -152,8 +156,8 @@ export class HarareThreeScene {
       initialSnapshot.rank
     );
 
-    // 6. Instantiate 2-draw-call GPU-instanced Living Harare civilian traffic (KE-D14)
-    this.ambientTraffic3d = new AmbientTraffic3D(this.scene);
+    // 6. Instantiate Living Harare Blender-sculpted civilian traffic (ADR-013, zero boxes)
+    this.ambientTraffic3d = new AmbientTraffic3D(this.scene, this.assets);
 
     this.isReady = true;
   }

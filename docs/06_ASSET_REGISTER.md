@@ -89,3 +89,27 @@ Every runtime dependency, dev dependency, 3D model (31 `.glb` assets + editable 
 | **Barlow Condensed** | `barlow-condensed-600.woff2` (22.3 KB), `barlow-condensed-700.woff2` (22.4 KB), `barlow-condensed-800.woff2` (22.5 KB) | 600, 700, 800 | Jeremy Tribby ([github.com/jpt/barlow](https://github.com/jpt/barlow) via Google Fonts WOFF2) | SIL Open Font License 1.1 |
 | **Inter** | `inter-variable.woff2` (48.3 KB) | Variable 400–700 | Rasmus Andersson ([github.com/rsms/inter](https://github.com/rsms/inter) via Google Fonts WOFF2) | SIL Open Font License 1.1 |
 | **IBM Plex Mono** | `ibm-plex-mono-400.woff2` (14.6 KB), `ibm-plex-mono-500.woff2` (14.9 KB), `ibm-plex-mono-600.woff2` (15.6 KB), `ibm-plex-mono-700.woff2` (14.9 KB) | 400, 500, 600, 700 | Mike Abbink / IBM Corp. ([github.com/IBM/plex](https://github.com/IBM/plex) via Google Fonts WOFF2) | SIL Open Font License 1.1 |
+
+## 5. Open-World Driving Transformation Assets & MIT Code Attribution (`ADR-013`)
+
+### Original Blender 4.5 Authored 3D Models (Kombi Empire Proprietary / First-Party)
+| Asset File | Source `.blend` | Triangles | Purpose |
+| --- | --- | --- | --- |
+| `public/assets/models/vehicles/civ_honda_fit.glb` | `assets/source/blender/vehicles/civ_honda_fit.blend` | 1,728 | Sculpted Harare compact hatchback civilian traffic |
+| `public/assets/models/vehicles/civ_corolla_sedan.glb` | `assets/source/blender/vehicles/civ_corolla_sedan.blend` | 1,724 | Sculpted Harare 3-box sedan civilian traffic |
+| `public/assets/models/vehicles/civ_hilux_bakkie.glb` | `assets/source/blender/vehicles/civ_hilux_bakkie.blend` | 2,188 | Sculpted Zimbabwean double-cab pickup civilian traffic |
+| `public/assets/models/vehicles/civ_isuzu_truck.glb` | `assets/source/blender/vehicles/civ_isuzu_truck.blend` | 1,860 | Sculpted Harare NPR commercial delivery truck |
+| `public/assets/models/buildings/bldg_cbd_tower.glb` | `assets/source/blender/buildings/bldg_cbd_tower.blend` | 6,584 | 6-story Harare CBD modernist commercial office tower |
+| `public/assets/models/buildings/bldg_high_density_house.glb` | `assets/source/blender/buildings/bldg_high_density_house.blend` | 856 | Mbare/Highfield/Glen View brick house with durawall & JoJo tank |
+| `public/assets/models/buildings/bldg_suburban_villa.glb` | `assets/source/blender/buildings/bldg_suburban_villa.blend` | 928 | Avondale/Borrowdale terracotta-tile villa & pergola |
+| `public/assets/models/buildings/bldg_southerton_warehouse.glb` | `assets/source/blender/buildings/bldg_southerton_warehouse.blend` | 672 | Southerton industrial warehouse & roller loading bays |
+| `public/assets/models/buildings/bldg_fuel_station.glb` | `assets/source/blender/buildings/bldg_fuel_station.blend` | 1,308 | Harare fuel forecourt canopy, pump islands & mart |
+| `public/assets/models/props/prop_traffic_light.glb` | `assets/source/blender/props/prop_traffic_light.blend` | 928 | Zimbabwean black-and-white striped traffic signal robot |
+| `public/assets/models/props/prop_zrp_checkpoint.glb` | `assets/source/blender/props/prop_zrp_checkpoint.blend` | 760 | ZRP/VID roadside drum barrier, warning sign & officer gazebo |
+| `public/assets/models/props/prop_bus_stop_shelter.glb` | `assets/source/blender/props/prop_bus_stop_shelter.blend` | 316 | Suburban Harare commuter lay-by shelter & route pole |
+
+### Third-Party Open-Source Code Concepts Adapted (Verified Permissive Licenses)
+| Project | Source URL | Author | Verified License | Adapted Scope |
+| --- | --- | --- | --- | --- |
+| **overdrive-city** | [github.com/appleweiping/overdrive-city](https://github.com/appleweiping/overdrive-city) | `appleweiping` | MIT License (verified `LICENSE`) | Forward/lateral velocity slip decay (`exp(-grip * dt)`) and forward traffic collision-probe math in `src/game/driving/vehiclePhysics.ts` & `openWorldTraffic.ts` |
+| **mini-driving-simulator-3d** | [github.com/lianeheidemann/mini-driving-simulator-3d](https://github.com/lianeheidemann/mini-driving-simulator-3d) | `lianeheidemann` | MIT License (verified `LICENSE`) | Standard Gamepad API axis deadzone, non-linear steering curve, and button edge detection in `src/game/driving/drivingInput.ts` |

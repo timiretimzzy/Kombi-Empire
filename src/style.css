@@ -3761,3 +3761,562 @@ body,
 .brand-home-btn:hover {
   filter: brightness(1.06);
 }
+
+
+/* ============================================================================
+   ADR-013 OPEN-WORLD HARARE DRIVING HUD (KE-VD1 AUTOMOTIVE PRESENTATION)
+   ============================================================================ */
+.hud-action-drive {
+  background: linear-gradient(180deg, #2d7a4f 0%, #205c3a 100%) !important;
+  border-color: rgba(114, 224, 161, 0.45) !important;
+  color: #f6f2e8 !important;
+  font-weight: 700;
+}
+.hud-action-drive:hover {
+  filter: brightness(1.1);
+}
+
+.driving-hud {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 14px 16px;
+  font-family: var(--font-body);
+  color: #f4eee2;
+}
+.driving-hud.hidden {
+  display: none !important;
+}
+
+.drv-topbar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.drv-nav-card {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: rgba(24, 30, 36, 0.88);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(233, 161, 59, 0.35);
+  border-radius: 10px;
+  padding: 8px 14px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32);
+}
+
+.drv-speed-limit {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: #f5f2ea;
+  color: #181e24;
+  border: 4px solid #c92a2a;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+.drv-speed-limit.overspeed {
+  animation: drvPulseRed 0.6s infinite alternate;
+}
+@keyframes drvPulseRed {
+  from { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.7); }
+  to { box-shadow: 0 0 0 7px rgba(220, 38, 38, 0); }
+}
+
+.drv-road-name {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  line-height: 1.05;
+  color: #f6f1e6;
+}
+.drv-district {
+  font-size: 12px;
+  color: #b7c0c9;
+  margin-top: 2px;
+}
+
+.drv-gps-divider {
+  width: 1px;
+  height: 32px;
+  background: rgba(255, 255, 255, 0.14);
+}
+.drv-gps-arrow {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: rgba(233, 161, 59, 0.16);
+  border: 1px solid rgba(233, 161, 59, 0.55);
+  color: #e9a13b;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  transition: transform 0.1s linear;
+}
+.drv-gps-target {
+  font-size: 12px;
+  font-weight: 600;
+  color: #e9a13b;
+}
+.drv-gps-dist {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 700;
+  color: #f6f1e6;
+}
+
+.drv-contract-pill {
+  background: rgba(34, 92, 60, 0.9);
+  border: 1px solid rgba(114, 224, 161, 0.4);
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #eef9f2;
+  align-self: center;
+}
+.drv-contract-pill.hidden {
+  display: none;
+}
+
+.drv-top-actions {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.drv-money-chip {
+  background: rgba(24, 30, 36, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  padding: 5px 11px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  line-height: 1.15;
+}
+.drv-money-chip span {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 700;
+  color: #e9a13b;
+}
+.drv-money-chip small {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: #aab5c0;
+}
+
+.drv-btn {
+  background: rgba(24, 30, 36, 0.9);
+  color: #f4eee2;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 7px;
+  padding: 8px 12px;
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  cursor: pointer;
+}
+.drv-btn:hover {
+  background: rgba(42, 50, 60, 0.96);
+}
+.drv-btn-amber {
+  background: #e9a13b;
+  color: #181e24;
+  border-color: #f3bd69;
+}
+.drv-btn-amber:hover {
+  background: #f2b04e;
+}
+.drv-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.drv-toast {
+  align-self: center;
+  background: rgba(24, 30, 36, 0.9);
+  border-left: 3px solid #e9a13b;
+  padding: 7px 14px;
+  border-radius: 6px;
+  font-size: 13px;
+  max-width: 560px;
+  text-align: center;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+.drv-toast.visible {
+  opacity: 1;
+}
+
+.drv-prompt {
+  pointer-events: auto;
+  align-self: center;
+  margin-top: auto;
+  margin-bottom: 12px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  background: rgba(24, 30, 36, 0.93);
+  border: 1px solid #e9a13b;
+  border-radius: 10px;
+  padding: 10px 16px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.42);
+}
+.drv-prompt.hidden {
+  display: none;
+}
+.drv-prompt-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.drv-prompt-text strong {
+  font-family: var(--font-display);
+  font-size: 18px;
+  color: #f6f1e6;
+}
+.drv-prompt-text span {
+  font-size: 12px;
+  color: #c5ced6;
+}
+
+.drv-bottom-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.drv-minimap-wrap {
+  background: rgba(24, 30, 36, 0.9);
+  border: 1px solid rgba(233, 161, 59, 0.35);
+  border-radius: 10px;
+  padding: 6px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+.drv-minimap-wrap canvas {
+  display: block;
+  border-radius: 6px;
+}
+.drv-minimap-label {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: #aab5c0;
+  text-align: center;
+  margin-top: 4px;
+  letter-spacing: 0.04em;
+}
+
+.drv-keyhints {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  justify-content: center;
+  background: rgba(24, 30, 36, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-size: 11px;
+  color: #c6cfd8;
+}
+.drv-keyhints b {
+  color: #e9a13b;
+  font-family: var(--font-mono);
+}
+
+.drv-cluster {
+  pointer-events: auto;
+  width: 248px;
+  background: rgba(22, 27, 33, 0.92);
+  border: 1px solid rgba(233, 161, 59, 0.35);
+  border-radius: 10px;
+  padding: 10px 13px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.38);
+}
+.drv-cluster-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 4px;
+}
+.drv-veh-name {
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 700;
+  color: #e9a13b;
+  letter-spacing: 0.03em;
+}
+.drv-flags {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.drv-ind {
+  font-size: 12px;
+  color: #4b5563;
+}
+.drv-ind.on {
+  color: #22c55e;
+}
+.drv-tag {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #828e9b;
+  cursor: pointer;
+}
+.drv-tag.active {
+  background: rgba(34, 197, 94, 0.22);
+  color: #86efac;
+}
+
+.drv-speed-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.drv-speed-num {
+  font-family: var(--font-mono);
+  font-size: 40px;
+  font-weight: 700;
+  line-height: 1;
+  color: #f6f1e6;
+}
+.drv-speed-unit {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: #9ba6b2;
+}
+.drv-gear-badge {
+  margin-left: auto;
+  width: 34px;
+  height: 34px;
+  border-radius: 7px;
+  background: #e9a13b;
+  color: #181e24;
+  font-family: var(--font-mono);
+  font-size: 19px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.drv-gear-badge.reverse {
+  background: #dc2626;
+  color: #ffffff;
+}
+
+.drv-rpm-track {
+  height: 5px;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 99px;
+  overflow: hidden;
+  margin: 7px 0 9px;
+}
+.drv-rpm-fill {
+  height: 100%;
+  width: 15%;
+  background: linear-gradient(90deg, #22c55e 0%, #e9a13b 70%, #ef4444 100%);
+  transition: width 0.06s linear;
+}
+
+.drv-gauges {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.drv-gauge {
+  flex: 1;
+}
+.drv-gauge-lbl {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: #aab5c0;
+  margin-bottom: 3px;
+}
+.drv-gauge-lbl b {
+  color: #f4eee2;
+}
+.drv-bar {
+  height: 5px;
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 99px;
+  overflow: hidden;
+}
+.drv-bar-fill {
+  height: 100%;
+}
+.drv-bar-fill.fuel {
+  background: #e9a13b;
+}
+.drv-bar-fill.cond {
+  background: #22c55e;
+}
+.drv-pax-pill {
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 6px;
+  padding: 4px 7px;
+  text-align: center;
+  font-family: var(--font-mono);
+}
+.drv-pax-pill span {
+  display: block;
+  font-size: 9px;
+  color: #9ba6b2;
+}
+.drv-pax-pill b {
+  font-size: 12px;
+  color: #f6f1e6;
+}
+
+/* Responsive Mobile Touch Driving Controls */
+.drv-touch-controls {
+  display: none;
+  pointer-events: none;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 12px;
+  margin-top: 8px;
+}
+.drv-touch-steer,
+.drv-touch-pedals {
+  pointer-events: auto;
+  display: flex;
+  gap: 8px;
+}
+.drv-touch-btn {
+  min-width: 56px;
+  height: 54px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(24, 30, 36, 0.84);
+  color: #f6f1e6;
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 700;
+  touch-action: none;
+  user-select: none;
+}
+.drv-touch-btn.pressed {
+  transform: scale(0.95);
+  background: #e9a13b;
+  color: #181e24;
+}
+.drv-touch-gas {
+  background: rgba(34, 139, 78, 0.88);
+  border-color: rgba(134, 239, 172, 0.55);
+}
+.drv-touch-brake {
+  background: rgba(185, 28, 28, 0.85);
+  border-color: rgba(252, 165, 165, 0.55);
+}
+
+@media (max-width: 900px), (pointer: coarse) {
+  .driving-hud {
+    padding: 10px 10px 12px;
+  }
+  .drv-keyhints,
+  .drv-minimap-wrap,
+  .drv-contract-pill {
+    display: none !important;
+  }
+  .drv-topbar {
+    gap: 6px;
+  }
+  .drv-nav-card {
+    padding: 6px 10px;
+    gap: 8px;
+    width: 100%;
+  }
+  .drv-road-name {
+    font-size: 16px;
+  }
+  .drv-top-actions {
+    width: 100%;
+    justify-content: space-between;
+    gap: 5px;
+  }
+  .drv-btn {
+    padding: 6px 8px;
+    font-size: 12px;
+  }
+  .drv-toast {
+    font-size: 11px;
+    padding: 5px 10px;
+    margin-top: 4px;
+  }
+  .drv-bottom-row {
+    margin-top: auto;
+    justify-content: center;
+  }
+  .drv-cluster {
+    width: 100%;
+    padding: 6px 10px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: rgba(22, 27, 33, 0.86);
+  }
+  .drv-cluster-head,
+  .drv-rpm-track {
+    display: none;
+  }
+  .drv-speed-row {
+    gap: 4px;
+    flex-shrink: 0;
+  }
+  .drv-speed-num {
+    font-size: 26px;
+  }
+  .drv-gear-badge {
+    width: 28px;
+    height: 28px;
+    font-size: 15px;
+  }
+  .drv-gauges {
+    flex: 1;
+    gap: 6px;
+  }
+  .drv-touch-controls {
+    display: flex;
+    gap: 6px;
+    margin-top: 6px;
+  }
+  .drv-touch-steer,
+  .drv-touch-pedals {
+    gap: 6px;
+  }
+  .drv-touch-btn {
+    min-width: 46px;
+    height: 48px;
+    padding: 0 8px;
+    font-size: 13px;
+  }
+  .drv-touch-horn,
+  .drv-touch-hb {
+    display: none;
+  }
+}

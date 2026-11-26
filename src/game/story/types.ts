@@ -14,7 +14,11 @@ export type CompanyPhilosophyId =
   | 'undecided'
   | 'commuter_champion'
   | 'fleet_industrialist'
-  | 'crew_cooperative';
+  | 'crew_cooperative'
+  | 'contract_specialist'
+  | 'diversified_empire';
+
+export type CampaignSeasonNumber = 1 | 2 | 3 | 4;
 
 export interface StoryCharacterProfile {
   id: StoryCharacterId;
@@ -84,7 +88,9 @@ export interface StoryDecisionDef {
 }
 
 export interface StoryChapterDef {
-  chapterNumber: number; // 1..6
+  chapterNumber: number; // 1..12 across 4 Seasons
+  seasonNumber?: CampaignSeasonNumber;
+  seasonTitle?: string;
   monthLabel: string;
   title: string;
   subtitle: string;

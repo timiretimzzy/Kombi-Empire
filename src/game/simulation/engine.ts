@@ -319,6 +319,9 @@ export interface SimulationSnapshot {
   complianceSummaries: Record<string, ComplianceSummaryForVehicle>;
   /** KE-D24 Zimbabwean operating chaos, seasonality, road conditions, fuel & USD/ZiG float */
   zimbabweChaos: ZimbabweChaosState;
+  /** ADR-013 Open-World Driving career stats & active driven vehicle ID */
+  drivingStats: DrivingCareerStats;
+  playerDrivenVehicleId: string | null;
   placedStructures: PlacedStructure[];
   constructionBonuses: ConstructionAggregateBonuses;
   pedestrians: PedestrianAgent[];
@@ -328,6 +331,31 @@ export interface SimulationSnapshot {
   queueSummaries: QueueMetricsSummary[];
   congestion: NetworkCongestionState;
   cityTransportStats: CityTransportSummary;
+}
+
+export interface DrivingCareerStats {
+  totalPlayerDrivenKm: number;
+  totalDrivingFaresUsd: number;
+  totalDrivingPassengers: number;
+  completedDrivingContractIds: string[];
+}
+
+export function createInitialDrivingCareerStats(): DrivingCareerStats {
+  return {
+    totalPlayerDrivenKm: 0,
+    totalDrivingFaresUsd: 0,
+    totalDrivingPassengers: 0,
+    completedDrivingContractIds: [],
+  };
+}
+
+export function cloneDrivingCareerStats(s: DrivingCareerStats): DrivingCareerStats {
+  return {
+    totalPlayerDrivenKm: s.totalPlayerDrivenKm,
+    totalDrivingFaresUsd: s.totalDrivingFaresUsd,
+    totalDrivingPassengers: s.totalDrivingPassengers,
+    completedDrivingContractIds: [...s.completedDrivingContractIds],
+  };
 }
 
 export interface SimulationEngineOptions {
@@ -358,6 +386,8 @@ export class SimulationEngine {
   private playstyleState: PlaystyleState;
   private complianceState: ComplianceSystemState;
   private zimbabweChaosState: ZimbabweChaosState;
+  private drivingStats: DrivingCareerStats;
+  private playerDrivenVehicleId: string | null = null;
   private placedStructures: PlacedStructure[];
   private pedestrians: PedestrianAgent[];
   private notifications: SimNotification[];
@@ -409,6 +439,7 @@ export class SimulationEngine {
     this.zimbabweChaosState = createInitialZimbabweChaosState(
       options?.seed ? options.seed + 2424 : 20262424
     );
+    this.drivingStats = createInitialDrivingCareerStats();
     this.placedStructures = [];
 
     this.company = {
@@ -1936,6 +1967,8 @@ export class SimulationEngine {
         return summaries;
       })(),
       zimbabweChaos: cloneZimbabweChaosState(this.zimbabweChaosState),
+      drivingStats: cloneDrivingCareerStats(this.drivingStats),
+      playerDrivenVehicleId: this.playerDrivenVehicleId,
       ...(() => {
         const preview = evaluateStoryProgress(
           cloneStoryState(this.storyState),
@@ -1980,6 +2013,7 @@ export class SimulationEngine {
     playstyle?: PlaystyleState;
     compliance?: ComplianceSystemState;
     zimbabweChaos?: ZimbabweChaosState;
+    drivingStats?: DrivingCareerStats;
     placedStructures: PlacedStructure[];
     notifications: SimNotification[];
     passengerState?: PassengerSimulationState;
@@ -2071,6 +2105,10 @@ export class SimulationEngine {
     this.zimbabweChaosState = payload.zimbabweChaos
       ? cloneZimbabweChaosState(payload.zimbabweChaos)
       : createInitialZimbabweChaosState();
+    this.drivingStats = payload.drivingStats
+      ? cloneDrivingCareerStats(payload.drivingStats)
+      : createInitialDrivingCareerStats();
+    this.playerDrivenVehicleId = null;
     this.company.tierTitle = getTierSpecById(this.progression.currentTierId).title;
     evaluateCorridorMarkets({
       state: this.competitorState,
@@ -2307,6 +2345,11 @@ export class SimulationEngine {
     employeeById?: ReadonlyMap<string, Employee>,
     activeMechanicsOverride?: readonly Employee[]
   ): void {
+    // ADR-013: Vehicle currently driven personally by the player is controlled by real-time
+    // physical driving while ALL other company kombis keep operating autonomously!
+    if (this.playerDrivenVehicleId && vehicle.id === this.playerDrivenVehicleId) {
+      return;
+    }
     const route = getRouteById(vehicle.assignedRouteId);
     if (!route) return;
 
@@ -3392,6 +3435,262 @@ export class SimulationEngine {
     }
     this.pushNotification('event', res.choice.outcomeText);
     return { ok: true, message: res.choice.outcomeText };
+  }
+
+  // =========================================================================
+  // ADR-013 OPEN-WORLD DRIVING ↔ BUSINESS SINGLE-SOURCE-OF-TRUTH BRIDGE
+  // =========================================================================
+
+  public setVehiclePlayerDriven(vehicleId: string | null): void {
+    this.playerDrivenVehicleId = vehicleId;
+  }
+
+  public isRaining(): boolean {
+    return Boolean(this.zimbabweChaosState.season.rainyWeather);
+  }
+
+  public getCongestionFactor(): number {
+    return this.congestion.citySeverity === 'severe'
+      ? 1.55
+      : this.congestion.citySeverity === 'heavy'
+        ? 1.28
+        : 1.0;
+  }
+
+  public applyDrivingTelemetry(params: {
+    vehicleId: string;
+    distanceKmDelta: number;
+    fuelLitersBurnedDelta: number;
+    conditionDamageDelta: number;
+  }): void {
+    const vehicle = this.getVehicleById(params.vehicleId);
+    if (!vehicle) return;
+    if (params.distanceKmDelta > 0) {
+      vehicle.odometerKm = Number((vehicle.odometerKm + params.distanceKmDelta).toFixed(2));
+      this.drivingStats.totalPlayerDrivenKm = Number(
+        (this.drivingStats.totalPlayerDrivenKm + params.distanceKmDelta).toFixed(3)
+      );
+    }
+    if (params.fuelLitersBurnedDelta > 0) {
+      vehicle.fuelLevelLitres = Math.max(
+        0,
+        Number((vehicle.fuelLevelLitres - params.fuelLitersBurnedDelta).toFixed(3))
+      );
+    }
+    if (params.conditionDamageDelta > 0) {
+      vehicle.condition = Math.max(
+        5,
+        Number((vehicle.condition - params.conditionDamageDelta).toFixed(2))
+      );
+    }
+  }
+
+  public performDrivingPassengerExchange(params: {
+    vehicleId: string;
+    poiKind: 'rank_bay' | 'bus_stop';
+    routeId: string | null;
+    stopName: string;
+  }): {
+    ok: boolean;
+    boarded: number;
+    alighted: number;
+    fareEarned: number;
+    message: string;
+  } {
+    const vehicle = this.getVehicleById(params.vehicleId);
+    if (!vehicle) {
+      return { ok: false, boarded: 0, alighted: 0, fareEarned: 0, message: 'Vehicle not found.' };
+    }
+    const effectiveRouteId = params.routeId ?? vehicle.assignedRouteId ?? 'mbare-cbd';
+    const farePerPax = this.getRouteFare(effectiveRouteId);
+
+    // 1. Alight any currently onboard passengers (completes leg cleanly in company ledger!)
+    let alighted = 0;
+    let fareEarned = 0;
+    if (vehicle.passengersOnBoard > 0) {
+      alighted = vehicle.passengersOnBoard;
+      fareEarned = roundCurrency(alighted * farePerPax);
+      vehicle.passengersOnBoard = 0;
+      vehicle.manifest = createEmptyManifest();
+      vehicle.tripsCompletedToday += 1;
+      vehicle.passengersToday += alighted;
+      vehicle.revenueToday = roundCurrency(vehicle.revenueToday + fareEarned);
+      if (vehicle.ownership) {
+        vehicle.ownership.lifetimeRevenue = roundCurrency(
+          vehicle.ownership.lifetimeRevenue + fareEarned
+        );
+        vehicle.ownership.lifetimeTrips += 1;
+      }
+      this.company.finances.dailyRevenue = roundCurrency(
+        this.company.finances.dailyRevenue + fareEarned
+      );
+      this.company.finances.lifetimeRevenue = roundCurrency(
+        this.company.finances.lifetimeRevenue + fareEarned
+      );
+      this.company.finances.totalPassengersToday += alighted;
+      this.company.finances.totalTripsToday += 1;
+      this.drivingStats.totalDrivingFaresUsd = roundCurrency(
+        this.drivingStats.totalDrivingFaresUsd + fareEarned
+      );
+      this.drivingStats.totalDrivingPassengers += alighted;
+      this.applyCashChange(
+        'fare_revenue',
+        fareEarned,
+        `Driven kombi ${vehicle.name}: ${alighted} pax alighted at ${params.stopName}`,
+        vehicle.id
+      );
+    }
+
+    // 2. Board fresh commuters up to vehicle capacity
+    const availableSeats = Math.max(0, vehicle.capacity - vehicle.passengersOnBoard);
+    const boarded = Math.min(availableSeats, Math.max(6, Math.round(vehicle.capacity * 0.85)));
+    if (boarded > 0) {
+      const nowSimMin = (this.clock.getDay() - 1) * 1440 + this.clock.getMinuteOfDay();
+      vehicle.passengersOnBoard += boarded;
+      vehicle.manifest = {
+        ...createEmptyManifest(),
+        onboardCohorts: [
+          {
+            id: `drv_cohort_${this.clock.getDay()}_${Math.round(this.clock.getMinuteOfDay())}`,
+            routeId: effectiveRouteId,
+            direction: params.poiKind === 'rank_bay' ? 'outbound' : 'return',
+            originNodeId: params.poiKind === 'rank_bay' ? 'cbd_bay_1' : 'term_suburb',
+            destinationNodeId: params.poiKind === 'rank_bay' ? 'term_suburb' : 'cbd_bay_1',
+            count: boarded,
+            createdAtTotalSimMin: nowSimMin,
+            waitingSimMinutes: 0,
+            patienceSimMinutes: 55,
+            maxWillingFare: farePerPax + 1,
+            fareLockedPerPax: farePerPax,
+            state: 'onboard',
+          },
+        ],
+        boardingQueue: [],
+        alightingQueue: [],
+      };
+    }
+
+    const msg =
+      alighted > 0
+        ? `${params.stopName}: ${alighted} pax alighted (+US$${fareEarned.toFixed(2)}), ${boarded} boarded!`
+        : `${params.stopName}: Boarded ${boarded}/${vehicle.capacity} commuters (US$${farePerPax.toFixed(2)}/pax).`;
+    this.pushNotification('operations', msg);
+    return { ok: true, boarded, alighted, fareEarned, message: msg };
+  }
+
+  public performDrivingRefuel(vehicleId: string): {
+    ok: boolean;
+    litersAdded: number;
+    costUsd: number;
+    message: string;
+  } {
+    const before = this.getVehicleById(vehicleId)?.fuelLevelLitres ?? 0;
+    const res = this.refuelVehicle(vehicleId);
+    const after = this.getVehicleById(vehicleId)?.fuelLevelLitres ?? before;
+    return {
+      ok: res.ok,
+      litersAdded: Math.max(0, Math.round(after - before)),
+      costUsd: res.ok ? res.cost : 0,
+      message: res.ok ? res.message : res.error,
+    };
+  }
+
+  public performDrivingRepair(vehicleId: string): {
+    ok: boolean;
+    conditionRestored: number;
+    costUsd: number;
+    message: string;
+  } {
+    const before = this.getVehicleById(vehicleId)?.condition ?? 100;
+    const res = this.repairVehicle(vehicleId);
+    const after = this.getVehicleById(vehicleId)?.condition ?? before;
+    return {
+      ok: res.ok,
+      conditionRestored: Math.max(0, Math.round(after - before)),
+      costUsd: res.ok ? res.cost : 0,
+      message: res.ok ? res.message : res.error,
+    };
+  }
+
+  public evaluateDrivingZrpCheckpoint(params: {
+    vehicleId: string;
+    speedKmh: number;
+    speedLimitKmh: number;
+    checkpointName: string;
+  }): {
+    passed: boolean;
+    fineUsd: number;
+    reputationDelta: number;
+    message: string;
+  } {
+    const vehicle = this.getVehicleById(params.vehicleId);
+    if (!vehicle) {
+      return { passed: true, fineUsd: 0, reputationDelta: 0, message: 'Checkpoint cleared.' };
+    }
+    const day = this.clock.getDay();
+    const drv = vehicle.driverId
+      ? this.employees.find((e) => e.id === vehicle.driverId) ?? null
+      : null;
+    const summary = summarizeVehicleCompliance({
+      state: this.complianceState,
+      vehicle,
+      driver: drv,
+      currentDay: day,
+      timePeriod: this.clock.getTimePeriod(),
+      safetyAuditActive: false,
+    });
+
+    const isCompliant = summary.violations.length === 0;
+    const speeding = params.speedKmh > params.speedLimitKmh + 12;
+    if (!speeding && isCompliant) {
+      this.company.reputation = Math.min(100, roundCurrency(this.company.reputation + 0.5));
+      const msg = `${params.checkpointName}: VID & ZINARA papers valid — waved through (+0.5 Rep)!`;
+      this.pushNotification('operations', msg);
+      return { passed: true, fineUsd: 0, reputationDelta: 0.5, message: msg };
+    }
+
+    const fineUsd = roundCurrency((speeding ? 35 : 0) + (!isCompliant ? 45 : 0));
+    if (fineUsd > 0) {
+      this.applyCashChange(
+        'compliance',
+        -fineUsd,
+        `${params.checkpointName} citation (${vehicle.name})`,
+        vehicle.id
+      );
+      this.company.reputation = Math.max(10, roundCurrency(this.company.reputation - 1.5));
+    }
+    const reason = [
+      speeding ? `speeding (${Math.round(params.speedKmh)} in ${params.speedLimitKmh} zone)` : '',
+      !isCompliant ? 'expired/defective VID/ZINARA compliance' : '',
+    ]
+      .filter(Boolean)
+      .join(' & ');
+    const msg = `${params.checkpointName}: Fined US$${fineUsd} for ${reason}.`;
+    this.pushNotification('event', msg);
+    return { passed: false, fineUsd, reputationDelta: -1.5, message: msg };
+  }
+
+  public completeDrivingContract(params: {
+    contractId: string;
+    title: string;
+    rewardCash: number;
+    rewardReputation: number;
+  }): void {
+    if (this.drivingStats.completedDrivingContractIds.includes(params.contractId)) return;
+    this.drivingStats.completedDrivingContractIds.push(params.contractId);
+    if (params.rewardCash > 0) {
+      this.applyCashChange('progression_reward', params.rewardCash, `Driving Contract: ${params.title}`);
+    }
+    if (params.rewardReputation > 0) {
+      this.company.reputation = Math.min(
+        100,
+        roundCurrency(this.company.reputation + params.rewardReputation)
+      );
+    }
+    this.pushNotification(
+      'progression',
+      `Driving Contract Completed: ${params.title} (+US$${params.rewardCash}, +${params.rewardReputation} Rep)!`
+    );
   }
 
   private pushNotification(

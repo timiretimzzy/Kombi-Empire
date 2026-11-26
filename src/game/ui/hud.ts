@@ -162,6 +162,7 @@ export interface HudCallbacks {
   onSetFuelSource: (source: FuelMarketSnapshot['selectedSource']) => void;
   onResolveZimbabweIncident: (choiceId: string) => void;
   onOpenAccount: (tab?: 'account' | 'feedback') => void;
+  onEnterDrivingMode: (vehicleId?: string) => void;
   onReturnWelcome: () => Promise<void>;
   onSaveGame: () => Promise<void>;
 }
@@ -231,6 +232,10 @@ export class GameHud {
     this.root = root;
     this.callbacks = callbacks;
     this.buildShell();
+  }
+
+  public setHidden(hidden: boolean): void {
+    this.root.classList.toggle('hidden', hidden);
   }
 
   public setFollowingVehicle(vehicleId: string | null): void {
@@ -405,6 +410,10 @@ export class GameHud {
         </div>
 
         <div class="topbar-actions">
+          <button class="hud-action-btn hud-action-drive" id="btn-drive-top" title="Drive a Kombi in Open-World Harare" data-testid="btn-drive-top">
+            <span class="btn-icon">${ICONS.kombi}</span>
+            <span class="btn-label">Drive</span>
+          </button>
           <button class="hud-action-btn hud-action-primary" id="btn-open-garage-top" title="Open 3D Kombi Garage & Dealership" data-testid="btn-garage-top">
             <span class="btn-icon">${ICONS.garage}</span>
             <span class="btn-label">Garage</span>
@@ -553,6 +562,9 @@ export class GameHud {
 
     this.root.querySelector('#nav-btn-garage')!.addEventListener('click', () => {
       this.callbacks.onOpenGarage();
+    });
+    this.root.querySelector('#btn-drive-top')!.addEventListener('click', () => {
+      this.callbacks.onEnterDrivingMode();
     });
     this.root.querySelector('#btn-open-garage-top')!.addEventListener('click', () => {
       this.callbacks.onOpenGarage();

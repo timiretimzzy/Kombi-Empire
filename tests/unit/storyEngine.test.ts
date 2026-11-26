@@ -11,18 +11,20 @@ import {
   resolveStoryDecision,
 } from '../../src/game/story/storyEngine';
 
-describe('KE-D11 Six-Month Harare Story Engine & Character Relationships', () => {
-  it('defines 8 original Harare characters and 6 complete monthly story chapters', () => {
+describe('KE-D11 / ADR-013 Twelve-Month 4-Season Harare Story Engine & Character Relationships', () => {
+  it('defines 8 original Harare characters and 12 complete monthly story chapters across 4 seasons', () => {
     expect(HARARE_STORY_CAST).toHaveLength(8);
-    expect(HARARE_STORY_CHAPTERS).toHaveLength(6);
+    expect(HARARE_STORY_CHAPTERS).toHaveLength(12);
 
-    for (let i = 1; i <= 6; i += 1) {
+    for (let i = 1; i <= 12; i += 1) {
       const ch = getChapterByNumber(i);
       expect(ch.chapterNumber).toBe(i);
       expect(ch.objectives.length).toBeGreaterThanOrEqual(2);
       expect(ch.decision.choices.length).toBeGreaterThanOrEqual(2);
       expect(getCharacterById(ch.leadSpeakerId).id).toBe(ch.leadSpeakerId);
     }
+    // Chapter 12 offers all 5 strategic legacy endings
+    expect(getChapterByNumber(12).decision.choices).toHaveLength(5);
   });
 
   it('records meaningful player trade-off decisions, mutates character relationships, and blocks duplicate resolution', () => {
@@ -76,9 +78,9 @@ describe('KE-D11 Six-Month Harare Story Engine & Character Relationships', () =>
     expect(eval0.chapterCompleted).toBeNull();
     expect(eval0.decisionPending).toBe(true);
 
-    // Step through Chapters 1 -> 6
+    // Step through all 12 Chapters (Seasons 1 -> 4)
     const unlockedByStory: string[] = [];
-    for (let chNum = 1; chNum <= 6; chNum += 1) {
+    for (let chNum = 1; chNum <= 12; chNum += 1) {
       const ch = getChapterByNumber(chNum);
       const decRes = resolveStoryDecision({
         state,
@@ -108,7 +110,7 @@ describe('KE-D11 Six-Month Harare Story Engine & Character Relationships', () =>
     }
 
     expect(state.storyCompleted).toBe(true);
-    expect(state.claimedChapterIds).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(state.claimedChapterIds).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
     expect(state.companyPhilosophy).not.toBe('undecided');
     expect(unlockedByStory).toContain('southerton');
     expect(unlockedByStory).toContain('borrowdale');

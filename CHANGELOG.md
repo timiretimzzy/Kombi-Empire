@@ -5,6 +5,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added & Verified — Open-World Driving Transformation & Blender 4.5 Visual Overhaul (`ADR-013`)
+- **Repository Research, License Audit & Architecture (`docs/25_OPEN_WORLD_DRIVING_ARCHITECTURE.md`, `ADR-013`):**
+  - Inspected 9 open-source driving repositories via GitHub API, file trees, `package.json`, and `LICENSE` files; rejected unlicensed repositories (`terrain-editor`, `ToTheHorizon`, `drive-sim`, `Bus-Simulator`, `apex-drive`) for code reuse and rejected Godot migration (`opencity`). Selectively adapted verified MIT concepts from `appleweiping/overdrive-city` and `lianeheidemann/mini-driving-simulator-3d`.
+- **Blender 4.5 First-Class Asset Production & Visual QA (`assets/source/blender/scripts/`):**
+  - Permanently replaced all rejected box-like civilian traffic cars with 4 sculpted Blender 4.5 Zimbabwean civilian vehicles (`civ_honda_fit.glb`, `civ_corolla_sedan.glb`, `civ_hilux_bakkie.glb`, `civ_isuzu_truck.glb`) rendered via 8-draw-call GPU `InstancedMesh` vertex-color batching (`ambientTraffic3d.ts`).
+  - Authored 5 district-specific Harare architectural families (`bldg_cbd_tower.glb`, `bldg_high_density_house.glb`, `bldg_suburban_villa.glb`, `bldg_southerton_warehouse.glb`, `bldg_fuel_station.glb`) and 3 Zimbabwean road infrastructure props (`prop_traffic_light.glb`, `prop_zrp_checkpoint.glb`, `prop_bus_stop_shelter.glb`), inspected in Blender EEVEE studio renders and refined via iterative Visual QA.
+- **Open-World Greater Harare Road Network & Physical Driving (`src/game/world/harareOpenWorldMap.ts`, `src/game/driving/`):**
+  - Built a geographically authentic `~6.0 km × 5.2 km` (1:4 GPS-projected) Greater Harare road network covering all 16 districts, CBD street grid (Samora Machel, Jason Moyo, Robert Mugabe, Julius Nyerere, Chinhoyi, 2nd St, 4th St), radiating arterial highways, roundabouts, left-hand lanes, potholes, fuel stations, workshops, commuter stops, and ZRP/VID checkpoints.
+  - Built pure-TS fixed-timestep vehicle physics (`vehiclePhysics.ts`), left-hand civilian traffic AI (`openWorldTraffic.ts`), chunk-streamed 3D driving scene (`harareDrivingScene.ts`) with Chase/Far-Chase/Hood/Cockpit cameras, dynamic day/night headlights & rain weather, unified keyboard/gamepad/mobile touch controls (`drivingInput.ts`), and unobtrusive `KE-VD1` Driving HUD (`drivingHud.ts`).
+- **Single-Source-of-Truth Business Integration, 12-Month Campaign & Save Schema V12:**
+  - Connected `HarareDrivingSession` directly to `SimulationEngine` so driving burns real fuel, applies real condition wear, boards/alights real passengers, books real fares/fuel/repairs/fines into `FinancialLedger`, and keeps all other owned kombis operating autonomously in the background.
+  - Extended Harare campaign from 6 to **12 monthly chapters across 4 Seasons** (*The Hustle*, *The Empire*, *The City*, *The Legacy* with 5 strategic endings & endless sandbox) and upgraded persistence losslessly to **`SAVE_SCHEMA_VERSION = 12`**.
+
 ### Added & Deployed — Public Beta Launch (`https://timire.co.zw/kombi-empire`)
 - **Public Welcome Page & Subpath Multi-Page Build:**
   - Built an editorial `KE-VD1` public landing page (`index.html`, `src/landing.ts`, `src/styles/landing.css`) with self-hosted Barlow Condensed / Inter / IBM Plex Mono fonts, Blender-rendered HiAce trio & real in-engine Harare screenshots (compressed to `580 KB` total JPEG with lazy loading below the fold), OpenGraph / Twitter `summary_large_image` social preview metadata, FAQ accordion, Beta Cloud Saves section, and direct launch CTAs into `/kombi-empire/play/`.

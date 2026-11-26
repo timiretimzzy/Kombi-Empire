@@ -72,7 +72,12 @@ import {
   type RouteRuntimeState,
 } from '../routes/routeManager';
 import type { ClockState } from '../simulation/clock';
-import type { SimulationEngine } from '../simulation/engine';
+import {
+  cloneDrivingCareerStats,
+  createInitialDrivingCareerStats,
+  type DrivingCareerStats,
+  type SimulationEngine,
+} from '../simulation/engine';
 import {
   clampRouteFare,
   cloneManifest,
@@ -95,9 +100,9 @@ import { syncVehicleDerivedStats } from '../vehicles/catalog';
 import { DEFAULT_INSTALLED_COMPONENTS } from '../vehicles/components';
 import type { FleetVehicle } from '../vehicles/types';
 
-export const SAVE_SCHEMA_VERSION = 11 as const;
+export const SAVE_SCHEMA_VERSION = 12 as const;
 
-export interface SaveSnapshotV11 {
+export interface SaveSnapshotV12 {
   schemaVersion: typeof SAVE_SCHEMA_VERSION;
   savedAtIso: string;
   slotId: string;
@@ -120,14 +125,18 @@ export interface SaveSnapshotV11 {
   playstyle: PlaystyleState;
   compliance: ComplianceSystemState;
   zimbabweChaos: ZimbabweChaosState;
+  drivingStats: DrivingCareerStats;
   placedStructures: PlacedStructure[];
   notifications: SimNotification[];
   passengerState: PassengerSimulationState;
 }
 
+/** Backwards-compatible type alias for callers expecting the latest snapshot type */
+export type SaveSnapshotV11 = SaveSnapshotV12;
+
 export type SaveSnapshotV10 = Omit<
-  SaveSnapshotV11,
-  'schemaVersion' | 'compliance' | 'zimbabweChaos'
+  SaveSnapshotV12,
+  'schemaVersion' | 'compliance' | 'zimbabweChaos' | 'drivingStats'
 > & {
   schemaVersion: 10;
 };
@@ -226,6 +235,7 @@ export function createSaveSnapshot(
     playstyle: snap.playstyle,
     compliance: snap.compliance,
     zimbabweChaos: snap.zimbabweChaos,
+    drivingStats: snap.drivingStats,
     placedStructures: snap.placedStructures,
     notifications: snap.notifications,
     passengerState: snap.passengerState,
@@ -266,6 +276,7 @@ export function deserializeSnapshot(rawJson: string): SaveSnapshotV11 {
     version !== 8 &&
     version !== 9 &&
     version !== 10 &&
+    version !== 11 &&
     version !== SAVE_SCHEMA_VERSION
   ) {
     throw new Error(`Unsupported save schema version: ${String(version)}`);
@@ -614,6 +625,20 @@ export function deserializeSnapshot(rawJson: string): SaveSnapshotV11 {
       ? cloneZimbabweChaosState(rawZimChaos as ZimbabweChaosState)
       : createInitialZimbabweChaosState();
 
+  // 12. Migrate ADR-013 Open-World Driving Career Stats (V1..V11 -> V12)
+  const rawDriving = candidate.drivingStats as Partial<DrivingCareerStats> | undefined;
+  const migratedDrivingStats: DrivingCareerStats =
+    rawDriving && typeof rawDriving === 'object' && typeof rawDriving.totalPlayerDrivenKm === 'number'
+      ? cloneDrivingCareerStats({
+          totalPlayerDrivenKm: rawDriving.totalPlayerDrivenKm,
+          totalDrivingFaresUsd: Number(rawDriving.totalDrivingFaresUsd ?? 0),
+          totalDrivingPassengers: Number(rawDriving.totalDrivingPassengers ?? 0),
+          completedDrivingContractIds: Array.isArray(rawDriving.completedDrivingContractIds)
+            ? rawDriving.completedDrivingContractIds
+            : [],
+        })
+      : createInitialDrivingCareerStats();
+
   const placedStructures: PlacedStructure[] = Array.isArray(candidate.placedStructures)
     ? (candidate.placedStructures as PlacedStructure[])
     : [];
@@ -644,6 +669,7 @@ export function deserializeSnapshot(rawJson: string): SaveSnapshotV11 {
     playstyle: migratedPlaystyle,
     compliance: migratedCompliance,
     zimbabweChaos: migratedZimChaos,
+    drivingStats: migratedDrivingStats,
     placedStructures,
     notifications: Array.isArray(candidate.notifications)
       ? (candidate.notifications as SimNotification[])

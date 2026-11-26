@@ -22,7 +22,15 @@ import { GarageModal, type GarageSlotTab } from './game/ui/garageModal';
 import { GameHud } from './game/ui/hud';
 import { WorldFeedbackOverlay } from './game/ui/worldFeedbackOverlay';
 import { CloudSyncClient } from './game/cloud/cloudSyncClient';
+import { DrivingInputController } from './game/driving/drivingInput';
+import { HarareDrivingSession } from './game/driving/drivingSession';
+import type { DrivingControlInput } from './game/driving/vehiclePhysics';
+import {
+  HarareDrivingScene,
+  type DrivingCameraMode,
+} from './game/rendering/three/driving/harareDrivingScene';
 import { AccountModal } from './game/ui/accountModal';
+import { DrivingHud } from './game/ui/drivingHud';
 
 export interface KombiPerfMetrics {
   fps: number;
@@ -82,6 +90,14 @@ declare global {
       performAssociationAction: (actionId: AssociationActionId) => boolean;
       openAccountModal: (tab?: 'account' | 'feedback' | 'register' | 'login') => void;
       cloudSync: CloudSyncClient;
+      // ADR-013 Open-World Harare Driving hooks
+      enterDrivingMode: (vehicleId?: string) => boolean;
+      exitDrivingMode: () => void;
+      isDrivingMode: () => boolean;
+      getDrivingSession: () => HarareDrivingSession | null;
+      setDrivingCamera: (mode: DrivingCameraMode) => void;
+      triggerDrivingInteract: () => { ok: boolean; message: string };
+      setDrivingTestInput: (input: Partial<DrivingControlInput> | null) => void;
     };
   }
 }
@@ -96,6 +112,13 @@ class KombiEmpireApp {
   private readonly cloudSync: CloudSyncClient;
   private readonly audio: HarareAudioEngine;
   private readonly worldFeedback: WorldFeedbackOverlay;
+
+  // ADR-013 Open-World Driving subsystems (lazy 3D scene sharing WebGLRenderer & assets)
+  private readonly drivingInput: DrivingInputController;
+  private readonly drivingHud: DrivingHud;
+  private drivingScene: HarareDrivingScene | null = null;
+  private drivingSession: HarareDrivingSession | null = null;
+  private drivingTestInputOverride: Partial<DrivingControlInput> | null = null;
 
   // KE-D13 Live Operational Feedback Diff Trackers (purely visual, never mutate simulation)
   private lastVehicleRevById = new Map<string, number>();
@@ -490,6 +513,9 @@ class KombiEmpireApp {
       onOpenAccount: (tab) => {
         this.accountModal.open(tab ?? 'account');
       },
+      onEnterDrivingMode: (vehicleId) => {
+        this.enterDrivingMode(vehicleId);
+      },
       onReturnWelcome: async () => {
         await this.saveGame(false);
         const homeUrl = (import.meta.env?.BASE_URL ?? '/').replace(/\/?$/, '/');
@@ -621,6 +647,60 @@ class KombiEmpireApp {
       },
       onClose: () => {
         this.forceHudUpdate();
+      },
+    });
+
+    this.drivingInput = new DrivingInputController({
+      onCycleCamera: () => {
+        if (!this.drivingScene) return;
+        this.drivingScene.cycleCameraMode();
+        this.audio.playClick();
+      },
+      onInteract: () => {
+        this.triggerDrivingInteraction();
+      },
+      onToggleEngine: () => {
+        this.drivingSession?.toggleEngine();
+        this.audio.playClick();
+      },
+      onToggleHeadlights: () => {
+        this.drivingSession?.toggleHeadlights();
+        this.audio.playClick();
+      },
+      onIndicator: (side) => {
+        this.drivingSession?.toggleIndicator(side);
+        this.audio.playClick();
+      },
+      onRecover: () => {
+        this.drivingSession?.recoverToRoad();
+        this.audio.playAlert();
+      },
+      onHornStart: () => {
+        this.audio.playDispatchHorn();
+      },
+      onExitDriving: () => {
+        this.exitDrivingMode();
+      },
+    });
+    const appRoot = document.getElementById('app') ?? document.body;
+    this.drivingHud = new DrivingHud(appRoot, this.drivingInput, {
+      onExitDriving: () => this.exitDrivingMode(),
+      onCycleCamera: () => {
+        this.drivingScene?.cycleCameraMode();
+        this.audio.playClick();
+      },
+      onInteract: () => this.triggerDrivingInteraction(),
+      onRecover: () => {
+        this.drivingSession?.recoverToRoad();
+        this.audio.playAlert();
+      },
+      onToggleLights: () => {
+        this.drivingSession?.toggleHeadlights();
+        this.audio.playClick();
+      },
+      onToggleEngine: () => {
+        this.drivingSession?.toggleEngine();
+        this.audio.playClick();
       },
     });
 
@@ -1017,6 +1097,7 @@ class KombiEmpireApp {
     );
 
     window.addEventListener('keydown', (e) => {
+      if (this.drivingSession) return;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
         return;
       }
@@ -1238,7 +1319,77 @@ class KombiEmpireApp {
         this.accountModal.open(tab ?? 'account');
       },
       cloudSync: this.cloudSync,
+      enterDrivingMode: (vehicleId) => this.enterDrivingMode(vehicleId),
+      exitDrivingMode: () => this.exitDrivingMode(),
+      isDrivingMode: () => this.drivingSession !== null,
+      getDrivingSession: () => this.drivingSession,
+      setDrivingCamera: (mode) => {
+        this.drivingScene?.setCameraMode(mode);
+      },
+      triggerDrivingInteract: () => this.triggerDrivingInteraction(),
+      setDrivingTestInput: (input) => {
+        this.drivingTestInputOverride = input;
+      },
     };
+  }
+
+  private enterDrivingMode(vehicleId?: string): boolean {
+    const assets = this.threeScene.getAssets();
+    if (!assets) return false;
+    const fleet = this.engine.getFleet();
+    if (fleet.length === 0) return false;
+
+    const preferredId =
+      vehicleId ??
+      (this.selection.kind === 'vehicle' && this.selection.id ? this.selection.id : fleet[0].id);
+    const targetVehicle = this.engine.getVehicleById(preferredId) ?? fleet[0];
+
+    this.cancelBuildMode();
+    if (this.garageModal.getIsOpen()) this.garageModal.close();
+
+    if (this.drivingSession) {
+      this.drivingSession.dispose();
+    }
+    this.drivingSession = new HarareDrivingSession(this.engine, targetVehicle.id);
+    if (!this.drivingScene) {
+      this.drivingScene = new HarareDrivingScene(
+        assets,
+        this.threeScene.getEnvTexture(),
+        window.innerWidth / Math.max(1, window.innerHeight)
+      );
+    }
+    this.drivingScene.bindSession(this.drivingSession);
+    this.drivingScene.setAspect(window.innerWidth, window.innerHeight);
+
+    if (this.engine.isPaused()) {
+      this.engine.setPaused(false);
+    }
+    this.hud.setHidden(true);
+    this.drivingHud.setVisible(true);
+    this.drivingInput.setActive(true);
+    this.audio.playDispatchHorn();
+    return true;
+  }
+
+  private exitDrivingMode(): void {
+    if (!this.drivingSession) return;
+    this.drivingSession.dispose();
+    this.drivingSession = null;
+    this.drivingTestInputOverride = null;
+    this.drivingInput.setActive(false);
+    this.drivingHud.setVisible(false);
+    this.hud.setHidden(false);
+    this.forceHudUpdate();
+    void this.saveGameToSlot('autosave', false);
+  }
+
+  private triggerDrivingInteraction(): { ok: boolean; message: string } {
+    if (!this.drivingSession) {
+      return { ok: false, message: 'Not in driving mode.' };
+    }
+    const res = this.drivingSession.executeNearbyInteraction();
+    if (res.ok) this.audio.playCoin();
+    return res;
   }
 
   private selectRoute(routeId: string, focusCamera = false): void {
@@ -1283,50 +1434,64 @@ class KombiEmpireApp {
       }
     }
 
-    // 1. Tick authoritative pure TypeScript simulation
+    // 1. Tick authoritative pure TypeScript simulation (all non-driven company kombis stay live!)
     const simStart = performance.now();
     this.engine.tick(dtSeconds);
     const simElapsedMs = performance.now() - simStart;
 
-    if (this.followingVehicleId) {
-      const target = this.engine.getVehicleById(this.followingVehicleId);
-      if (target) {
-        this.threeScene.cameraController.focusOnGrid(
-          target.position.x,
-          target.position.y,
-          false
-        );
-      }
-    }
-
-    // 2. Render Three.js Stylized 3D World & KE-D13 Live 3D-to-2D World Feedback Popups
     const snapshot = this.engine.getSnapshot();
-    this.threeScene.renderFrame(snapshot, this.selection, dtSeconds, this.elapsedSeconds);
-    this.emitLiveWorldFeedback(snapshot);
-    this.worldFeedback.update(
-      dtSeconds,
-      this.threeScene.cameraController.camera,
-      window.innerWidth,
-      window.innerHeight
-    );
 
-    // 3. Throttled HUD sync (~8 Hz)
-    this.hudSyncAccumulator += dtSeconds;
-    if (this.hudSyncAccumulator >= 0.12) {
-      this.hudSyncAccumulator = 0;
-      this.hud.update(snapshot, this.selection);
-      if (this.hud.isPerfOverlayVisible() && window.__KOMBI_PERF__) {
-        this.hud.updatePerfOverlay({
-          steadyDrawCalls: window.__KOMBI_PERF__.steadyDrawCalls,
-          drawCalls: window.__KOMBI_PERF__.drawCalls,
-          triangles: window.__KOMBI_PERF__.triangles,
-          geometries: window.__KOMBI_PERF__.geometries,
-          fps: window.__KOMBI_PERF__.fps,
-          rankLevel: snapshot.rank.level,
-          operationalStructures: snapshot.placedStructures.filter((s) => s.state === 'operational').length,
-          fleetCount: snapshot.fleet.length,
-          routeOverlayActive: this.threeScene.isRouteOverlayEnabled(),
-        });
+    // 2. Branch cleanly between Open-World Driving Mode & Management Mode (single WebGLRenderer!)
+    if (this.drivingSession && this.drivingScene) {
+      const polled = this.drivingInput.poll();
+      const mergedInput: DrivingControlInput = this.drivingTestInputOverride
+        ? { ...polled, ...this.drivingTestInputOverride }
+        : polled;
+      this.drivingSession.step(mergedInput, dtSeconds);
+      this.drivingScene.setAspect(window.innerWidth, window.innerHeight);
+      this.drivingScene.update(this.drivingSession, snapshot, dtSeconds);
+      this.threeScene.renderer.render(this.drivingScene.scene, this.drivingScene.camera);
+      this.drivingHud.update(this.drivingSession, snapshot, this.drivingScene.cameraMode);
+    } else {
+      if (this.followingVehicleId) {
+        const target = this.engine.getVehicleById(this.followingVehicleId);
+        if (target) {
+          this.threeScene.cameraController.focusOnGrid(
+            target.position.x,
+            target.position.y,
+            false
+          );
+        }
+      }
+
+      // Render Three.js Stylized 3D Management World & Live Popups
+      this.threeScene.renderFrame(snapshot, this.selection, dtSeconds, this.elapsedSeconds);
+      this.emitLiveWorldFeedback(snapshot);
+      this.worldFeedback.update(
+        dtSeconds,
+        this.threeScene.cameraController.camera,
+        window.innerWidth,
+        window.innerHeight
+      );
+
+      // Throttled Management HUD sync (~8 Hz)
+      this.hudSyncAccumulator += dtSeconds;
+      if (this.hudSyncAccumulator >= 0.12) {
+        this.hudSyncAccumulator = 0;
+        this.hud.update(snapshot, this.selection);
+        if (this.hud.isPerfOverlayVisible() && window.__KOMBI_PERF__) {
+          this.hud.updatePerfOverlay({
+            steadyDrawCalls: window.__KOMBI_PERF__.steadyDrawCalls,
+            drawCalls: window.__KOMBI_PERF__.drawCalls,
+            triangles: window.__KOMBI_PERF__.triangles,
+            geometries: window.__KOMBI_PERF__.geometries,
+            fps: window.__KOMBI_PERF__.fps,
+            rankLevel: snapshot.rank.level,
+            operationalStructures: snapshot.placedStructures.filter((s) => s.state === 'operational').length,
+            fleetCount: snapshot.fleet.length,
+            routeOverlayActive: this.threeScene.isRouteOverlayEnabled(),
+          });
+        }
       }
     }
 
