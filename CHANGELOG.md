@@ -5,6 +5,23 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added & Verified — Assignments KE-D13 through KE-D20 (Game-Feel Overhaul, Living Harare World, Kombi Dealership, Empire Facilities, Daily Ops, HCOA Politics, Playstyles & Release Candidate QA)
+- **Game Experience & Visual Identity Overhaul (`KE-D13`):**
+  - Published [docs/20_KE_D13_PRODUCT_AUDIT_AND_GAME_UX.md](file:///c:/Users/TIMIRE/Desktop/KOMBI%20EMPIRE/docs/20_KE_D13_PRODUCT_AUDIT_AND_GAME_UX.md), added zero-DC 3D-to-2D projected floating world popups (`src/game/ui/worldFeedbackOverlay.ts`), Harare Celebration Ribbons, topbar cash delta chips, unclipped 11-item desktop rail (`1280×720`), City Focus Mode (`[H]`), 1-click inspector Repair/Refuel, Story Objective `Go →` jumps, and `prefers-reduced-motion` support (`KE-D13_SESSION_REPORT.md`).
+- **The Living Harare World (`KE-D14`):**
+  - Added 2-DC GPU-instanced 14-car animated Zimbabwean left-hand ambient traffic (`src/game/rendering/three/animation/ambientTraffic3d.ts`) and 0-extra-DC statically batched district dressing across Mbare, Avondale, Seke, Warren Park, and CBD (`harareSliceBuilder.ts`), holding Developed Rank L3 + active route overlay + traffic at **`108` DC** on Chrome/Firefox and **`99` DC** on Mobile Chrome (`KE-D14_SESSION_REPORT.md`).
+- **Kombi Dealership, Ownership & Garage (`KE-D15`):**
+  - Added lifetime `VehicleOwnershipHistory` & ROI ledger (`revenue`, `fuel`, `repair`, `upgrades`, `netProfit`, `roiPercent`), custom fleet naming (`engine.renameVehicle()`), and a reputation-tiered Harare Kombi Dealership Showroom (`0`/`48`/`62` rep) with class badges and visual spec bars (`tests/unit/vehicleOwnership.test.ts`, `KE-D15_SESSION_REPORT.md`).
+- **Empire Construction Expansion (`KE-D16`):**
+  - Added 4 mechanically meaningful buildable facilities in `src/game/construction/catalog.ts` & `engine.ts`: **Depot Bulk Fuel Bowser** (`-14%/-24%` fuel), **Kombi Wash & Valet Bay** (`-10%/-16%` wear, `+1.2/+2.4` daily rep), **Driver & Conductor Rest Lounge** (`+4/+8` daily morale + fatigue relief), and **Regional Fleet Depot** (`+6` staging, `-30%` repair), plus live Empire Facility Bonuses strip in `Build` drawer (`KE-D16_SESSION_REPORT.md`).
+- **Daily Operating Loop, HCOA Association Politics, Playstyle Mastery & Save Schema V10 (`KE-D17`–`KE-D19`):**
+  - Added deterministic 2/day Operating Challenges & archived End-of-Day Operating Reviews (`src/game/operations/dailyChallengeEngine.ts`).
+  - Added Harare Commuter Operators Association (`src/game/politics/associationEngine.ts`) with 3 membership tiers, standing `0..100`, rank fee discounts, and 3 cooldown-gated political actions (`Broker Fare Truce`, `Municipal Safety Audit`, `Crew Retention Pact`) surfaced under `Market → HCOA`.
+  - Added 5 Playstyle Mastery Badges & active Story Philosophy Perks (`src/game/progression/playstylePerks.ts`) and upgraded persistence to **`SAVE_SCHEMA_VERSION = 10`** (`SaveSnapshotV10` with lossless `V1..V9 → V10` migration).
+- **Release Candidate Verification (`KE-D20`):**
+  - Verified `npm run build` (`0` errors), **28 / 28 Vitest suites · 105 / 105 tests PASS**, **0 static leaks / 0 `Math.random()` across all 39 domain files**, and **6 / 6 cross-browser Playwright RC & draw-call parity tests PASS** across Desktop Chrome (`108` DC), Desktop Firefox (`108` DC), and Mobile Chrome (`99` DC).
+  - Published [KE-D17_TO_D19_SESSION_REPORT.md](file:///c:/Users/TIMIRE/Desktop/KOMBI%20EMPIRE/docs/reports/KE-D17_TO_D19_SESSION_REPORT.md) and [KE-D20_RELEASE_CANDIDATE_REPORT.md](file:///c:/Users/TIMIRE/Desktop/KOMBI%20EMPIRE/docs/reports/KE-D20_RELEASE_CANDIDATE_REPORT.md).
+
 ### Added & Verified — Assignments KE-D10, KE-D11 & KE-D12 (Greater Harare Metropolitan World, Six-Month Story Engine, City-Scale Stress Testing & 5-Viewport QA)
 - **Greater Harare Metropolitan World & 3-Tier Off-Screen Simulation (`KE-D10`):**
   - Expanded Harare into **16 geographically coherent districts** across **4 progressive expansion zones** (`src/game/world/metropolitanHarare.ts`) and **14 commuter corridors** (`src/game/routes/harareRoutes.ts`, preserving all 5 original Zone-1 route IDs).

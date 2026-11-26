@@ -104,3 +104,13 @@
 - **Status:** Accepted (Full detail in [ADR-014_DATA_DRIVEN_NARRATIVE_ENGINE.md](file:///c:/Users/TIMIRE/Desktop/KOMBI%20EMPIRE/docs/architecture/ADR-014_DATA_DRIVEN_NARRATIVE_ENGINE.md))
 - **Decision:** Implement the 6-month narrative arc, 8 original Harare characters, persistent `-100..+100` relationships, remembered decision logs, and Track C story-driven district unlocks purely in `src/game/story/` (zero UI/renderer imports) and persist via `SAVE_SCHEMA_VERSION = 9` with lossless `V1..V8 → V9` migrations.
 - **Consequences:** Full deterministic narrative progression verifiable headlessly in Vitest (`102/102` tests passing) and seamlessly bound to real metropolitan expansion.
+
+## ADR-015: Game-Feel Overlay, 2-DC Ambient Traffic, Dealership ROI, Empire Facilities, Daily Ops, HCOA Politics, Playstyles & Save Schema V10 (`KE-D13`–`KE-D20`)
+- **Status:** Accepted
+- **Date:** 2026-11-26
+- **Context:** After achieving full metropolitan simulation depth (`KE-D0`–`KE-D12`), the game required stronger tactile feedback, a livelier Harare streetscape, meaningful fleet ownership/dealership progression, deeper depot construction choices, a structured daily operating loop, Harare transport association politics, and long-term playstyle mastery without violating simulation independence or the `< 120` WebGL draw-call budget.
+- **Decision:**
+  1. Project floating 3D world feedback (`WorldFeedbackOverlay`) purely in DOM screen-space (`+0` WebGL draw calls) and render 14 animated civilian vehicles obeying left-hand road rules via a single 2-material `InstancedMesh` controller (`AmbientTraffic3D`, `+2` DC) alongside statically batched district dressing (`+0` DC).
+  2. Author all new gameplay domains strictly as pure TypeScript modules under `src/game/{operations/dailyChallengeEngine.ts, politics/associationEngine.ts, progression/playstylePerks.ts}` plus extended vehicle ownership ROI (`src/game/vehicles/`) and 4 new empire facilities (`fuel_bowser`, `wash_bay`, `crew_lounge`, `depot_hub` in `src/game/construction/catalog.ts`), wiring all cash mutations through `SimulationEngine.applyCashChange()`.
+  3. Upgrade persistence to `SAVE_SCHEMA_VERSION = 10` (`SaveSnapshotV10`) with lossless `V1..V9 → V10` migrations.
+- **Consequences:** All **39** pure-TS domain modules remain 100% free of renderer/DOM imports and `Math.random()`; **105/105** Vitest tests pass; Developed Rank L3 + 4 operational structures + active route overlay + 14-car ambient traffic stays strictly `< 120` steady draw calls (`108` DC Chrome & Firefox, `99` DC Mobile Chrome).
