@@ -135,6 +135,7 @@ export interface HudCallbacks {
   onRepairVehicle: (vehicleId: string) => void;
   onRefuelVehicle: (vehicleId: string) => void;
   onAssociationAction: (actionId: AssociationActionId) => void;
+  onOpenAccount: (tab?: 'account' | 'feedback') => void;
   onSaveGame: () => Promise<void>;
 }
 
@@ -381,9 +382,13 @@ export class GameHud {
             <span class="btn-icon">${ICONS.garage}</span>
             <span class="btn-label">Garage</span>
           </button>
-          <button class="hud-action-btn" id="btn-save-game" title="Save to Local IndexedDB" data-testid="btn-save">
+          <button class="hud-action-btn" id="btn-save-game" title="Save Empire (Local + Cloud)" data-testid="btn-save">
             <span class="btn-icon">${ICONS.save}</span>
             <span class="btn-label">Save</span>
+          </button>
+          <button class="hud-action-btn" id="btn-open-account" title="Harare Operator Account, Cloud Saves & Feedback" data-testid="btn-open-account">
+            <span class="acct-sync-dot sync-guest" id="hud-acct-dot" aria-hidden="true"></span>
+            <span class="btn-label" id="hud-acct-label">Account</span>
           </button>
           <button class="hud-action-btn hud-icon-only" id="btn-toggle-hud-focus" title="City Focus Mode [H]" aria-label="Toggle City Focus Mode" data-testid="btn-toggle-hud-focus">
             <span class="btn-icon">${ICONS.focus}</span>
@@ -543,6 +548,9 @@ export class GameHud {
     this.root.querySelector('#btn-save-game')!.addEventListener('click', () => {
       void this.callbacks.onSaveGame();
     });
+    this.root.querySelector('#btn-open-account')!.addEventListener('click', () => {
+      this.callbacks.onOpenAccount('account');
+    });
     const focusBtn = this.root.querySelector<HTMLButtonElement>('#btn-toggle-hud-focus')!;
     focusBtn.addEventListener('click', () => {
       this.toggleHudFocusMode();
@@ -552,6 +560,19 @@ export class GameHud {
       const muted = this.callbacks.onToggleAudioMute();
       this.setAudioMutedVisual(muted);
     });
+  }
+
+  public setAccountStatusVisual(params: {
+    label: string;
+    state: 'guest' | 'synced' | 'syncing' | 'offline' | 'conflict';
+    tooltip: string;
+  }): void {
+    const labelEl = this.root.querySelector('#hud-acct-label');
+    const dotEl = this.root.querySelector('#hud-acct-dot');
+    const btnEl = this.root.querySelector('#btn-open-account');
+    if (labelEl) labelEl.textContent = params.label;
+    if (dotEl) dotEl.className = `acct-sync-dot sync-${params.state}`;
+    if (btnEl) btnEl.setAttribute('title', params.tooltip);
   }
 
   public toggleHudFocusMode(): boolean {

@@ -114,3 +114,9 @@
   2. Author all new gameplay domains strictly as pure TypeScript modules under `src/game/{operations/dailyChallengeEngine.ts, politics/associationEngine.ts, progression/playstylePerks.ts}` plus extended vehicle ownership ROI (`src/game/vehicles/`) and 4 new empire facilities (`fuel_bowser`, `wash_bay`, `crew_lounge`, `depot_hub` in `src/game/construction/catalog.ts`), wiring all cash mutations through `SimulationEngine.applyCashChange()`.
   3. Upgrade persistence to `SAVE_SCHEMA_VERSION = 10` (`SaveSnapshotV10`) with lossless `V1..V9 → V10` migrations.
 - **Consequences:** All **39** pure-TS domain modules remain 100% free of renderer/DOM imports and `Math.random()`; **105/105** Vitest tests pass; Developed Rank L3 + 4 operational structures + active route overlay + 14-car ambient traffic stays strictly `< 120` steady draw calls (`108` DC Chrome & Firefox, `99` DC Mobile Chrome).
+
+## ADR-016: Self-Hosted Node/PostgreSQL Account & Cloud Save Architecture (`KE-D21`)
+- **Status:** Accepted
+- **Date:** 2026-11-26
+- **Decision:** Introduce a minimal, self-hosted Node.js 24 TypeScript API server under `server/` backed by PostgreSQL (`pg`), Argon2id password hashing (`@node-rs/argon2`), configurable Nodemailer SMTP (`nodemailer`), HttpOnly/SameSite cookie sessions with automatic rotation, session-bound CSRF headers, sliding-window rate limiting, strict `owner_id` save isolation, monotonic revision optimistic concurrency + active-writer session lock + 10-revision recovery history, and zero-loss guest-to-account migration. Keep offline IndexedDB persistence intact via `src/game/cloud/cloudSyncClient.ts` and `src/game/ui/accountModal.ts`.
+- **Consequences:** Zero third-party auth lock-in (no Supabase/Firebase/Auth0), full Phone ↔ Desktop cross-device continuity verified in Playwright + Vitest (`4/4` security & concurrency suites pass), with clean Linux VPS deployment scripts ready under `server/deploy/`.

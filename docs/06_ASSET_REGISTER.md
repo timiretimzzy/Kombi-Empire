@@ -6,8 +6,9 @@ Every runtime dependency, dev dependency, 3D model (31 `.glb` assets + editable 
 | Package | Version (Pinned) | License | Justification |
 | --- | --- | --- | --- |
 | `three` | `0.187.0` | MIT | Approved WebGL 3D renderer, OrthographicCamera, GLTFLoader, RoomEnvironment/PMREMGenerator, AnimationMixer, Raycaster, PCFSoftShadowMap, BufferGeometryUtils (ADR-005) |
-
-*No new runtime or dev npm dependencies were introduced in `KE-D1` or `KE-D1-VR`.*
+| `pg` | `^8.16.0` | MIT | Official self-hosted PostgreSQL client driver for KE-D21 accounts, sessions, cloud saves, and beta feedback (`server/`) |
+| `nodemailer` | `^7.0.0` | MIT-0 | Configurable self-hosted SMTP email delivery for account verification & password reset (`server/src/email.ts`) |
+| `@node-rs/argon2` | `^2.0.2` | MIT | Native Argon2id password hashing (OWASP baseline) for self-hosted player authentication (`server/src/crypto.ts`) |
 
 ## 2. Development & Testing Dependencies
 | Package | Version | License | Justification |

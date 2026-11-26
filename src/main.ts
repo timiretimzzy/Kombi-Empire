@@ -21,6 +21,8 @@ import type { SimSpeed } from './game/simulation/types';
 import { GarageModal, type GarageSlotTab } from './game/ui/garageModal';
 import { GameHud } from './game/ui/hud';
 import { WorldFeedbackOverlay } from './game/ui/worldFeedbackOverlay';
+import { CloudSyncClient } from './game/cloud/cloudSyncClient';
+import { AccountModal } from './game/ui/accountModal';
 
 export interface KombiPerfMetrics {
   fps: number;
@@ -78,6 +80,8 @@ declare global {
       makeStoryDecision: (decisionId: string, choiceId: string) => boolean;
       dismissStoryOnboarding: () => void;
       performAssociationAction: (actionId: AssociationActionId) => boolean;
+      openAccountModal: (tab?: 'account' | 'feedback' | 'register' | 'login') => void;
+      cloudSync: CloudSyncClient;
     };
   }
 }
@@ -88,6 +92,8 @@ class KombiEmpireApp {
   private readonly threeScene: HarareThreeScene;
   private readonly hud: GameHud;
   private readonly garageModal: GarageModal;
+  private readonly accountModal: AccountModal;
+  private readonly cloudSync: CloudSyncClient;
   private readonly audio: HarareAudioEngine;
   private readonly worldFeedback: WorldFeedbackOverlay;
 
@@ -427,7 +433,73 @@ class KombiEmpireApp {
         this.hud.showToast(res.ok ? res.message : (res.error ?? 'Action unavailable'));
         this.forceHudUpdate();
       },
+      onOpenAccount: (tab) => {
+        this.accountModal.open(tab ?? 'account');
+      },
       onSaveGame: () => this.saveGame(true),
+    });
+
+    this.cloudSync = new CloudSyncClient('');
+    this.cloudSync.subscribe((cs) => {
+      const visualState =
+        cs.syncState === 'conflict'
+          ? 'conflict'
+          : cs.syncState === 'syncing'
+            ? 'syncing'
+            : cs.syncState === 'offline' || cs.syncState === 'pending_sync'
+              ? 'offline'
+              : cs.authenticated
+                ? 'synced'
+                : 'guest';
+      const label =
+        cs.syncState === 'conflict'
+          ? 'Conflict!'
+          : cs.authenticated
+            ? cs.user?.displayName.split(' ')[0].slice(0, 11) || 'Cloud'
+            : 'Account';
+      this.hud.setAccountStatusVisual({
+        label,
+        state: visualState,
+        tooltip: cs.statusLabel,
+      });
+    });
+
+    this.accountModal = new AccountModal(hudRoot, this.cloudSync, {
+      getLocalSnapshot: () => createSaveSnapshot(this.engine, 'autosave'),
+      hasMeaningfulLocalProgress: () => {
+        const s = this.engine.getSnapshot();
+        return s.clock.day > 1 || s.fleet.length > 3 || s.company.finances.lifetimeRevenue > 0;
+      },
+      onApplyCloudSnapshot: async (snapshot) => {
+        this.engine.restoreFromState(snapshot);
+        await saveGameToLocalStore(snapshot);
+        await this.refreshSaveSlots();
+        this.selection = { kind: null, id: null };
+        this.followingVehicleId = null;
+        this.hud.setFollowingVehicle(null);
+        this.forceHudUpdate();
+      },
+      onSyncNow: async (forceTakeover = false) => {
+        const snap = createSaveSnapshot(this.engine, 'autosave');
+        await saveGameToLocalStore(snap);
+        const res = await this.cloudSync.uploadCloudSave(snap, { forceTakeover });
+        if (res.ok) {
+          this.hud.showToast(`Cloud save synced (Rev ${res.save.revision})`);
+        } else if (res.conflict) {
+          this.hud.showToast('Cloud save conflict detected — choose how to resolve.');
+        }
+      },
+      onShowToast: (msg) => this.hud.showToast(msg),
+      getFeedbackContext: () => {
+        const s = this.engine.getSnapshot();
+        return {
+          day: s.clock.day,
+          fleetCount: s.fleet.length,
+          cash: Math.round(s.company.finances.cash),
+          reputation: Math.round(s.company.reputation),
+          ownedRoutes: s.routeStates.filter((r) => r.owned).length,
+        };
+      },
     });
 
     this.garageModal = new GarageModal(hudRoot, {
@@ -507,6 +579,36 @@ class KombiEmpireApp {
     this.forceHudUpdate();
     this.lastFrameTime = performance.now();
     requestAnimationFrame(this.frameLoop);
+    void this.initCloudAccountAsync();
+  }
+
+  private async initCloudAccountAsync(): Promise<void> {
+    const params = new URLSearchParams(window.location.search);
+    const verifyToken = params.get('verifyEmailToken');
+    const resetToken = params.get('resetPasswordToken');
+    if (verifyToken) {
+      const res = await this.cloudSync.verifyEmail(verifyToken);
+      this.hud.showToast(res.ok ? res.message : res.error);
+    }
+    const acct = await this.cloudSync.initialize();
+    if (resetToken && !acct.authenticated) {
+      this.accountModal.open('reset');
+    }
+    if (acct.authenticated && acct.cloudSaves.length > 0) {
+      const cloudAuto = acct.cloudSaves.find((s) => s.slotId === 'autosave');
+      if (cloudAuto) {
+        const localSnap = createSaveSnapshot(this.engine, 'autosave');
+        const localFresh = localSnap.clock.day === 1 && localSnap.company.finances.lifetimeRevenue === 0;
+        if (localFresh || cloudAuto.gameDay > localSnap.clock.day) {
+          const downloaded = await this.cloudSync.downloadCloudSave('autosave');
+          if (downloaded.ok) {
+            this.engine.restoreFromState(downloaded.snapshot);
+            await saveGameToLocalStore(downloaded.snapshot);
+            this.forceHudUpdate();
+          }
+        }
+      }
+    }
   }
 
   private async refreshSaveSlots(): Promise<void> {
@@ -532,6 +634,24 @@ class KombiEmpireApp {
       const snapshot = createSaveSnapshot(this.engine, slotId);
       const backend = await saveGameToLocalStore(snapshot);
       await this.refreshSaveSlots();
+
+      const cloudState = this.cloudSync.getState();
+      if (cloudState.authenticated && !cloudState.readOnlyMode) {
+        const cloudRes = await this.cloudSync.uploadCloudSave(snapshot, { forceTakeover: false });
+        if (cloudRes.ok) {
+          if (showFeedback) {
+            this.hud.showToast(
+              `Saved ${slotId} · Day ${snapshot.clock.day} (Local + Cloud Rev ${cloudRes.save.revision})`
+            );
+          }
+          return;
+        }
+        if (cloudRes.conflict) {
+          this.hud.showToast('Cloud conflict detected — open Account to resolve safely.');
+          return;
+        }
+      }
+
       if (showFeedback) {
         this.hud.showToast(
           `Saved ${slotId} · Day ${snapshot.clock.day} (${backend === 'indexeddb' ? 'IndexedDB' : 'Local Storage'})`
@@ -1054,6 +1174,10 @@ class KombiEmpireApp {
         this.forceHudUpdate();
         return res.ok;
       },
+      openAccountModal: (tab) => {
+        this.accountModal.open(tab ?? 'account');
+      },
+      cloudSync: this.cloudSync,
     };
   }
 
