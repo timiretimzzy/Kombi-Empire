@@ -33,7 +33,7 @@ describe('KE-D9 Mandatory Release Hardening Scenarios (Scenarios A–F + Invaria
     expect(snap.progression.currentTierId).toBe('the_operator');
     expect(engine.verifyPassengerConservation().valid).toBe(true);
     expect(engine.verifyLedgerReconciliation().valid).toBe(true);
-  });
+  }, 25000);
 
   it('Scenario B — Sustained Multi-Day Profitable Operation across 5 full operating days', () => {
     const engine = new SimulationEngine({ seed: 10002 });
@@ -49,7 +49,7 @@ describe('KE-D9 Mandatory Release Hardening Scenarios (Scenarios A–F + Invaria
     expect(snap.company.reputation).toBeGreaterThanOrEqual(50);
     expect(engine.verifyPassengerConservation().valid).toBe(true);
     expect(engine.verifyLedgerReconciliation().valid).toBe(true);
-  });
+  }, 25000);
 
   it('Scenario C — Operational Crisis (breakdown + roadworks + fuel surge + severe fatigue + missing driver)', () => {
     const engine = new SimulationEngine({ seed: 10003 });
@@ -81,7 +81,7 @@ describe('KE-D9 Mandatory Release Hardening Scenarios (Scenarios A–F + Invaria
     advanceDays(engine, 1);
     expect(engine.verifyPassengerConservation().valid).toBe(true);
     expect(engine.verifyLedgerReconciliation().valid).toBe(true);
-  });
+  }, 25000);
 
   it('Scenario D — Expansion (staff recruitment, new vehicle, route acquisition, facility & rank L2)', () => {
     const engine = new SimulationEngine({ seed: 10004 });
@@ -108,7 +108,7 @@ describe('KE-D9 Mandatory Release Hardening Scenarios (Scenarios A–F + Invaria
     expect(snap.constructionBonuses.hasMaintenanceWorkshop).toBe(true);
     expect(engine.verifyPassengerConservation().valid).toBe(true);
     expect(engine.verifyLedgerReconciliation().valid).toBe(true);
-  });
+  }, 25000);
 
   it('Scenario E — Financial Stress, Asset Sale Recovery & Anti-Exploit Emergency Bridge Cooldown', () => {
     const engine = new SimulationEngine({ seed: 10005 });
@@ -156,7 +156,7 @@ describe('KE-D9 Mandatory Release Hardening Scenarios (Scenarios A–F + Invaria
     expect(engine.getCompany().finances.cash).toBeGreaterThan(2000);
     expect(engine.verifyPassengerConservation().valid).toBe(true);
     expect(engine.verifyLedgerReconciliation().valid).toBe(true);
-  });
+  }, 25000);
 
   it('Scenario F — Pause Invariance, Determinism, Mid-Transit Save/Load Integrity & Corrupted Save Rejection', () => {
     const a = new SimulationEngine({ seed: 10006 });

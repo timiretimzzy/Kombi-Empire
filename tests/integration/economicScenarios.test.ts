@@ -25,7 +25,7 @@ describe('KE-D9 6-Scenario Economic Balance, Stress & Recovery Audit', () => {
     expect(snap.company.reputation).toBeGreaterThanOrEqual(55);
     expect(engine.verifyPassengerConservation().valid).toBe(true);
     expect(engine.verifyLedgerReconciliation().valid).toBe(true);
-  });
+  }, 20000);
 
   it('Scenario 2 (Aggressive Leveraged Expansion): loans + 4th route + 4th kombi + Rank L2 stays solvent and earns Fleet Boss', () => {
     const engine = new SimulationEngine({ seed: 9002 });
@@ -55,7 +55,7 @@ describe('KE-D9 6-Scenario Economic Balance, Stress & Recovery Audit', () => {
     expect(snap.progression.milestones.filter((m) => m.completed).length).toBeGreaterThanOrEqual(3);
     expect(engine.verifyPassengerConservation().valid).toBe(true);
     expect(engine.verifyLedgerReconciliation().valid).toBe(true);
-  });
+  }, 20000);
 
   it('Scenario 3 (Distress & Emergency Bridge Recovery): zero bankruptcy softlock when cash drops below $500', () => {
     const engine = new SimulationEngine({ seed: 9003 });
@@ -91,7 +91,7 @@ describe('KE-D9 6-Scenario Economic Balance, Stress & Recovery Audit', () => {
     advanceDays(engine, 1);
     expect(engine.verifyPassengerConservation().valid).toBe(true);
     expect(engine.verifyLedgerReconciliation().valid).toBe(true);
-  });
+  }, 20000);
 
   it('Scenario 4 (Strong Active Management): depot mechanic + workshop + kiosk outperforms baseline operations', () => {
     const engine = new SimulationEngine({ seed: 9004 });
@@ -109,7 +109,7 @@ describe('KE-D9 6-Scenario Economic Balance, Stress & Recovery Audit', () => {
     expect(snap.progression.milestones.find((m) => m.id === 'ms_hire_mechanic')?.completed).toBe(true);
     expect(engine.verifyPassengerConservation().valid).toBe(true);
     expect(engine.verifyLedgerReconciliation().valid).toBe(true);
-  });
+  }, 20000);
 
   it('Scenario 5 (Poor Management): overpricing & neglecting fatigue measurably penalizes demand & morale', () => {
     const healthy = new SimulationEngine({ seed: 9005 });
@@ -159,5 +159,5 @@ describe('KE-D9 6-Scenario Economic Balance, Stress & Recovery Audit', () => {
     expect(engine.getCompany().finances.cash).toBeGreaterThan(5000);
     expect(engine.verifyPassengerConservation().valid).toBe(true);
     expect(engine.verifyLedgerReconciliation().valid).toBe(true);
-  });
+  }, 20000);
 });

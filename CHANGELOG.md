@@ -5,6 +5,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added & Verified — Assignments KE-D10, KE-D11 & KE-D12 (Greater Harare Metropolitan World, Six-Month Story Engine, City-Scale Stress Testing & 5-Viewport QA)
+- **Greater Harare Metropolitan World & 3-Tier Off-Screen Simulation (`KE-D10`):**
+  - Expanded Harare into **16 geographically coherent districts** across **4 progressive expansion zones** (`src/game/world/metropolitanHarare.ts`) and **14 commuter corridors** (`src/game/routes/harareRoutes.ts`, preserving all 5 original Zone-1 route IDs).
+  - Implemented the **3-tier off-screen highway transit state machine** (`local_3d | district_lod | offscreen_corridor`) in `engine.ts` and `harareThreeScene.ts` (`offscreen_corridor` culling + `MAX_VISIBLE_LOCAL_3D_KOMBIS = 5` LOD cap), allowing kombis on corridors `> 5 km` to physically exit and re-enter 3D Harare CBD with real highway fuel/wear/ETA and `diff === 0` passenger conservation.
+  - Added the interactive **SVG Greater Harare Metropolitan Map** (`Routes → Metro Map`) with clickable district unlock charters and live moving kombi markers, plus upgraded **City-Scale Fleet Operations** (`All | 3D | Hwy | Alerts`) in `hud.ts`.
+- **Six-Month Harare Story Engine, Cast & Save Schema V9 (`KE-D11`):**
+  - Built pure-TS narrative domain (`src/game/story/{types,characters,chapters,storyEngine}.ts`) with **8 original Harare characters**, `-100..+100` persistent relationships, remembered decision notes, **6 monthly story chapters** bound to real simulation objectives, meaningful trade-off decisions, and **Track C story-driven district unlocks**.
+  - Added non-blocking dismissible **Onboarding / Chapter Tracker Pill** (`#hud-story-pill`), dedicated **`Story` drawer (`Chapter | Cast | Chronicle`)**, and **Save Schema V9** (`V1..V8 → V9` lossless migration in `serializer.ts` & `storage.ts`).
+- **City-Scale Scalability, Hot-Path Optimization & 5-Viewport Visual QA (`KE-D12`):**
+  - Added `metropolitanScalability.test.ts` stress-testing **10, 25, 50, and 100 active kombis** simultaneously (`diff === 0` passenger conservation & ledger reconciliation, `~19 ms/tick` at 100 vehicles after O(V) `Map`-indexed crew optimization in `staffManager.ts` & `engine.ts`).
+  - Fixed mobile/tablet `.save-toast` pointer-event interception (`style.css`), `purchaseNewVehicle()` metropolitan initialization (`garage.ts`), and responsive `360×800` / `820×1180` layout polish.
+  - Verified **102 / 102 Vitest tests passing across 26 files**, **0 renderer/DOM leaks and 0 `Math.random()` across 36 domain files**, and cross-browser Playwright verification across Desktop Chrome, Desktop Firefox & Mobile Chrome (**`103 DC`** at 25 active kombis — strictly `< 120` DC) across all 5 viewports (`1280×720`, `1920×1080`, `820×1180`, `390×844`, `360×800`).
+  - Published [KE-D10_SESSION_REPORT.md](file:///c:/Users/TIMIRE/Desktop/KOMBI%20EMPIRE/docs/reports/KE-D10_SESSION_REPORT.md), [KE-D11_SESSION_REPORT.md](file:///c:/Users/TIMIRE/Desktop/KOMBI%20EMPIRE/docs/reports/KE-D11_SESSION_REPORT.md), [KE-D12_SESSION_REPORT.md](file:///c:/Users/TIMIRE/Desktop/KOMBI%20EMPIRE/docs/reports/KE-D12_SESSION_REPORT.md), and [MASTER_REVIEW_REPORT_KE_D9_TO_D12.md](file:///c:/Users/TIMIRE/Desktop/KOMBI%20EMPIRE/docs/reports/MASTER_REVIEW_REPORT_KE_D9_TO_D12.md).
+
 ### Verified & Fixed — Assignment KE-D9 (Final QA, 6-Scenario Economic Audit & Cross-Browser Stabilization)
 - **6-Scenario Economic Balance & Recovery Suite (`tests/integration/economicScenarios.test.ts`):**
   - Verified Conservative Starter, Aggressive Leveraged Expansion, Financial Distress & Emergency Bridge Recovery, Strong Active Management, Poor Management, and Crisis Recovery (`83/83` Vitest tests passing across `20/20` files; `0` simulation-independence leaks; `0` `Math.random()` calls).

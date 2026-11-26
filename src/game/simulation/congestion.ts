@@ -109,6 +109,8 @@ export function computeNetworkCongestion(params: {
   // 1. Count active fleet vehicles occupying each road segment and each corridor
   const segCounts = new Map<string, number>();
   const corridorVehicleCounts = new Map<string, number>();
+  const routeById = new Map<string, RouteDefinition>();
+  for (const r of routes) routeById.set(r.id, r);
   let boardingAtRankCount = 0;
 
   for (const v of fleet) {
@@ -116,7 +118,7 @@ export function computeNetworkCongestion(params: {
       boardingAtRankCount += 1;
     }
     if (v.status !== 'in_transit' || v.awaitingDispatch) continue;
-    const route = routes.find((r) => r.id === v.assignedRouteId);
+    const route = routeById.get(v.assignedRouteId);
     if (!route) continue;
     corridorVehicleCounts.set(
       route.id,

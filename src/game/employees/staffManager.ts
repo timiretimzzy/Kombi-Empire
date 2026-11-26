@@ -507,17 +507,25 @@ export function computeVehicleCrewEffects(params: {
   vehicle: FleetVehicle;
   employees: readonly Employee[];
   period: TimePeriod;
+  employeeById?: ReadonlyMap<string, Employee>;
+  activeMechanicsOverride?: readonly Employee[];
 }): VehicleCrewEffects {
-  const { vehicle, employees, period } = params;
+  const { vehicle, employees, period, employeeById, activeMechanicsOverride } = params;
   const driver = vehicle.driverId
-    ? employees.find((e) => e.id === vehicle.driverId)
+    ? employeeById
+      ? employeeById.get(vehicle.driverId)
+      : employees.find((e) => e.id === vehicle.driverId)
     : undefined;
   const conductor = vehicle.conductorId
-    ? employees.find((e) => e.id === vehicle.conductorId)
+    ? employeeById
+      ? employeeById.get(vehicle.conductorId)
+      : employees.find((e) => e.id === vehicle.conductorId)
     : undefined;
-  const activeMechanics = employees.filter(
-    (e) => e.role === 'mechanic' && e.status !== 'suspended' && e.status !== 'off_shift'
-  );
+  const activeMechanics =
+    activeMechanicsOverride ??
+    employees.filter(
+      (e) => e.role === 'mechanic' && e.status !== 'suspended' && e.status !== 'off_shift'
+    );
 
   const hasActiveDriver = Boolean(
     driver && driver.status !== 'suspended'

@@ -94,3 +94,13 @@
 - **Date:** 2026-11-25
 - **Decision:** Implement 5 entrepreneurial tiers (`Hustler` → `Transport Magnate`) and 7 gameplay milestones under `src/game/progression/progressionEngine.ts` integrated with credit limits and ledger-reconciled grants, persisted via Save Schema V8 with V1–V7 migrations. See [ADR-012_KE_D7_PROGRESSION_SYSTEM.md](file:///c:/Users/TIMIRE/Desktop/KOMBI%20EMPIRE/docs/architecture/ADR-012_KE_D7_PROGRESSION_SYSTEM.md).
 - **Consequences:** Clear long-term tycoon motivation with zero DOM/Three.js coupling and `76/76` passing Vitest tests.
+
+## ADR-013: Greater Harare 16-District World & 3-Tier Off-Screen Highway Simulation (`KE-D10`)
+- **Status:** Accepted (Full detail in [ADR-013_METROPOLITAN_OFFSCREEN_SIMULATION.md](file:///c:/Users/TIMIRE/Desktop/KOMBI%20EMPIRE/docs/architecture/ADR-013_METROPOLITAN_OFFSCREEN_SIMULATION.md))
+- **Decision:** Model Greater Harare as 16 geographically oriented districts across 4 progressive zones and 14 corridors while simulating kombis on corridors `> 5 km` through a deterministic 3-tier state machine (`local_3d | district_lod | offscreen_corridor`) with perimeter portal exit/re-entry, `mesh.visible = false` off-screen culling, and `MAX_VISIBLE_LOCAL_3D_KOMBIS = 5`.
+- **Consequences:** Supports 25–100 simultaneous kombis at `< 120` WebGL steady draw calls (`103 DC` measured at 25 kombis on Desktop Chrome) and `~19 ms/tick` at 100 kombis with `diff === 0` passenger conservation and `diff === 0` ledger reconciliation.
+
+## ADR-014: Data-Driven Six-Month Story Engine & Save Schema V9 (`KE-D11`)
+- **Status:** Accepted (Full detail in [ADR-014_DATA_DRIVEN_NARRATIVE_ENGINE.md](file:///c:/Users/TIMIRE/Desktop/KOMBI%20EMPIRE/docs/architecture/ADR-014_DATA_DRIVEN_NARRATIVE_ENGINE.md))
+- **Decision:** Implement the 6-month narrative arc, 8 original Harare characters, persistent `-100..+100` relationships, remembered decision logs, and Track C story-driven district unlocks purely in `src/game/story/` (zero UI/renderer imports) and persist via `SAVE_SCHEMA_VERSION = 9` with lossless `V1..V8 → V9` migrations.
+- **Consequences:** Full deterministic narrative progression verifiable headlessly in Vitest (`102/102` tests passing) and seamlessly bound to real metropolitan expansion.
