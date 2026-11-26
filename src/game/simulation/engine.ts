@@ -1437,7 +1437,9 @@ export class SimulationEngine {
     const vehicle = this.getVehicleById(vehicleId);
     if (!vehicle) return { ok: false, error: 'Vehicle not found.' };
 
-    const cost = computeRefuelCost(vehicle, this.company.finances.fuelPricePerLitre);
+    const bonuses = this.getConstructionBonuses();
+    const rawCost = computeRefuelCost(vehicle, this.company.finances.fuelPricePerLitre);
+    const cost = roundCurrency(rawCost * (1 - bonuses.fuelDiscountRatio));
     if (cost <= 0) {
       return { ok: false, error: `${vehicle.name} fuel tank is already full.` };
     }
@@ -2433,14 +2435,16 @@ export class SimulationEngine {
     derived: ReturnType<typeof computeEffectiveVehicleStats>,
     crew: VehicleCrewEffects
   ): void {
+    const bonuses = this.getConstructionBonuses();
     const legDistanceKm = route.distanceKm * 0.5;
     const effectiveConsumption = derived.fuelConsumptionLPerKm * crew.fuelMultiplier;
     const fuelLitresUsed = legDistanceKm * effectiveConsumption;
-    const fuelCost = calculateFuelCost(
+    const rawFuelCost = calculateFuelCost(
       legDistanceKm,
       effectiveConsumption,
       this.company.finances.fuelPricePerLitre
     );
+    const fuelCost = roundCurrency(rawFuelCost * (1 - bonuses.fuelDiscountRatio));
 
     vehicle.odometerKm = roundCurrency(vehicle.odometerKm + legDistanceKm);
     vehicle.fuelLevelLitres = Math.max(
@@ -2454,7 +2458,11 @@ export class SimulationEngine {
       35,
       roundCurrency(
         vehicle.condition -
-          0.18 * (1.2 - vehicle.reliability) * derived.wearMultiplier * crew.wearMultiplier
+          0.18 *
+            (1.2 - vehicle.reliability) *
+            derived.wearMultiplier *
+            crew.wearMultiplier *
+            (1 - bonuses.wearReductionRatio)
       )
     );
 
@@ -2499,6 +2507,19 @@ export class SimulationEngine {
     const totalMaintAll = roundCurrency(totalMaint + bonuses.totalDailyMaintenance);
     const totalRankFeesAll = roundCurrency(totalRankFees + rankMaint);
     const passiveRev = bonuses.dailyPassiveRevenue;
+
+    if (bonuses.dailyReputationPolish > 0) {
+      this.company.reputation = Math.min(
+        100,
+        roundCurrency(this.company.reputation + bonuses.dailyReputationPolish)
+      );
+    }
+    if (bonuses.crewMoraleDailyBonus > 0) {
+      for (const emp of this.employees) {
+        emp.morale = Math.min(100, roundCurrency(emp.morale + bonuses.crewMoraleDailyBonus));
+        emp.fatigue = Math.max(0, roundCurrency(emp.fatigue - bonuses.crewMoraleDailyBonus * 1.5));
+      }
+    }
 
     if (passiveRev > 0) {
       this.applyCashChange('passive_revenue', passiveRev, `Day ${settledDay} kiosk & stall rent`);

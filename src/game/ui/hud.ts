@@ -1226,15 +1226,22 @@ export class GameHud {
     } else if (this.activeTab === 'build') {
       const structures = getBuildableStructures();
       const cash = snapshot.company.finances.cash;
+      const bBonuses = computeConstructionBonuses(snapshot.placedStructures);
       this.drawerEl.innerHTML = `
         <div class="panel-header">
           <div>
-            <h3>Harare Construction</h3>
-            <span class="panel-sub">Build Workshops, Shelters, Kiosks &amp; Offices</span>
+            <h3>Harare Empire Construction</h3>
+            <span class="panel-sub">${snapshot.placedStructures.length} Built · Fuel -${Math.round(bBonuses.fuelDiscountRatio * 100)}% · Repair -${Math.round(bBonuses.repairDiscountRatio * 100)}%</span>
           </div>
           <button class="close-btn" data-close-drawer aria-label="Close">×</button>
         </div>
         <div class="panel-body">
+          <div class="city-transport-strip" data-testid="empire-build-bonuses">
+            <div><span>Fuel Save</span><strong class="pos">-${Math.round(bBonuses.fuelDiscountRatio * 100)}%</strong></div>
+            <div><span>Repair Save</span><strong class="pos">-${Math.round(bBonuses.repairDiscountRatio * 100)}%</strong></div>
+            <div><span>Wear Cut</span><strong class="pos">-${Math.round(bBonuses.wearReductionRatio * 100)}%</strong></div>
+            <div><span>Kiosk Rent</span><strong class="pos">+$${bBonuses.dailyPassiveRevenue}/d</strong></div>
+          </div>
           <div class="drawer-list">
             ${structures
               .map((def) => {

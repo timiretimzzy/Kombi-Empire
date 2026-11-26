@@ -111,4 +111,28 @@ describe('KE-D1 World Construction, Collision Validation & Rank Progression', ()
     const u4 = engine.upgradeCentralRank();
     expect(u4.ok).toBe(false);
   });
+
+  it('KE-D16: builds Bulk Fuel Bowser, Wash Bay & Crew Lounge with real fuel, wear & morale bonuses', () => {
+    const engine = new SimulationEngine({ seed: 1616 });
+    const builtBowser = engine.constructStructure('fuel_bowser', 9, 10, 0);
+    const builtWash = engine.constructStructure('wash_bay', 11, 10, 0);
+    const builtLounge = engine.constructStructure('crew_lounge', 9, 11, 0);
+    expect(builtBowser.ok && builtWash.ok && builtLounge.ok).toBe(true);
+
+    engine.setSpeed(4);
+    for (let i = 0; i < 60; i += 1) engine.tick(0.2);
+
+    const bonuses = engine.getConstructionBonuses();
+    expect(bonuses.fuelDiscountRatio).toBe(0.14);
+    expect(bonuses.wearReductionRatio).toBe(0.1);
+    expect(bonuses.crewMoraleDailyBonus).toBe(4);
+    expect(bonuses.dailyReputationPolish).toBe(1.2);
+
+    // Upgrade Fuel Bowser to L2 (-24% fuel discount)
+    if (builtBowser.ok && builtBowser.data) {
+      const up = engine.upgradePlacedStructure(builtBowser.data.instanceId);
+      expect(up.ok).toBe(true);
+      expect(engine.getConstructionBonuses().fuelDiscountRatio).toBe(0.24);
+    }
+  });
 });

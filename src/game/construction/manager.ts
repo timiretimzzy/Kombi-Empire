@@ -41,6 +41,10 @@ export interface ConstructionAggregateBonuses {
   extraBoardingSpeed: number;
   dailyPassiveRevenue: number;
   repairDiscountRatio: number;
+  fuelDiscountRatio: number;
+  wearReductionRatio: number;
+  crewMoraleDailyBonus: number;
+  dailyReputationPolish: number;
   extraFleetParking: number;
   totalDailyMaintenance: number;
   hasMaintenanceWorkshop: boolean;
@@ -264,6 +268,10 @@ export function computeConstructionBonuses(
   let extraBoardingSpeed = 0;
   let dailyPassiveRevenue = 0;
   let repairDiscountRatio = 0;
+  let fuelDiscountRatio = 0;
+  let wearReductionRatio = 0;
+  let crewMoraleDailyBonus = 0;
+  let dailyReputationPolish = 0;
   let extraFleetParking = 0;
   let totalDailyMaintenance = 0;
   let hasMaintenanceWorkshop = false;
@@ -283,10 +291,20 @@ export function computeConstructionBonuses(
       repairDiscountRatio,
       lvlSpec.repairDiscountRatio ?? 0
     );
+    fuelDiscountRatio = Math.max(
+      fuelDiscountRatio,
+      lvlSpec.fuelDiscountRatio ?? 0
+    );
+    wearReductionRatio = Math.max(
+      wearReductionRatio,
+      lvlSpec.wearReductionRatio ?? 0
+    );
+    crewMoraleDailyBonus += lvlSpec.crewMoraleDailyBonus ?? 0;
+    dailyReputationPolish += lvlSpec.dailyReputationPolish ?? 0;
     extraFleetParking += lvlSpec.fleetParkingBonus ?? 0;
     totalDailyMaintenance += lvlSpec.dailyMaintenance;
 
-    if (inst.structureId === 'maintenance_workshop') {
+    if (inst.structureId === 'maintenance_workshop' || inst.structureId === 'depot_hub') {
       hasMaintenanceWorkshop = true;
     }
   }
@@ -296,6 +314,10 @@ export function computeConstructionBonuses(
     extraBoardingSpeed: Number(extraBoardingSpeed.toFixed(3)),
     dailyPassiveRevenue: roundCurrency(dailyPassiveRevenue),
     repairDiscountRatio: Math.min(0.5, repairDiscountRatio),
+    fuelDiscountRatio: Math.min(0.35, fuelDiscountRatio),
+    wearReductionRatio: Math.min(0.3, wearReductionRatio),
+    crewMoraleDailyBonus: Math.min(12, crewMoraleDailyBonus),
+    dailyReputationPolish: Number(Math.min(4, dailyReputationPolish).toFixed(2)),
     extraFleetParking,
     totalDailyMaintenance: roundCurrency(totalDailyMaintenance),
     hasMaintenanceWorkshop,
