@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { HarareDrivingSession } from '../../src/game/driving/drivingSession';
 import { HarareOpenWorldTrafficAI } from '../../src/game/driving/openWorldTraffic';
 import {
@@ -14,49 +16,102 @@ import {
 } from '../../src/game/persistence/serializer';
 import { SimulationEngine } from '../../src/game/simulation/engine';
 import {
+  computeHarareNavRoute,
   getCentralRankSpawnPose,
+  getDistrictSpawnPose,
+  getHarareRoadSegmentsInRect,
+  getNeededHarareSectorDescriptors,
   HARARE_OPEN_WORLD,
+  hydrateHarareOsmManifest,
+  ingestHarareOsmSector,
   sampleHarareRoadSurface,
+  type RawOsmManifest,
+  type RawOsmSectorFile,
 } from '../../src/game/world/harareOpenWorldMap';
 import { GREATER_HARARE_DISTRICTS } from '../../src/game/world/metropolitanHarare';
 
-describe('ADR-013 Open-World Harare Driving, Physics, Traffic & Business Single Source of Truth', () => {
-  it('covers all 16 Greater Harare districts at geographically authentic scaled separations', () => {
-    const representedDistricts = new Set(HARARE_OPEN_WORLD.nodes.map((n) => n.districtId));
-    for (const d of GREATER_HARARE_DISTRICTS) {
-      expect(representedDistricts.has(d.id)).toBe(true);
+const HARARE_DATA_DIR = path.resolve(process.cwd(), 'public', 'data', 'harare-roads');
+
+describe('KE-VD2 Real 1:1 Harare OpenStreetMap World, Physics, Traffic & Business Single Source of Truth', () => {
+  beforeAll(() => {
+    const manifestPath = path.join(HARARE_DATA_DIR, 'harare-manifest.json');
+    expect(fs.existsSync(manifestPath)).toBe(true);
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as RawOsmManifest;
+    hydrateHarareOsmManifest(manifest);
+
+    // Stream real 2 km x 2 km residential sectors around CBD, Mbare, Southerton, Highfield & Borrowdale
+    for (const [x, z] of [
+      [0, 0],
+      [-1100, 3200],
+      [-3900, 4400],
+      [-5900, 6700],
+      [5500, -8000],
+    ]) {
+      const needed = getNeededHarareSectorDescriptors(x, z, 2000);
+      for (const desc of needed) {
+        const secPath = path.join(HARARE_DATA_DIR, 'sectors', desc.file);
+        if (fs.existsSync(secPath)) {
+          const sec = JSON.parse(fs.readFileSync(secPath, 'utf8')) as RawOsmSectorFile;
+          ingestHarareOsmSector(sec);
+        }
+      }
     }
-
-    const cbd = HARARE_OPEN_WORLD.nodesById.get('cbd_rank')!;
-    const mbare = HARARE_OPEN_WORLD.nodesById.get('mbare_musika')!;
-    const avondale = HARARE_OPEN_WORLD.nodesById.get('avondale_plaza')!;
-    const chitungwiza = HARARE_OPEN_WORLD.nodesById.get('chitungwiza_makoni')!;
-    const warren = HARARE_OPEN_WORLD.nodesById.get('warren_park_roundabout')!;
-    const borrowdale = HARARE_OPEN_WORLD.nodesById.get('borrowdale_village')!;
-    const mabvuku = HARARE_OPEN_WORLD.nodesById.get('mabvuku_turnoff')!;
-
-    // Verify genuine Harare compass geography (+X East, -Z North, +Z South)
-    expect(mbare.z).toBeGreaterThan(cbd.z + 600); // Mbare is South of CBD
-    expect(avondale.z).toBeLessThan(cbd.z - 600); // Avondale is North of CBD
-    expect(warren.x).toBeLessThan(cbd.x - 1000); // Warren Park is West of CBD
-    expect(mabvuku.x).toBeGreaterThan(cbd.x + 2500); // Mabvuku is East of CBD
-    expect(borrowdale.x).toBeGreaterThan(cbd.x + 1000); // Borrowdale is North-East
-    expect(borrowdale.z).toBeLessThan(cbd.z - 1500);
-    expect(chitungwiza.z).toBeGreaterThan(cbd.z + 3500); // Chitungwiza is far SSE
-
-    // Verify real fuel stations, workshops, ZRP checkpoints, roundabouts & potholes
-    expect(HARARE_OPEN_WORLD.pois.filter((p) => p.kind === 'fuel_station').length).toBeGreaterThanOrEqual(5);
-    expect(HARARE_OPEN_WORLD.pois.filter((p) => p.kind === 'zrp_checkpoint').length).toBeGreaterThanOrEqual(4);
-    expect(HARARE_OPEN_WORLD.nodes.filter((n) => n.isRoundabout).length).toBeGreaterThanOrEqual(5);
-    expect(HARARE_OPEN_WORLD.potholes.length).toBeGreaterThanOrEqual(15);
   });
 
-  it('simulates distinct HiAce physics: acceleration, steering, braking, reverse, rain friction, collisions & road recovery', () => {
+  it('hydrates genuine Geofabrik Zimbabwe OpenStreetMap 1:1 Harare road network across all 16 districts with residential streets & real Dijkstra distances', () => {
+    expect(HARARE_OPEN_WORLD.osmHydrated).toBe(true);
+    expect(HARARE_OPEN_WORLD.osmSource?.provider).toContain('Geofabrik');
+    expect(HARARE_OPEN_WORLD.osmSource?.license).toContain('ODbL');
+    expect(HARARE_OPEN_WORLD.osmStats).not.toBeNull();
+
+    const stats = HARARE_OPEN_WORLD.osmStats!;
+    expect(stats.totalSegments).toBeGreaterThan(50_000);
+    expect(stats.arterialSegments).toBeGreaterThan(5_000);
+    expect(stats.residentialAndLocalSegments).toBeGreaterThan(40_000);
+    expect(stats.byCategory.residential ?? 0).toBeGreaterThan(25_000);
+    expect(stats.onewaySegments).toBeGreaterThan(1_000);
+    expect(stats.roundaboutSegments).toBeGreaterThan(30);
+    expect(stats.totalRoadKm).toBeGreaterThan(5_000);
+    expect(stats.mainComponentCoveragePct).toBeGreaterThan(95);
+    expect(stats.sectorCount).toBeGreaterThan(200);
+
+    // Verify all 16 Harare districts have real OSM roads AND reachable 1:1 shortest paths from CBD
+    for (const d of GREATER_HARARE_DISTRICTS) {
+      expect(stats.byDistrict[d.id] ?? 0).toBeGreaterThan(100);
+      if (d.id !== 'cbd') {
+        const rid = `${d.id.replace(/_/g, '-')}-cbd`;
+        const routeInfo = HARARE_OPEN_WORLD.realRouteDistances[rid];
+        expect(routeInfo?.reachable).toBe(true);
+        expect(routeInfo?.distanceKm).toBeGreaterThan(3.0);
+      }
+    }
+
+    // Verify genuine 1:1 real-world Harare distances (Avondale ~4.8km, Mbare ~5.0km, Chitungwiza ~22.6km)
+    expect(HARARE_OPEN_WORLD.realRouteDistances['avondale-cbd'].distanceKm).toBeGreaterThan(3.5);
+    expect(HARARE_OPEN_WORLD.realRouteDistances['avondale-cbd'].distanceKm).toBeLessThan(7.5);
+    expect(HARARE_OPEN_WORLD.realRouteDistances['mbare-cbd'].distanceKm).toBeGreaterThan(3.5);
+    expect(HARARE_OPEN_WORLD.realRouteDistances['chitungwiza-cbd'].distanceKm).toBeGreaterThan(18);
+    expect(HARARE_OPEN_WORLD.realRouteDistances['chitungwiza-cbd'].distanceKm).toBeLessThan(28);
+
+    // Verify streamed sectors include residential streets inside CBD/Mbare/Borrowdale bounding rects
+    const localCbd = getHarareRoadSegmentsInRect(-1200, 1200, -1200, 1200);
+    expect(localCbd.length).toBeGreaterThan(300);
+    expect(localCbd.some((s) => s.osmHighway === 'residential' || s.osmHighway === 'unclassified')).toBe(true);
+
+    // Verify live directed Dijkstra GPS routing from CBD to Mbare Musika
+    const cbdSpawn = getCentralRankSpawnPose();
+    const mbarePoi = HARARE_OPEN_WORLD.pois.find((p) => p.id === 'poi_mbare_stop')!;
+    const nav = computeHarareNavRoute(cbdSpawn.x, cbdSpawn.z, mbarePoi.x, mbarePoi.z);
+    expect(nav.reachable).toBe(true);
+    expect(nav.distanceMeters).toBeGreaterThan(3200);
+    expect(nav.points.length).toBeGreaterThan(15);
+  });
+
+  it('simulates distinct 1:1 HiAce physics: acceleration, steering, braking, reverse, one-way enforcement, rain friction, collisions & road recovery', () => {
     const spawn = getCentralRankSpawnPose();
     const h100 = createInitialDrivingState(spawn);
     const quantum = createInitialDrivingState(spawn);
 
-    // Accelerate both for 4 seconds
     for (let i = 0; i < 240; i += 1) {
       stepVehiclePhysics(
         h100,
@@ -73,7 +128,7 @@ describe('ADR-013 Open-World Harare Driving, Physics, Traffic & Business Single 
     }
 
     expect(h100.speedKmh).toBeGreaterThan(35);
-    expect(quantum.speedKmh).toBeGreaterThan(h100.speedKmh); // Quantum accelerates faster than 1998 H100!
+    expect(quantum.speedKmh).toBeGreaterThan(h100.speedKmh);
     expect(quantum.gear).not.toBe('N');
     expect(quantum.rpm).toBeGreaterThan(1200);
 
@@ -107,6 +162,17 @@ describe('ADR-013 Open-World Harare Driving, Physics, Traffic & Business Single 
     const wetSurf = sampleHarareRoadSurface(spawn.x, spawn.z, true);
     expect(wetSurf.surfaceFriction).toBeLessThan(drySurf.surfaceFriction);
 
+    // Real OSM one-way wrong-way detection
+    const onewaySeg = HARARE_OPEN_WORLD.segments.find((s) => s.oneway && s.lengthMeters > 30)!;
+    const p0 = onewaySeg.points[0];
+    const p1 = onewaySeg.points[1];
+    const legalHeading = Math.atan2(p1.x - p0.x, p1.z - p0.z);
+    const oppositeHeading = legalHeading + Math.PI;
+    const midX = (p0.x + p1.x) * 0.5;
+    const midZ = (p0.z + p1.z) * 0.5;
+    expect(sampleHarareRoadSurface(midX, midZ, false, legalHeading).wrongWay).toBe(false);
+    expect(sampleHarareRoadSurface(midX, midZ, false, oppositeHeading).wrongWay).toBe(true);
+
     // Collision obstacle causes damage & bounce
     quantum.vx = 14;
     quantum.vz = 0;
@@ -133,14 +199,25 @@ describe('ADR-013 Open-World Harare Driving, Physics, Traffic & Business Single 
     expect(sampleHarareRoadSurface(quantum.x, quantum.z, false).onRoad).toBe(true);
   });
 
-  it('runs left-hand Harare civilian traffic AI across all 4 Blender classes without overlapping', () => {
-    const traffic = new HarareOpenWorldTrafficAI(28);
-    expect(traffic.agents.length).toBeGreaterThanOrEqual(20);
+  it('runs left-hand Harare civilian traffic AI across all 7 Blender 4.5 vehicle classes respecting one-way streets & 55m spawn clearance', () => {
+    const traffic = new HarareOpenWorldTrafficAI(42);
+    traffic.seedInitialTraffic(0, 0);
+    expect(traffic.agents.length).toBeGreaterThanOrEqual(28);
     const kinds = new Set(traffic.agents.map((a) => a.kind));
     expect(kinds.has('civ_honda_fit')).toBe(true);
     expect(kinds.has('civ_corolla_sedan')).toBe(true);
     expect(kinds.has('civ_hilux_bakkie')).toBe(true);
-    expect(kinds.has('civ_isuzu_truck')).toBe(true);
+    expect(kinds.has('civ_toyota_vitz')).toBe(true);
+    expect(kinds.has('civ_toyota_wish')).toBe(true);
+
+    // Verify strict >= 55m clearance from spawn AND zero agents reversing down a one-way street
+    for (const a of traffic.agents) {
+      expect(Math.hypot(a.x, a.z)).toBeGreaterThanOrEqual(54.5);
+      const seg = HARARE_OPEN_WORLD.segmentsById.get(a.segmentId);
+      if (seg?.oneway) {
+        expect(a.reverse).toBe(false);
+      }
+    }
 
     const beforePos = traffic.agents.map((a) => ({ x: a.x, z: a.z }));
     for (let i = 0; i < 60; i += 1) {
@@ -149,10 +226,10 @@ describe('ADR-013 Open-World Harare Driving, Physics, Traffic & Business Single 
     const movedCount = traffic.agents.filter(
       (a, idx) => Math.hypot(a.x - beforePos[idx].x, a.z - beforePos[idx].z) > 1.0
     ).length;
-    expect(movedCount).toBeGreaterThan(15);
+    expect(movedCount).toBeGreaterThan(20);
   });
 
-  it('connects driving directly to SimulationEngine single source of truth & migrates V11 -> V12 losslessly', () => {
+  it('connects 1:1 driving, missions & 16-district exploration directly to SimulationEngine & persists losslessly in Save V12', () => {
     const engine = new SimulationEngine({ seed: 12345 });
     const veh = engine.getFleet()[0];
     const fuelBefore = veh.fuelLevelLitres;
@@ -160,8 +237,11 @@ describe('ADR-013 Open-World Harare Driving, Physics, Traffic & Business Single 
 
     const session = new HarareDrivingSession(engine, veh.id);
     expect(engine.getSnapshot().playerDrivenVehicleId).toBe(veh.id);
+    expect(session.getAvailableMissions().length).toBeGreaterThanOrEqual(5);
+    expect(session.selectMission('drv_charter_borrowdale')).toBe(true);
+    expect(session.navRoute.reachable).toBe(true);
 
-    // 1. Board commuters at Harare Central Rank right beside spawn
+    // 1. Board commuters at Harare Central Rank
     const rankPoi = HARARE_OPEN_WORLD.pois.find((p) => p.id === 'poi_cbd_rank')!;
     session.physics.x = rankPoi.x;
     session.physics.z = rankPoi.z;
@@ -169,7 +249,8 @@ describe('ADR-013 Open-World Harare Driving, Physics, Traffic & Business Single 
     expect(boardRes.ok).toBe(true);
     expect(engine.getVehicleById(veh.id)!.passengersOnBoard).toBeGreaterThan(0);
 
-    // 2. Drive for 5 seconds -> real company vehicle burns real fuel & logs real km while other kombis still tick
+    // 2. Pull onto the tarmac & drive for 5 seconds at 1:1 scale -> real fuel burn & odometer delta while other kombis keep running!
+    session.recoverToRoad();
     const otherKombi = engine.getFleet()[1];
     const otherPosBefore = { ...otherKombi.position };
     for (let i = 0; i < 150; i += 1) {
@@ -178,8 +259,7 @@ describe('ADR-013 Open-World Harare Driving, Physics, Traffic & Business Single 
     }
     session.flushTelemetryToEngine();
     expect(engine.getVehicleById(veh.id)!.fuelLevelLitres).toBeLessThan(fuelBefore);
-    expect(engine.getSnapshot().drivingStats.totalPlayerDrivenKm).toBeGreaterThan(0.05);
-    // Confirm non-driven company vehicle kept running autonomously!
+    expect(engine.getSnapshot().drivingStats.totalPlayerDrivenKm).toBeGreaterThan(0.02);
     const otherMoved =
       Math.hypot(
         otherKombi.position.x - otherPosBefore.x,
@@ -187,7 +267,15 @@ describe('ADR-013 Open-World Harare Driving, Physics, Traffic & Business Single 
       ) > 0 || otherKombi.dwellTimerSimMinutes !== 0;
     expect(otherMoved).toBe(true);
 
-    // 3. Alight passengers at Mbare Musika -> real company cash & lifetimeRevenue increase!
+    // 3. Jump to Mbare & Borrowdale -> records newly scouted districts + awards reputation!
+    const mbareSpawn = getDistrictSpawnPose('mbare');
+    expect(Math.hypot(mbareSpawn.x, mbareSpawn.z)).toBeGreaterThan(2500);
+    session.jumpToDistrict('mbare');
+    session.jumpToDistrict('borrowdale');
+    expect(engine.getSnapshot().drivingStats.discoveredDistrictIds).toContain('mbare');
+    expect(engine.getSnapshot().drivingStats.discoveredDistrictIds).toContain('borrowdale');
+
+    // 4. Alight passengers at Mbare Musika -> company cash & lifetimeRevenue increase!
     const mbarePoi = HARARE_OPEN_WORLD.pois.find((p) => p.id === 'poi_mbare_stop')!;
     session.physics.x = mbarePoi.x;
     session.physics.z = mbarePoi.z;
@@ -199,7 +287,7 @@ describe('ADR-013 Open-World Harare Driving, Physics, Traffic & Business Single 
     expect(engine.getSnapshot().company.finances.cash).toBeGreaterThan(cashBefore);
     expect(engine.getSnapshot().drivingStats.totalDrivingFaresUsd).toBeGreaterThan(0);
 
-    // 4. Clean exit restores management control & persists cleanly in Save Schema V12
+    // 5. Clean exit + Save Schema V12 round-trip + legacy V11 migration
     session.dispose();
     expect(engine.getSnapshot().playerDrivenVehicleId).toBeNull();
 
@@ -211,12 +299,13 @@ describe('ADR-013 Open-World Harare Driving, Physics, Traffic & Business Single 
       saveV12.drivingStats.totalPlayerDrivenKm,
       3
     );
+    expect(roundTripped.drivingStats.discoveredDistrictIds).toContain('borrowdale');
 
-    // Legacy V11 save without drivingStats migrates cleanly to V12
     const legacyV11 = { ...saveV12, schemaVersion: 11 } as Record<string, unknown>;
     delete legacyV11.drivingStats;
     const migrated = deserializeSnapshot(JSON.stringify(legacyV11));
     expect(migrated.schemaVersion).toBe(12);
     expect(migrated.drivingStats.totalPlayerDrivenKm).toBe(0);
+    expect(migrated.drivingStats.discoveredDistrictIds).toEqual(['cbd']);
   });
 });

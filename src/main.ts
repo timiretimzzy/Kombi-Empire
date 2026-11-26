@@ -26,9 +26,12 @@ import { DrivingInputController } from './game/driving/drivingInput';
 import { HarareDrivingSession } from './game/driving/drivingSession';
 import type { DrivingControlInput } from './game/driving/vehiclePhysics';
 import {
+  ensureHarareOsmManifestLoaded,
   HarareDrivingScene,
+  streamHarareOsmSectorsAround,
   type DrivingCameraMode,
 } from './game/rendering/three/driving/harareDrivingScene';
+import { HARARE_OPEN_WORLD } from './game/world/harareOpenWorldMap';
 import { AccountModal } from './game/ui/accountModal';
 import { DrivingHud } from './game/ui/drivingHud';
 
@@ -90,7 +93,7 @@ declare global {
       performAssociationAction: (actionId: AssociationActionId) => boolean;
       openAccountModal: (tab?: 'account' | 'feedback' | 'register' | 'login') => void;
       cloudSync: CloudSyncClient;
-      // ADR-013 Open-World Harare Driving hooks
+      // ADR-013 / KE-VD2 Open-World Real Harare OSM Driving hooks
       enterDrivingMode: (vehicleId?: string) => boolean;
       exitDrivingMode: () => void;
       isDrivingMode: () => boolean;
@@ -98,6 +101,9 @@ declare global {
       setDrivingCamera: (mode: DrivingCameraMode) => void;
       triggerDrivingInteract: () => { ok: boolean; message: string };
       setDrivingTestInput: (input: Partial<DrivingControlInput> | null) => void;
+      ensureDrivingOsmReady: () => Promise<{ osmHydrated: boolean; loadedSegments: number; loadedSectors: number }>;
+      jumpToDrivingDistrict: (districtId: MetropolitanDistrictId) => Promise<void>;
+      selectDrivingMission: (missionId: string) => boolean;
     };
   }
 }
@@ -701,6 +707,21 @@ class KombiEmpireApp {
       onToggleEngine: () => {
         this.drivingSession?.toggleEngine();
         this.audio.playClick();
+      },
+      onSelectMission: (missionId) => {
+        if (this.drivingSession?.selectMission(missionId)) {
+          this.audio.playClick();
+        }
+      },
+      onJumpDistrict: (districtId) => {
+        if (!this.drivingSession) return;
+        this.drivingSession.jumpToDistrict(districtId);
+        void streamHarareOsmSectorsAround(
+          this.drivingSession.physics.x,
+          this.drivingSession.physics.z,
+          2400
+        );
+        this.audio.playDispatchHorn();
       },
     });
 
@@ -1330,6 +1351,41 @@ class KombiEmpireApp {
       setDrivingTestInput: (input) => {
         this.drivingTestInputOverride = input;
       },
+      ensureDrivingOsmReady: async () => {
+        await ensureHarareOsmManifestLoaded();
+        if (this.drivingSession) {
+          await streamHarareOsmSectorsAround(
+            this.drivingSession.physics.x,
+            this.drivingSession.physics.z,
+            2400
+          );
+          this.drivingSession.recoverToRoad();
+          this.drivingSession.traffic.seedInitialTraffic(
+            this.drivingSession.physics.x,
+            this.drivingSession.physics.z
+          );
+        }
+        return {
+          osmHydrated: HARARE_OPEN_WORLD.osmHydrated,
+          loadedSegments: HARARE_OPEN_WORLD.segments.length,
+          loadedSectors: HARARE_OPEN_WORLD.loadedSectorKeys.size,
+        };
+      },
+      jumpToDrivingDistrict: async (districtId) => {
+        await ensureHarareOsmManifestLoaded();
+        if (!this.drivingSession) return;
+        this.drivingSession.jumpToDistrict(districtId);
+        await streamHarareOsmSectorsAround(
+          this.drivingSession.physics.x,
+          this.drivingSession.physics.z,
+          2400
+        );
+        // Re-snap cleanly onto arterial after new sector streams in (never onto a service alley!)
+        this.drivingSession.jumpToDistrict(districtId);
+      },
+      selectDrivingMission: (missionId) => {
+        return this.drivingSession ? this.drivingSession.selectMission(missionId) : false;
+      },
     };
   }
 
@@ -1373,6 +1429,7 @@ class KombiEmpireApp {
 
   private exitDrivingMode(): void {
     if (!this.drivingSession) return;
+    this.audio.stopDrivingEngine();
     this.drivingSession.dispose();
     this.drivingSession = null;
     this.drivingTestInputOverride = null;
@@ -1448,6 +1505,11 @@ class KombiEmpireApp {
         ? { ...polled, ...this.drivingTestInputOverride }
         : polled;
       this.drivingSession.step(mergedInput, dtSeconds);
+      this.audio.updateDrivingEngine(
+        this.drivingSession.physics.rpm,
+        mergedInput.throttle,
+        this.drivingSession.physics.engineRunning
+      );
       this.drivingScene.setAspect(window.innerWidth, window.innerHeight);
       this.drivingScene.update(this.drivingSession, snapshot, dtSeconds);
       this.threeScene.renderer.render(this.drivingScene.scene, this.drivingScene.camera);

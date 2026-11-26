@@ -113,3 +113,20 @@ Every runtime dependency, dev dependency, 3D model (31 `.glb` assets + editable 
 | --- | --- | --- | --- | --- |
 | **overdrive-city** | [github.com/appleweiping/overdrive-city](https://github.com/appleweiping/overdrive-city) | `appleweiping` | MIT License (verified `LICENSE`) | Forward/lateral velocity slip decay (`exp(-grip * dt)`) and forward traffic collision-probe math in `src/game/driving/vehiclePhysics.ts` & `openWorldTraffic.ts` |
 | **mini-driving-simulator-3d** | [github.com/lianeheidemann/mini-driving-simulator-3d](https://github.com/lianeheidemann/mini-driving-simulator-3d) | `lianeheidemann` | MIT License (verified `LICENSE`) | Standard Gamepad API axis deadzone, non-linear steering curve, and button edge detection in `src/game/driving/drivingInput.ts` |
+| **OpenStreetMap Zimbabwe Extract (`zimbabwe-latest.osm.pbf`)** | [download.geofabrik.de/africa/zimbabwe-latest.osm.pbf](https://download.geofabrik.de/africa/zimbabwe-latest.osm.pbf) | Geofabrik GmbH / OpenStreetMap Contributors | ODbL 1.0 (`© OpenStreetMap contributors`) | Genuine 1:1 Greater Harare drivable road network (`59,600` connected segments, `45,242` nodes, `7,559.2 km`, MD5 `8b7d8f7177d77204f94e1ddb11330504`) extracted via `scripts/extract_harare_osm.mjs` into `public/data/harare-roads/` |
+
+## KE-VD2 Blender 4.5 Wave-2 Original Assets (Internal Project Authored)
+
+| Asset File | Source `.blend` | Category | Polycount (Tris) | Materials | Visual QA Status |
+| --- | --- | --- | --- | --- | --- |
+| `public/assets/models/vehicles/civ_toyota_vitz.glb` | `assets/source/blender/vehicles/civ_toyota_vitz.blend` | Civilian Vehicle | 1,704 | 10 | Passed (`qa_vehicles_wave2.png`) |
+| `public/assets/models/vehicles/civ_toyota_wish.glb` | `assets/source/blender/vehicles/civ_toyota_wish.blend` | Civilian Vehicle | 1,708 | 10 | Passed (`qa_vehicles_wave2.png`) |
+| `public/assets/models/vehicles/civ_zupco_bus.glb` | `assets/source/blender/vehicles/civ_zupco_bus.blend` | Civilian Coach | 1,892 | 12 | Passed after windshield refinement (`qa_vehicles_wave2.png`) |
+| `public/assets/models/buildings/bldg_harare_flats.glb` | `assets/source/blender/buildings/bldg_harare_flats.blend` | District Architecture | 3,632 | 6 | Passed (`qa_buildings_wave2.png`) |
+| `public/assets/models/buildings/bldg_shopping_centre.glb` | `assets/source/blender/buildings/bldg_shopping_centre.blend` | District Architecture | 820 | 7 | Passed (`qa_buildings_wave2.png`) |
+| `public/assets/models/buildings/bldg_mbare_market_hall.glb` | `assets/source/blender/buildings/bldg_mbare_market_hall.blend` | District Architecture | 1,020 | 7 | Passed (`qa_buildings_wave2.png`) |
+| `public/assets/models/buildings/bldg_harare_school.glb` | `assets/source/blender/buildings/bldg_harare_school.blend` | District Architecture | 1,128 | 6 | Passed (`qa_buildings_wave2.png`) |
+| `public/assets/models/buildings/bldg_harare_church.glb` | `assets/source/blender/buildings/bldg_harare_church.blend` | District Architecture | 1,128 | 6 | Passed (`qa_buildings_wave2.png`) |
+| `public/assets/models/buildings/bldg_corner_tuckshop.glb` | `assets/source/blender/buildings/bldg_corner_tuckshop.blend` | District Architecture | 252 | 7 | Passed (`qa_buildings_wave2.png`) |
+| `public/assets/models/props/prop_roadworks_barrier.glb` | `assets/source/blender/props/prop_roadworks_barrier.blend` | Streetscape Prop | 516 | 4 | Passed (`qa_road_props_wave2.png`) |
+| `public/assets/models/props/prop_utility_pole.glb` | `assets/source/blender/props/prop_utility_pole.blend` | Streetscape Prop | 168 | 3 | Passed (`qa_road_props_wave2.png`) |

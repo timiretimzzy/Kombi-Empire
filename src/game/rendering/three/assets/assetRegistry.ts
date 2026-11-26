@@ -7,11 +7,14 @@ export const MODEL_PATHS = {
   hiaceStandardH200: assetUrl('assets/models/vehicles/hiace_standard_h200.glb'),
   hiaceNewerQuantum: assetUrl('assets/models/vehicles/hiace_newer_quantum.glb'),
 
-  // Blender 4.5 Sculpted Zimbabwean Civilian Traffic Vehicles (zero primitive boxes)
+  // Blender 4.5 Sculpted Zimbabwean Civilian Traffic Vehicles (7 distinct models, zero primitive boxes)
   civHondaFit: assetUrl('assets/models/vehicles/civ_honda_fit.glb'),
   civCorollaSedan: assetUrl('assets/models/vehicles/civ_corolla_sedan.glb'),
   civHiluxBakkie: assetUrl('assets/models/vehicles/civ_hilux_bakkie.glb'),
   civIsuzuTruck: assetUrl('assets/models/vehicles/civ_isuzu_truck.glb'),
+  civToyotaVitz: assetUrl('assets/models/vehicles/civ_toyota_vitz.glb'),
+  civToyotaWish: assetUrl('assets/models/vehicles/civ_toyota_wish.glb'),
+  civZupcoBus: assetUrl('assets/models/vehicles/civ_zupco_bus.glb'),
 
   // Modular 3D Vehicle Components (real mesh swaps/attachments)
   wheelSteel: assetUrl('assets/models/components/wheel_steel.glb'),
@@ -36,7 +39,7 @@ export const MODEL_PATHS = {
   structSecurityGate: assetUrl('assets/models/structures/struct_security_gate.glb'),
   structParkingBay: assetUrl('assets/models/structures/struct_parking_bay.glb'),
 
-  // Harare Commercial, Residential, Industrial & Civic Architecture (Blender 4.5)
+  // Harare Commercial, Residential, Industrial & Civic Architecture (Blender 4.5 — 14 families)
   bldgZambeziHouse: assetUrl('assets/models/buildings/bldg_zambezi_house.glb'),
   bldgChinhoyiHardware: assetUrl('assets/models/buildings/bldg_chinhoyi_hardware.glb'),
   bldgSunriseBakery: assetUrl('assets/models/buildings/bldg_sunrise_bakery.glb'),
@@ -45,6 +48,12 @@ export const MODEL_PATHS = {
   bldgSuburbanVilla: assetUrl('assets/models/buildings/bldg_suburban_villa.glb'),
   bldgSouthertonWarehouse: assetUrl('assets/models/buildings/bldg_southerton_warehouse.glb'),
   bldgFuelStation: assetUrl('assets/models/buildings/bldg_fuel_station.glb'),
+  bldgHarareFlats: assetUrl('assets/models/buildings/bldg_harare_flats.glb'),
+  bldgShoppingCentre: assetUrl('assets/models/buildings/bldg_shopping_centre.glb'),
+  bldgMbareMarketHall: assetUrl('assets/models/buildings/bldg_mbare_market_hall.glb'),
+  bldgHarareSchool: assetUrl('assets/models/buildings/bldg_harare_school.glb'),
+  bldgHarareChurch: assetUrl('assets/models/buildings/bldg_harare_church.glb'),
+  bldgCornerTuckshop: assetUrl('assets/models/buildings/bldg_corner_tuckshop.glb'),
 
   // Harare Streetscape Props, Traffic Robots, ZRP Checkpoints & Vegetation
   propJacarandaTree: assetUrl('assets/models/props/prop_jacaranda_tree.glb'),
@@ -57,6 +66,8 @@ export const MODEL_PATHS = {
   propTrafficLight: assetUrl('assets/models/props/prop_traffic_light.glb'),
   propZrpCheckpoint: assetUrl('assets/models/props/prop_zrp_checkpoint.glb'),
   propBusStopShelter: assetUrl('assets/models/props/prop_bus_stop_shelter.glb'),
+  propRoadworksBarrier: assetUrl('assets/models/props/prop_roadworks_barrier.glb'),
+  propUtilityPole: assetUrl('assets/models/props/prop_utility_pole.glb'),
 
   // Rigged Animated Commuter Character
   charCommuterRigged: assetUrl('assets/models/characters/char_commuter_rigged.glb'),

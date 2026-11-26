@@ -5,15 +5,24 @@ import type {
 import type { DrivingInputController } from '../driving/drivingInput';
 import type { DrivingCameraMode } from '../rendering/three/driving/harareDrivingScene';
 import type { SimulationSnapshot } from '../simulation/engine';
-import { HARARE_OPEN_WORLD } from '../world/harareOpenWorldMap';
+import {
+  getHarareRoadSegmentsInRect,
+  HARARE_OPEN_WORLD,
+} from '../world/harareOpenWorldMap';
+import {
+  GREATER_HARARE_DISTRICTS,
+  type MetropolitanDistrictId,
+} from '../world/metropolitanHarare';
 
 /**
- * Kombi Empire — Immersive Open-World Driving HUD (`KE-VD1` Compliant)
- * ---------------------------------------------------------------------
- * Unobtrusive automotive presentation keeping 85%+ of the Harare 3D world clear:
- *   - Top navigation bar: Road name, district, Zimbabwean speed-limit circle,
- *     GPS bearing arrow + distance, active contract pill, cash & quick Manage/Camera buttons
- *   - Bottom-left: Live rotating Harare GPS radar minimap (roads, POIs, traffic, destination)
+ * Kombi Empire — Immersive Open-World Driving HUD (`KE-VD1` / `KE-VD2` Compliant)
+ * -------------------------------------------------------------------------------
+ * Keeps 85%+ of the real 1:1 Greater Harare 3D viewport clear while delivering:
+ *   - Top navigation bar: Real OSM street name, district, speed-limit circle,
+ *     Dijkstra GPS bearing arrow + road distance + next road, contract pill, cash & controls
+ *   - Wrong-Way One-Way street alert pill (when driving opposite an OSM oneway=yes road)
+ *   - Compact toggleable Missions & 16-District Harare Explorer drawer
+ *   - Bottom-left: Live Harare GPS minimap drawing REAL streamed OSM streets + amber GPS route!
  *   - Bottom-right: Compact automotive speedometer, gear, RPM bar, fuel, condition & passengers
  *   - Center-bottom: Contextual POI prompt pill (Board/Unload, Refuel, Repair)
  *   - Mobile touch controls: Left/Right steering + Gas/Brake/Handbrake/Horn buttons
@@ -26,6 +35,8 @@ export interface DrivingHudCallbacks {
   onRecover: () => void;
   onToggleLights: () => void;
   onToggleEngine: () => void;
+  onSelectMission: (missionId: string) => void;
+  onJumpDistrict: (districtId: MetropolitanDistrictId) => void;
 }
 
 export class DrivingHud {
@@ -43,7 +54,12 @@ export class DrivingHud {
   private readonly elClock: HTMLElement;
   private readonly elCamLabel: HTMLElement;
   private readonly elContract: HTMLElement;
+  private readonly elWrongWay: HTMLElement;
   private readonly elToast: HTMLElement;
+  private readonly elDrawer: HTMLElement;
+  private readonly elDrawerMissions: HTMLElement;
+  private readonly elDrawerDistricts: HTMLElement;
+  private readonly elExploreCount: HTMLElement;
 
   private readonly elPromptWrap: HTMLElement;
   private readonly elPromptTitle: HTMLElement;
@@ -67,6 +83,8 @@ export class DrivingHud {
   private readonly minimapCanvas: HTMLCanvasElement;
   private readonly minimapCtx: CanvasRenderingContext2D | null;
   private lastToastText = '';
+  private drawerOpen = false;
+  private lastDrawerSignature = '';
 
   constructor(
     container: HTMLElement,
@@ -84,14 +102,14 @@ export class DrivingHud {
         <div class="drv-nav-card">
           <div class="drv-speed-limit" data-drv="speed-limit">50</div>
           <div class="drv-road-meta">
-            <div class="drv-road-name" data-drv="road-name">Jason Moyo Ave</div>
+            <div class="drv-road-name" data-drv="road-name">Samora Machel Ave</div>
             <div class="drv-district" data-drv="district">Harare CBD</div>
           </div>
           <div class="drv-gps-divider"></div>
           <div class="drv-gps-arrow" data-drv="nav-arrow">▲</div>
           <div class="drv-gps-meta">
             <div class="drv-gps-target" data-drv="nav-target">Mbare Musika</div>
-            <div class="drv-gps-dist" data-drv="nav-dist">940 m</div>
+            <div class="drv-gps-dist" data-drv="nav-dist">5.04 km</div>
           </div>
         </div>
 
@@ -102,6 +120,9 @@ export class DrivingHud {
             <span data-drv="cash">US$11,200</span>
             <small data-drv="clock">DAY 1 · 07:15</small>
           </div>
+          <button type="button" class="drv-btn" data-testid="btn-drv-missions" data-action="missions" title="Missions & 16 Harare Districts">
+            MAP · <span data-drv="explore-count">1/16</span>
+          </button>
           <button type="button" class="drv-btn" data-testid="btn-drv-camera" data-action="camera">
             CAM: <span data-drv="cam-label">CHASE</span>
           </button>
@@ -117,7 +138,26 @@ export class DrivingHud {
         </div>
       </div>
 
+      <div class="drv-wrong-way hidden" data-drv="wrong-way">
+        ⚠ WRONG WAY — ONE-WAY HARARE STREET · TURN AROUND!
+      </div>
+
       <div class="drv-toast" data-drv="toast"></div>
+
+      <div class="drv-drawer hidden" data-drv="drawer">
+        <div class="drv-drawer-head">
+          <strong>HARARE DISPATCH &amp; 16-DISTRICT GPS</strong>
+          <button type="button" class="drv-btn" data-action="close-drawer">CLOSE</button>
+        </div>
+        <div class="drv-drawer-section">
+          <div class="drv-drawer-label">ACTIVE DRIVING MISSIONS</div>
+          <div class="drv-drawer-list" data-drv="drawer-missions"></div>
+        </div>
+        <div class="drv-drawer-section">
+          <div class="drv-drawer-label">GREATER HARARE DISTRICTS (CLICK TO DISPATCH HUB)</div>
+          <div class="drv-district-grid" data-drv="drawer-districts"></div>
+        </div>
+      </div>
 
       <div class="drv-prompt hidden" data-drv="prompt-wrap">
         <div class="drv-prompt-text">
@@ -131,8 +171,8 @@ export class DrivingHud {
 
       <div class="drv-bottom-row">
         <div class="drv-minimap-wrap">
-          <canvas width="156" height="156" data-drv="minimap"></canvas>
-          <div class="drv-minimap-label">HARARE GPS · KEEP LEFT</div>
+          <canvas width="164" height="164" data-drv="minimap"></canvas>
+          <div class="drv-minimap-label">REAL HARARE OSM · KEEP LEFT</div>
         </div>
 
         <div class="drv-keyhints">
@@ -204,7 +244,13 @@ export class DrivingHud {
     this.elClock = q('[data-drv="clock"]');
     this.elCamLabel = q('[data-drv="cam-label"]');
     this.elContract = q('[data-drv="contract"]');
+    this.elWrongWay = q('[data-drv="wrong-way"]');
     this.elToast = q('[data-drv="toast"]');
+    this.elDrawer = q('[data-drv="drawer"]');
+    this.elDrawerMissions = q('[data-drv="drawer-missions"]');
+    this.elDrawerDistricts = q('[data-drv="drawer-districts"]');
+    this.elExploreCount = q('[data-drv="explore-count"]');
+
     this.elPromptWrap = q('[data-drv="prompt-wrap"]');
     this.elPromptTitle = q('[data-drv="prompt-title"]');
     this.elPromptDetail = q('[data-drv="prompt-detail"]');
@@ -236,6 +282,8 @@ export class DrivingHud {
       if (!btn) return;
       switch (btn.dataset.action) {
         case 'exit':
+          this.drawerOpen = false;
+          this.elDrawer.classList.add('hidden');
           this.callbacks.onExitDriving();
           break;
         case 'camera':
@@ -247,17 +295,39 @@ export class DrivingHud {
         case 'recover':
           this.callbacks.onRecover();
           break;
+        case 'missions':
+          this.drawerOpen = !this.drawerOpen;
+          this.elDrawer.classList.toggle('hidden', !this.drawerOpen);
+          this.lastDrawerSignature = '';
+          break;
+        case 'close-drawer':
+          this.drawerOpen = false;
+          this.elDrawer.classList.add('hidden');
+          break;
+        case 'select-mission': {
+          const mid = btn.dataset.missionId;
+          if (mid) {
+            this.callbacks.onSelectMission(mid);
+            this.drawerOpen = false;
+            this.elDrawer.classList.add('hidden');
+          }
+          break;
+        }
+        case 'jump-district': {
+          const did = btn.dataset.districtId as MetropolitanDistrictId | undefined;
+          if (did) {
+            this.callbacks.onJumpDistrict(did);
+            this.drawerOpen = false;
+            this.elDrawer.classList.add('hidden');
+          }
+          break;
+        }
       }
     });
     this.elPromptBtn.addEventListener('click', () => this.callbacks.onInteract());
     this.elEngineTag.addEventListener('click', () => this.callbacks.onToggleEngine());
 
-    // Mobile touch pedal & steering bindings (pointer events support multi-touch cleanly!)
-    const bindHold = (
-      selector: string,
-      onDown: () => void,
-      onUp: () => void
-    ) => {
+    const bindHold = (selector: string, onDown: () => void, onUp: () => void) => {
       const el = this.root.querySelector<HTMLElement>(selector);
       if (!el) return;
       el.addEventListener('pointerdown', (e) => {
@@ -284,6 +354,10 @@ export class DrivingHud {
 
   public setVisible(visible: boolean): void {
     this.root.classList.toggle('hidden', !visible);
+    if (!visible) {
+      this.drawerOpen = false;
+      this.elDrawer.classList.add('hidden');
+    }
   }
 
   public update(
@@ -295,25 +369,28 @@ export class DrivingHud {
     const phys = session.physics;
     const veh = session.getVehicle();
 
+    const onewayTag = summary.oneway ? ' · ONE-WAY' : '';
     this.elRoadName.textContent = summary.roadName;
-    this.elDistrict.textContent = `${summary.districtName} · ${summary.routeName}`;
+    this.elDistrict.textContent = `${summary.districtName} · ${summary.osmHighway.toUpperCase()}${onewayTag}`;
     this.elSpeedLimit.textContent = String(phys.speedLimitKmh);
     this.elSpeedLimit.classList.toggle('overspeed', phys.speedKmh > phys.speedLimitKmh + 8);
+    this.elWrongWay.classList.toggle('hidden', !summary.wrongWay);
 
-    // Compass bearing rotation
     const deg = Math.round((-summary.navBearingDeltaRad * 180) / Math.PI);
     this.elNavArrow.style.transform = `rotate(${deg}deg)`;
     this.elNavTarget.textContent = summary.navTargetName;
-    this.elNavDist.textContent =
-      summary.navDistanceMeters >= 1000
-        ? `${(summary.navDistanceMeters / 1000).toFixed(2)} km`
-        : `${summary.navDistanceMeters} m`;
+    const roadDist = summary.navRoadDistanceMeters;
+    const distStr = roadDist >= 1000 ? `${(roadDist / 1000).toFixed(2)} km` : `${roadDist} m`;
+    this.elNavDist.textContent = summary.navNextRoadName
+      ? `${distStr} · via ${summary.navNextRoadName}`
+      : distStr;
 
     this.elCash.textContent = `US$${Math.round(snapshot.company.finances.cash).toLocaleString()}`;
     const h = String(Math.floor(snapshot.clock.minuteOfDay / 60)).padStart(2, '0');
     const m = String(Math.floor(snapshot.clock.minuteOfDay % 60)).padStart(2, '0');
     this.elClock.textContent = `DAY ${snapshot.clock.day} · ${h}:${m}`;
     this.elCamLabel.textContent = cameraMode.replace('_', ' ').toUpperCase();
+    this.elExploreCount.textContent = `${summary.discoveredDistrictCount}/16`;
 
     if (summary.activeContract && !summary.activeContract.completed) {
       this.elContract.textContent = `${summary.activeContract.title} · +US$${summary.activeContract.rewardCash}`;
@@ -337,6 +414,10 @@ export class DrivingHud {
       this.elPromptWrap.classList.add('hidden');
     }
 
+    if (this.drawerOpen) {
+      this.syncMissionDrawer(session, snapshot);
+    }
+
     // Automotive instrument cluster
     this.elVehName.textContent = veh.name;
     this.elSpeedVal.textContent = String(Math.round(phys.speedKmh));
@@ -345,7 +426,10 @@ export class DrivingHud {
     const rpmPct = Math.min(100, Math.max(0, ((phys.rpm - 700) / 3800) * 100));
     this.elRpmFill.style.width = `${rpmPct.toFixed(0)}%`;
 
-    const fuelPct = Math.max(0, Math.min(100, (veh.fuelLevelLitres / Math.max(1, veh.fuelCapacityLitres)) * 100));
+    const fuelPct = Math.max(
+      0,
+      Math.min(100, (veh.fuelLevelLitres / Math.max(1, veh.fuelCapacityLitres)) * 100)
+    );
     this.elFuelFill.style.width = `${fuelPct.toFixed(0)}%`;
     this.elFuelVal.textContent = `${Math.round(veh.fuelLevelLitres)}L`;
 
@@ -362,6 +446,39 @@ export class DrivingHud {
     this.drawMinimap(session);
   }
 
+  private syncMissionDrawer(session: HarareDrivingSession, snapshot: SimulationSnapshot): void {
+    const discovered = snapshot.drivingStats.discoveredDistrictIds ?? ['cbd'];
+    const sig = `${session.activeContract?.id ?? ''}_${discovered.length}_${session.physics.districtId}`;
+    if (sig === this.lastDrawerSignature) return;
+    this.lastDrawerSignature = sig;
+
+    const missions = session.getAvailableMissions();
+    this.elDrawerMissions.innerHTML = missions
+      .map((m) => {
+        const active = session.activeContract?.id === m.id;
+        return `
+          <button type="button" class="drv-mission-item ${active ? 'active' : ''}" data-action="select-mission" data-mission-id="${m.id}">
+            <div>
+              <strong>${m.title}</strong>
+              <small>${m.description}</small>
+            </div>
+            <span>+US$${m.rewardCash}</span>
+          </button>
+        `;
+      })
+      .join('');
+
+    this.elDrawerDistricts.innerHTML = GREATER_HARARE_DISTRICTS.map((d) => {
+      const scouted = discovered.includes(d.id);
+      const current = session.physics.districtId === d.id;
+      return `
+        <button type="button" class="drv-dist-chip ${scouted ? 'scouted' : ''} ${current ? 'current' : ''}" data-action="jump-district" data-district-id="${d.id}">
+          ${d.name}
+        </button>
+      `;
+    }).join('');
+  }
+
   private drawMinimap(session: HarareDrivingSession): void {
     const ctx = this.minimapCtx;
     if (!ctx) return;
@@ -369,24 +486,68 @@ export class DrivingHud {
     const h = this.minimapCanvas.height;
     const cx = w / 2;
     const cy = h / 2;
-    const scale = 0.095; // ~820m visible radius on radar
+    const radiusM = 720;
+    const scale = (w * 0.5) / radiusM;
     const px = session.physics.x;
     const pz = session.physics.z;
 
     ctx.fillStyle = '#181E24';
     ctx.fillRect(0, 0, w, h);
 
-    // Draw real Harare roads relative to player
+    // Draw REAL nearby Harare OpenStreetMap roads (arterials + residential side streets!)
+    const localSegs = getHarareRoadSegmentsInRect(
+      px - radiusM,
+      px + radiusM,
+      pz - radiusM,
+      pz + radiusM
+    );
+
     ctx.lineCap = 'round';
-    for (const seg of HARARE_OPEN_WORLD.segments) {
-      ctx.strokeStyle = seg.roadClass === 'highway' ? '#6D7682' : '#4E5763';
-      ctx.lineWidth = seg.roadClass === 'highway' ? 3.2 : 2.2;
+    // Pass 1: Residential & local streets (subtle crisp light-slate grid)
+    ctx.strokeStyle = '#333C47';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    for (const seg of localSegs) {
+      if (seg.roadClass !== 'residential' && seg.roadClass !== 'rank_access') continue;
+      for (let i = 0; i < seg.points.length; i += 1) {
+        const sx = cx + (seg.points[i].x - px) * scale;
+        const sy = cy + (seg.points[i].z - pz) * scale;
+        if (i === 0) ctx.moveTo(sx, sy);
+        else ctx.lineTo(sx, sy);
+      }
+    }
+    ctx.stroke();
+
+    // Pass 2: Arterials & Highways (bolder warm slate)
+    for (const seg of localSegs) {
+      if (seg.roadClass === 'residential' || seg.roadClass === 'rank_access') continue;
+      ctx.strokeStyle = seg.roadClass === 'highway' ? '#7D8794' : '#586370';
+      ctx.lineWidth = seg.roadClass === 'highway' ? 3.2 : 2.1;
       ctx.beginPath();
       for (let i = 0; i < seg.points.length; i += 1) {
         const sx = cx + (seg.points[i].x - px) * scale;
         const sy = cy + (seg.points[i].z - pz) * scale;
         if (i === 0) ctx.moveTo(sx, sy);
         else ctx.lineTo(sx, sy);
+      }
+      ctx.stroke();
+    }
+
+    // Pass 3: Live Amber Dijkstra Shortest-Path GPS Route Line!
+    if (session.navRoute.reachable && session.navRoute.points.length >= 2) {
+      ctx.strokeStyle = '#F59E0B';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      let started = false;
+      for (const pt of session.navRoute.points) {
+        const sx = cx + (pt.x - px) * scale;
+        const sy = cy + (pt.z - pz) * scale;
+        if (!started) {
+          ctx.moveTo(sx, sy);
+          started = true;
+        } else {
+          ctx.lineTo(sx, sy);
+        }
       }
       ctx.stroke();
     }
@@ -409,7 +570,7 @@ export class DrivingHud {
       ctx.fill();
     }
 
-    // Active nav waypoint pulsing dot (clamped to radar edge if far)
+    // Active nav waypoint pulsing ring (clamped to radar edge if far)
     const nav = session.getNavigationTarget();
     let nx = (nav.x - px) * scale;
     let ny = (nav.z - pz) * scale;
@@ -436,7 +597,6 @@ export class DrivingHud {
     // Player Kombi heading triangle at center
     ctx.save();
     ctx.translate(cx, cy);
-    // headingRad: 0 = +Z (down on map), PI/2 = +X (right on map) -> canvas angle = PI - headingRad
     ctx.rotate(Math.PI - session.physics.headingRad);
     ctx.fillStyle = '#E9A13B';
     ctx.beginPath();

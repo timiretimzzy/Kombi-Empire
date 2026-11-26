@@ -338,6 +338,7 @@ export interface DrivingCareerStats {
   totalDrivingFaresUsd: number;
   totalDrivingPassengers: number;
   completedDrivingContractIds: string[];
+  discoveredDistrictIds: string[];
 }
 
 export function createInitialDrivingCareerStats(): DrivingCareerStats {
@@ -346,6 +347,7 @@ export function createInitialDrivingCareerStats(): DrivingCareerStats {
     totalDrivingFaresUsd: 0,
     totalDrivingPassengers: 0,
     completedDrivingContractIds: [],
+    discoveredDistrictIds: ['cbd'],
   };
 }
 
@@ -354,7 +356,8 @@ export function cloneDrivingCareerStats(s: DrivingCareerStats): DrivingCareerSta
     totalPlayerDrivenKm: s.totalPlayerDrivenKm,
     totalDrivingFaresUsd: s.totalDrivingFaresUsd,
     totalDrivingPassengers: s.totalDrivingPassengers,
-    completedDrivingContractIds: [...s.completedDrivingContractIds],
+    completedDrivingContractIds: [...(s.completedDrivingContractIds ?? [])],
+    discoveredDistrictIds: [...(s.discoveredDistrictIds ?? ['cbd'])],
   };
 }
 
@@ -3474,7 +3477,7 @@ export class SimulationEngine {
     if (params.fuelLitersBurnedDelta > 0) {
       vehicle.fuelLevelLitres = Math.max(
         0,
-        Number((vehicle.fuelLevelLitres - params.fuelLitersBurnedDelta).toFixed(3))
+        Number((vehicle.fuelLevelLitres - params.fuelLitersBurnedDelta).toFixed(5))
       );
     }
     if (params.conditionDamageDelta > 0) {
@@ -3691,6 +3694,26 @@ export class SimulationEngine {
       'progression',
       `Driving Contract Completed: ${params.title} (+US$${params.rewardCash}, +${params.rewardReputation} Rep)!`
     );
+  }
+
+  public recordDiscoveredDistrict(districtId: string): boolean {
+    if (!this.drivingStats.discoveredDistrictIds) {
+      this.drivingStats.discoveredDistrictIds = ['cbd'];
+    }
+    if (this.drivingStats.discoveredDistrictIds.includes(districtId)) return false;
+    this.drivingStats.discoveredDistrictIds.push(districtId);
+    this.company.reputation = Math.min(100, roundCurrency(this.company.reputation + 0.5));
+    const d = getDistrictById(districtId as MetropolitanDistrictId);
+    const label = d ? d.name : districtId;
+    this.pushNotification(
+      'progression',
+      `New Harare District Scouted: ${label} (${this.drivingStats.discoveredDistrictIds.length}/16 explored, +0.5 Rep)!`
+    );
+    return true;
+  }
+
+  public getDiscoveredDistrictIds(): readonly string[] {
+    return this.drivingStats.discoveredDistrictIds ?? ['cbd'];
   }
 
   private pushNotification(

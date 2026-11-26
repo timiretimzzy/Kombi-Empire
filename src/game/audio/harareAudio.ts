@@ -7,6 +7,10 @@ export class HarareAudioEngine {
   private ctx: AudioContext | null = null;
   private muted: boolean = false;
   private readonly storageKey = 'kombi_empire_audio_muted';
+  private engineOscMain: OscillatorNode | null = null;
+  private engineOscSub: OscillatorNode | null = null;
+  private engineGain: GainNode | null = null;
+  private engineFilter: BiquadFilterNode | null = null;
 
   constructor() {
     try {
@@ -24,6 +28,9 @@ export class HarareAudioEngine {
 
   public setMuted(muted: boolean): void {
     this.muted = muted;
+    if (muted) {
+      this.stopDrivingEngine();
+    }
     try {
       if (typeof localStorage !== 'undefined') {
         localStorage.setItem(this.storageKey, muted ? '1' : '0');
@@ -125,5 +132,72 @@ export class HarareAudioEngine {
     this.playTone(523.25, 0.14, 'triangle', 0.06, 0);
     this.playTone(659.25, 0.14, 'triangle', 0.06, 0.09);
     this.playTone(783.99, 0.22, 'triangle', 0.065, 0.18);
+  }
+
+  /**
+   * Smooth procedural WebAudio diesel kombi engine hum modulated by live RPM & throttle (KE-VD2).
+   * Zero external audio assets; safe in headless/non-WebAudio browsers.
+   */
+  public updateDrivingEngine(rpm: number, throttle: number, active: boolean): void {
+    if (!active || this.muted || rpm < 120) {
+      this.stopDrivingEngine();
+      return;
+    }
+    const ctx = this.getContext();
+    if (!ctx || ctx.state !== 'running') return;
+    try {
+      if (!this.engineOscMain || !this.engineGain || !this.engineFilter || !this.engineOscSub) {
+        const mainOsc = ctx.createOscillator();
+        const subOsc = ctx.createOscillator();
+        const filter = ctx.createBiquadFilter();
+        const gain = ctx.createGain();
+        mainOsc.type = 'sawtooth';
+        subOsc.type = 'triangle';
+        filter.type = 'lowpass';
+        filter.frequency.value = 180;
+        filter.Q.value = 1.4;
+        gain.gain.value = 0.0001;
+        mainOsc.connect(filter);
+        subOsc.connect(filter);
+        filter.connect(gain);
+        gain.connect(ctx.destination);
+        mainOsc.start();
+        subOsc.start();
+        this.engineOscMain = mainOsc;
+        this.engineOscSub = subOsc;
+        this.engineFilter = filter;
+        this.engineGain = gain;
+      }
+      const now = ctx.currentTime;
+      const baseHz = Math.max(34, Math.min(185, 36 + (rpm - 750) * 0.036));
+      this.engineOscMain.frequency.setTargetAtTime(baseHz, now, 0.05);
+      this.engineOscSub.frequency.setTargetAtTime(baseHz * 0.5, now, 0.05);
+      this.engineFilter.frequency.setTargetAtTime(160 + throttle * 240 + (rpm / 4500) * 180, now, 0.06);
+      this.engineGain.gain.setTargetAtTime(0.014 + throttle * 0.016, now, 0.06);
+    } catch {
+      // Ignore WebAudio headless failures
+    }
+  }
+
+  public stopDrivingEngine(): void {
+    try {
+      if (this.engineOscMain) {
+        this.engineOscMain.stop();
+        this.engineOscMain.disconnect();
+      }
+      if (this.engineOscSub) {
+        this.engineOscSub.stop();
+        this.engineOscSub.disconnect();
+      }
+      if (this.engineFilter) this.engineFilter.disconnect();
+      if (this.engineGain) this.engineGain.disconnect();
+    } catch {
+      // ignore
+    } finally {
+      this.engineOscMain = null;
+      this.engineOscSub = null;
+      this.engineFilter = null;
+      this.engineGain = null;
+    }
   }
 }

@@ -5,6 +5,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added & Verified — `KE-VD2`: The Real 1:1 Harare OpenStreetMap World & Blender 4.5 Wave-2 Expansion (`ADR-014`)
+- **Genuine 1:1 Greater Harare OpenStreetMap Road Network (`scripts/extract_harare_osm.mjs`, `public/data/harare-roads/`):**
+  - Replaced the 1:4 arterial prototype with real OpenStreetMap geometry extracted locally from the MD5-verified Geofabrik Zimbabwe PBF (`zimbabwe-latest.osm.pbf`, ODbL 1.0, MD5 `8b7d8f7177d77204f94e1ddb11330504`): **`59,600` connected road segments**, **`45,242` nodes**, **`7,559.2 km`** of real streets (`99.55%` connected main component) covering **all 16 Greater Harare districts** across `trunk`, `primary`, `secondary`, `tertiary`, `residential` (`39,477`), `unclassified` (`2,758`), `service` (`9,811`), and `living_street` (`23`) classes, `2,974` real one-way segments, and `261` roundabout segments.
+  - Partitioned the 36 km × 36 km 1:1 world into `harare-manifest.json` (`7,801` arterial segments + real directed Dijkstra distances from CBD to every outer district: Avondale `4.77 km`, Mbare `5.04 km`, Southerton `7.00 km`, Borrowdale `12.16 km`, Chitungwiza `22.64 km`) plus **`322` streamable `2 km × 2 km` spatial sectors** (`sectors/s_<sx>_<sz>.json`).
+- **O(1) Pure-TS Spatial Indexing, Directed Dijkstra GPS & Dynamic `420 m × 420 m` GPU Streaming (`harareOpenWorldMap.ts`, `harareDrivingScene.ts`):**
+  - Built `250 m` spatial hashing for sub-millisecond road-surface, pothole, and one-way wrong-way queries across tens of thousands of real streets while keeping `0` DOM/Three/fs leaks across all 37 pure-TS domain modules.
+  - Replaced static road geometry with dynamic `420 m × 420 m` merged road + architecture chunks supporting PBR asphalt, Mashonaland red-earth unpaved roads, kerbs, yellow shoulders, dashed dividers, one-way markings, roundabouts, live 3D amber Dijkstra GPS route ribbons, animated RHD cockpit steering wheel, and dynamic day/night `environmentIntensity`.
+- **Blender 4.5 Wave-2 Asset Library (11 New Assets, Visually Inspected in Blender Studio & Live Game):**
+  - Expanded sculpted Blender civilian traffic from 4 to **7 models** (`civ_toyota_vitz.glb`, `civ_toyota_wish.glb`, `civ_zupco_bus.glb`, 14 GPU-instanced draw calls in Driving Mode while preserving Management Mode's `97–103` DC `< 120` budget).
+  - Authored **6 new Harare architectural families** (`bldg_harare_flats.glb`, `bldg_shopping_centre.glb`, `bldg_mbare_market_hall.glb`, `bldg_harare_school.glb`, `bldg_harare_church.glb`, `bldg_corner_tuckshop.glb`) and **2 streetscape props** (`prop_roadworks_barrier.glb`, `prop_utility_pole.glb`).
+- **Deeper Driving Gameplay, Audio & Persistence:**
+  - Added interactive **Driving Mission Selector** (5 Harare missions), **16-District Exploration Tracker** (`discoveredDistrictIds` persisted losslessly in Save Schema V12), one-way **Wrong-Way Warning Banner** + ZRP enforcement, real OSM minimap with live Dijkstra GPS route line, procedural WebAudio **RPM-modulated diesel engine sound** (`harareAudio.ts`), and fixed `toFixed(5)` idle fuel burn precision in `engine.ts`.
+  - Verified `npm run build`, **33 / 33 Vitest suites · 123 / 123 tests PASS**, **0 domain leaks**, and **7 / 7 Playwright tests PASS** across Desktop Chrome, Desktop Firefox, and Mobile Chrome, plus full multi-district screenshot QA (`docs/reports/KE-VD2_REAL_HARARE_WORLD_REPORT.md`).
+
 ### Added & Verified — Open-World Driving Transformation & Blender 4.5 Visual Overhaul (`ADR-013`)
 - **Repository Research, License Audit & Architecture (`docs/25_OPEN_WORLD_DRIVING_ARCHITECTURE.md`, `ADR-013`):**
   - Inspected 9 open-source driving repositories via GitHub API, file trees, `package.json`, and `LICENSE` files; rejected unlicensed repositories (`terrain-editor`, `ToTheHorizon`, `drive-sim`, `Bus-Simulator`, `apex-drive`) for code reuse and rejected Godot migration (`opencity`). Selectively adapted verified MIT concepts from `appleweiping/overdrive-city` and `lianeheidemann/mini-driving-simulator-3d`.

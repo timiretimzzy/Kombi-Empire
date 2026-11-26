@@ -636,6 +636,9 @@ export function deserializeSnapshot(rawJson: string): SaveSnapshotV11 {
           completedDrivingContractIds: Array.isArray(rawDriving.completedDrivingContractIds)
             ? rawDriving.completedDrivingContractIds
             : [],
+          discoveredDistrictIds: Array.isArray(rawDriving.discoveredDistrictIds)
+            ? rawDriving.discoveredDistrictIds
+            : ['cbd'],
         })
       : createInitialDrivingCareerStats();
 

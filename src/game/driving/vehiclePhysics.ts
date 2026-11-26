@@ -177,6 +177,9 @@ export interface DrivingPhysicsState {
   // Road & environment telemetry
   onRoad: boolean;
   roadName: string;
+  osmHighway: string;
+  oneway: boolean;
+  wrongWay: boolean;
   districtId: MetropolitanDistrictId;
   speedLimitKmh: number;
   surfaceFriction: number;
@@ -231,6 +234,9 @@ export function createInitialDrivingState(params: {
     chassisBounceVel: 0,
     onRoad: surface.onRoad,
     roadName: surface.segment.name,
+    osmHighway: surface.segment.osmHighway,
+    oneway: surface.oneway,
+    wrongWay: false,
     districtId: surface.districtId,
     speedLimitKmh: surface.speedLimitKmh,
     surfaceFriction: surface.surfaceFriction,
@@ -274,9 +280,12 @@ export function stepVehiclePhysics(
     state.potholeCooldownSec = Math.max(0, state.potholeCooldownSec - dt);
   }
 
-  const surface = sampleHarareRoadSurface(state.x, state.z, ctx.isRaining);
+  const surface = sampleHarareRoadSurface(state.x, state.z, ctx.isRaining, state.headingRad);
   state.onRoad = surface.onRoad;
   state.roadName = surface.segment.name;
+  state.osmHighway = surface.segment.osmHighway;
+  state.oneway = surface.oneway;
+  state.wrongWay = surface.wrongWay && state.speedKmh > 8;
   state.districtId = surface.districtId;
   state.speedLimitKmh = surface.speedLimitKmh;
   state.surfaceFriction = surface.surfaceFriction;
@@ -482,8 +491,8 @@ export function stepVehiclePhysics(
     state.rpm += (targetRpm - state.rpm) * Math.min(1, 9 * dt);
   }
 
-  // Odometer & real fuel burn (1:4 world compression -> 1 world km = 4 business km)
-  const businessKm = (stepDist / 1000) * 4.0;
+  // Odometer & real fuel burn — TRUE 1:1 REAL-WORLD METERS (KE-VD2: 1,000 world meters = 1.00 real km!)
+  const businessKm = stepDist / 1000;
   state.distanceKmDelta = businessKm;
   if (state.engineRunning && hasFuel) {
     const idleBurn = 0.00045 * dt;
@@ -499,12 +508,14 @@ export function stepVehiclePhysics(
  */
 export function recoverVehicleToNearestRoad(state: DrivingPhysicsState): void {
   const s = sampleHarareRoadSurface(state.x, state.z, false);
-  // Offset 2.5m to the left of forward segment direction (Zimbabwean left-hand traffic!)
+  // Offset to the left of forward segment direction (Zimbabwean left-hand traffic; centered on narrow oneway)
   const leftX = s.tangent.z;
   const leftZ = -s.tangent.x;
-  state.x = s.pointOnCenterline.x + leftX * 2.5;
-  state.z = s.pointOnCenterline.z + leftZ * 2.5;
+  const laneOff = s.oneway ? 0 : Math.min(2.5, s.segment.widthMeters * 0.24);
+  state.x = s.pointOnCenterline.x + leftX * laneOff;
+  state.z = s.pointOnCenterline.z + leftZ * laneOff;
   state.headingRad = Math.atan2(s.tangent.x, s.tangent.z);
+  state.wrongWay = false;
   state.vx = 0;
   state.vz = 0;
   state.speedMs = 0;

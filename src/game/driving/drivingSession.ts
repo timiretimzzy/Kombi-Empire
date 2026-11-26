@@ -2,10 +2,13 @@ import type { RouteDefinition } from '../routes/harareRoutes';
 import { getRouteById } from '../routes/harareRoutes';
 import type { FleetVehicle } from '../vehicles/types';
 import {
+  computeHarareNavRoute,
   findNearbyHararePoi,
   getCentralRankSpawnPose,
   getDestinationPoiForRoute,
+  getDistrictSpawnPose,
   HARARE_OPEN_WORLD,
+  type HarareNavRoute,
   type HarareWorldPoi,
 } from '../world/harareOpenWorldMap';
 import { getDistrictById, type MetropolitanDistrictId } from '../world/metropolitanHarare';
@@ -19,20 +22,27 @@ import {
 } from './vehiclePhysics';
 
 /**
- * Pure-TS Single-Source-of-Truth Driving ↔ Business Simulation Session (ADR-013)
- * -------------------------------------------------------------------------------
+ * Pure-TS Single-Source-of-Truth Driving ↔ Business Simulation Session (KE-VD2 / ADR-014)
+ * -----------------------------------------------------------------------------------------
  * Connects real-time physical kombi driving directly to the exact `FleetVehicle`,
- * `FinancialLedger`, compliance state, and commuter routes inside `SimulationEngine`.
+ * `FinancialLedger`, compliance state, 16-district Harare exploration tracker, live
+ * Dijkstra GPS turn-by-turn routing, and interactive driving missions inside `SimulationEngine`.
  *
- * ZERO Three.js/DOM imports — 100% unit-testable in Vitest!
+ * ZERO Three.js / DOM imports — 100% deterministic & Vitest-testable!
  */
 
-export type DrivingContractKind = 'route_recon' | 'charter_vip' | 'emergency_cover' | 'test_drive';
+export type DrivingContractKind =
+  | 'route_recon'
+  | 'commuter_express'
+  | 'charter_vip'
+  | 'emergency_cover'
+  | 'test_drive';
 
 export interface ActiveDrivingContract {
   id: string;
   kind: DrivingContractKind;
   title: string;
+  description: string;
   targetPoiId: string;
   targetName: string;
   rewardCash: number;
@@ -53,8 +63,12 @@ export interface DrivingSessionSummary {
   vehicleName: string;
   routeId: string | null;
   routeName: string;
+  districtId: MetropolitanDistrictId;
   districtName: string;
   roadName: string;
+  osmHighway: string;
+  oneway: boolean;
+  wrongWay: boolean;
   kmDrivenThisSession: number;
   passengersServedThisSession: number;
   faresCollectedThisSession: number;
@@ -63,7 +77,10 @@ export interface DrivingSessionSummary {
   finesIncurredThisSession: number;
   navTargetName: string;
   navDistanceMeters: number;
+  navRoadDistanceMeters: number;
+  navNextRoadName: string | null;
   navBearingDeltaRad: number;
+  discoveredDistrictCount: number;
   nearbyPrompt: DrivingPromptAction | null;
   activeContract: ActiveDrivingContract | null;
   lastNotification: string | null;
@@ -125,6 +142,8 @@ export interface DrivingBusinessBridge {
     rewardCash: number;
     rewardReputation: number;
   }): void;
+  recordDiscoveredDistrict?: (districtId: string) => boolean;
+  getDiscoveredDistrictIds?: () => readonly string[];
   setVehiclePlayerDriven(vehicleId: string | null): void;
 }
 
@@ -133,6 +152,13 @@ export class HarareDrivingSession {
   public readonly physics: DrivingPhysicsState;
   public readonly traffic: HarareOpenWorldTrafficAI;
   public activeContract: ActiveDrivingContract | null = null;
+  public navRoute: HarareNavRoute = {
+    reachable: false,
+    distanceMeters: 0,
+    points: [],
+    segmentIds: [],
+    roadNames: [],
+  };
 
   private readonly bridge: DrivingBusinessBridge;
   private kmDrivenThisSession = 0;
@@ -144,8 +170,13 @@ export class HarareDrivingSession {
   private lastNotification: string | null = null;
   private checkpointCooldowns = new Map<string, number>();
   private legTargetMode: 'destination' | 'cbd_rank' = 'destination';
+  private lastNavComputePos = { x: NaN, z: NaN };
+  private lastNavTargetId = '';
+  private lastNavDataVersion = -1;
+  private lastDistrictSeen: MetropolitanDistrictId | null = null;
+  private wrongWayWarningCooldown = 0;
 
-  // Accumulators flushed cleanly to SimulationEngine so ledger/state never suffers float noise
+  // Accumulators flushed cleanly to SimulationEngine
   private pendingKm = 0;
   private pendingFuel = 0;
   private pendingDamage = 0;
@@ -164,10 +195,14 @@ export class HarareDrivingSession {
     this.vehicleId = vehicleId;
     const spawn = getCentralRankSpawnPose();
     this.physics = createInitialDrivingState(spawn);
-    this.traffic = new HarareOpenWorldTrafficAI(32);
+    this.traffic = new HarareOpenWorldTrafficAI(42);
+    this.traffic.seedInitialTraffic(spawn.x, spawn.z);
     this.activeContract = contract ?? this.createDefaultContract(vehicle);
     this.bridge.setVehiclePlayerDriven(vehicleId);
-    this.lastNotification = `Engine ready in ${vehicle.name}. Pull onto Jason Moyo Ave (keep left!).`;
+    this.bridge.recordDiscoveredDistrict?.(this.physics.districtId);
+    this.lastDistrictSeen = this.physics.districtId;
+    this.recomputeNavRoute(true);
+    this.lastNotification = `Engine ready in ${vehicle.name} on ${this.physics.roadName}. Keep left!`;
   }
 
   private createDefaultContract(vehicle: FleetVehicle): ActiveDrivingContract {
@@ -175,13 +210,112 @@ export class HarareDrivingSession {
     return {
       id: `drv_recon_${dest.districtId}`,
       kind: 'route_recon',
-      title: `Personal Dispatch: ${dest.name}`,
+      title: `Route Recon: ${dest.name}`,
+      description: `Drive your company kombi along real Harare roads to ${dest.name}.`,
       targetPoiId: dest.id,
       targetName: dest.name,
       rewardCash: 95,
       rewardReputation: 2,
       completed: false,
     };
+  }
+
+  /**
+   * Returns interactive mission choices tied to real Harare destinations & company operations.
+   */
+  public getAvailableMissions(): ActiveDrivingContract[] {
+    const veh = this.getVehicle();
+    const assignedDest = getDestinationPoiForRoute(veh.assignedRouteId);
+    return [
+      {
+        id: `drv_recon_${assignedDest.districtId}`,
+        kind: 'route_recon',
+        title: `Route Recon: ${assignedDest.name}`,
+        description: 'Scout corridor traffic, potholes & ZRP checkpoints personally.',
+        targetPoiId: assignedDest.id,
+        targetName: assignedDest.name,
+        rewardCash: 95,
+        rewardReputation: 2,
+        completed: false,
+      },
+      {
+        id: 'drv_express_mbare',
+        kind: 'commuter_express',
+        title: 'Peak Commuter Run: Mbare Musika',
+        description: 'Run a personal passenger trip down Simon Mazorodze Rd to Mbare Musika.',
+        targetPoiId: 'poi_mbare_stop',
+        targetName: 'Mbare Musika Terminus',
+        rewardCash: 110,
+        rewardReputation: 2,
+        completed: false,
+      },
+      {
+        id: 'drv_charter_borrowdale',
+        kind: 'charter_vip',
+        title: "Executive Charter: Borrowdale Sam Levy's",
+        description: 'Premium north-corridor private charter to Borrowdale Village.',
+        targetPoiId: 'poi_borrowdale_stop',
+        targetName: "Borrowdale Sam Levy's Stop",
+        rewardCash: 195,
+        rewardReputation: 3,
+        completed: false,
+      },
+      {
+        id: 'drv_recovery_southerton',
+        kind: 'emergency_cover',
+        title: 'Workshop Recovery: Southerton Heavy Garage',
+        description: 'Deliver the kombi to Southerton Heavy Diesel Workshop for inspection.',
+        targetPoiId: 'poi_workshop_southerton',
+        targetName: 'Southerton Heavy Diesel Workshop',
+        rewardCash: 120,
+        rewardReputation: 2,
+        completed: false,
+      },
+      {
+        id: 'drv_express_chitungwiza',
+        kind: 'commuter_express',
+        title: 'Seke Highway Long-Haul: Chitungwiza',
+        description: 'Full 22 km 1:1 highway express from CBD down Seke Rd to Makoni Rank.',
+        targetPoiId: 'poi_chitungwiza_stop',
+        targetName: 'Chitungwiza Makoni Rank',
+        rewardCash: 260,
+        rewardReputation: 4,
+        completed: false,
+      },
+    ];
+  }
+
+  public selectMission(missionId: string): boolean {
+    const match = this.getAvailableMissions().find((m) => m.id === missionId);
+    if (!match) return false;
+    this.activeContract = { ...match };
+    this.recomputeNavRoute(true);
+    this.lastNotification = `GPS locked: ${match.title} (+US$${match.rewardCash})`;
+    return true;
+  }
+
+  /**
+   * Relocates the player's kombi cleanly onto a legal left-hand lane in any of the 16 Harare districts.
+   */
+  public jumpToDistrict(districtId: MetropolitanDistrictId): void {
+    const pose = getDistrictSpawnPose(districtId);
+    this.physics.x = pose.x;
+    this.physics.z = pose.z;
+    this.physics.headingRad = pose.headingRad;
+    this.physics.vx = 0;
+    this.physics.vz = 0;
+    this.physics.speedMs = 0;
+    this.physics.speedKmh = 0;
+    this.physics.forwardSpeedMs = 0;
+    this.physics.lateralSpeedMs = 0;
+    this.physics.steerAngleRad = 0;
+    this.physics.districtId = districtId;
+    this.traffic.seedInitialTraffic(pose.x, pose.z);
+    this.bridge.recordDiscoveredDistrict?.(districtId);
+    this.lastDistrictSeen = districtId;
+    this.recomputeNavRoute(true);
+    const d = getDistrictById(districtId);
+    this.lastNotification = `Dispatched to ${d ? d.name : districtId} (${this.physics.roadName}).`;
   }
 
   public dispose(): void {
@@ -197,22 +331,49 @@ export class HarareDrivingSession {
     return v;
   }
 
+  public recomputeNavRoute(force = false): void {
+    const target = this.getNavigationTarget();
+    const moved = Math.hypot(
+      this.physics.x - this.lastNavComputePos.x,
+      this.physics.z - this.lastNavComputePos.z
+    );
+    if (
+      !force &&
+      target.id === this.lastNavTargetId &&
+      HARARE_OPEN_WORLD.dataVersion === this.lastNavDataVersion &&
+      Number.isFinite(moved) &&
+      moved < 95
+    ) {
+      return;
+    }
+    this.navRoute = computeHarareNavRoute(
+      this.physics.x,
+      this.physics.z,
+      target.x,
+      target.z
+    );
+    this.lastNavComputePos = { x: this.physics.x, z: this.physics.z };
+    this.lastNavTargetId = target.id;
+    this.lastNavDataVersion = HARARE_OPEN_WORLD.dataVersion;
+  }
+
   public step(input: DrivingControlInput, dtSeconds: number): void {
     const vehicle = this.getVehicle();
     const dt = Math.max(0.001, Math.min(0.05, dtSeconds));
 
-    // Decrement ZRP checkpoint cooldowns
     for (const [id, cd] of this.checkpointCooldowns.entries()) {
       const next = cd - dt;
       if (next <= 0) this.checkpointCooldowns.delete(id);
       else this.checkpointCooldowns.set(id, next);
     }
+    if (this.wrongWayWarningCooldown > 0) {
+      this.wrongWayWarningCooldown = Math.max(0, this.wrongWayWarningCooldown - dt);
+    }
 
-    // Update Harare civilian AI traffic around the player
+    // Update 42 sculpted Blender civilian traffic agents around the player
     this.traffic.update(dt, this.physics.x, this.physics.z, this.bridge.getCongestionFactor());
     const obstacles = this.traffic.getNearbyObstacles(this.physics.x, this.physics.z, 75);
 
-    // Step fixed vehicle physics using real company vehicle stats
     stepVehiclePhysics(
       this.physics,
       input,
@@ -227,7 +388,25 @@ export class HarareDrivingSession {
       dt
     );
 
-    // Accumulate real telemetry deltas
+    // Track 16-district exploration seamlessly as player crosses real Harare borders!
+    if (this.physics.districtId !== this.lastDistrictSeen) {
+      this.lastDistrictSeen = this.physics.districtId;
+      const newlyDiscovered = this.bridge.recordDiscoveredDistrict?.(this.physics.districtId);
+      const distInfo = getDistrictById(this.physics.districtId);
+      if (newlyDiscovered && distInfo) {
+        this.lastNotification = `Discovered ${distInfo.name}! (+0.5 Reputation)`;
+      } else if (distInfo) {
+        this.lastNotification = `Entering ${distInfo.name} (${this.physics.roadName}).`;
+      }
+    }
+
+    // One-way street enforcement warning
+    if (this.physics.wrongWay && this.wrongWayWarningCooldown <= 0) {
+      this.wrongWayWarningCooldown = 6;
+      this.lastNotification = `WRONG WAY on one-way ${this.physics.roadName}! Turn around to avoid ZRP citation.`;
+    }
+
+    // Accumulate real 1:1 telemetry deltas
     this.kmDrivenThisSession += this.physics.distanceKmDelta;
     this.pendingKm += this.physics.distanceKmDelta;
     this.pendingFuel += this.physics.fuelLitersBurnedDelta;
@@ -245,13 +424,16 @@ export class HarareDrivingSession {
       this.syncTimer = 0;
     }
 
-    // Automatic ZRP / VID roadside checkpoint evaluation when driving through
+    // Refresh Dijkstra GPS route smoothly as player drives or sectors stream in
+    this.recomputeNavRoute(false);
+
+    // Automatic ZRP / VID roadside checkpoint evaluation
     const nearby = findNearbyHararePoi(this.physics.x, this.physics.z, 2);
     if (nearby && nearby.kind === 'zrp_checkpoint' && !this.checkpointCooldowns.has(nearby.id)) {
       this.checkpointCooldowns.set(nearby.id, 45);
       const res = this.bridge.evaluateDrivingZrpCheckpoint({
         vehicleId: this.vehicleId,
-        speedKmh: this.physics.speedKmh,
+        speedKmh: this.physics.wrongWay ? this.physics.speedLimitKmh + 30 : this.physics.speedKmh,
         speedLimitKmh: this.physics.speedLimitKmh,
         checkpointName: nearby.name,
       });
@@ -264,7 +446,11 @@ export class HarareDrivingSession {
     // Check active driving contract arrival
     if (this.activeContract && !this.activeContract.completed) {
       const target = HARARE_OPEN_WORLD.pois.find((p) => p.id === this.activeContract!.targetPoiId);
-      if (target && Math.hypot(this.physics.x - target.x, this.physics.z - target.z) <= target.radiusMeters + 6 && this.physics.speedKmh < 14) {
+      if (
+        target &&
+        Math.hypot(this.physics.x - target.x, this.physics.z - target.z) <= target.radiusMeters + 8 &&
+        this.physics.speedKmh < 16
+      ) {
         this.activeContract.completed = true;
         this.bridge.completeDrivingContract({
           contractId: this.activeContract.id,
@@ -320,11 +506,12 @@ export class HarareDrivingSession {
 
   public recoverToRoad(): void {
     recoverVehicleToNearestRoad(this.physics);
+    this.recomputeNavRoute(true);
     this.lastNotification = `Recovered onto ${this.physics.roadName} (left-hand lane).`;
   }
 
   public getNearbyPrompt(): DrivingPromptAction | null {
-    const poi = findNearbyHararePoi(this.physics.x, this.physics.z, 4);
+    const poi = findNearbyHararePoi(this.physics.x, this.physics.z, 6);
     if (!poi) return null;
     const vehicle = this.getVehicle();
     const stopped = this.physics.speedKmh < 12;
@@ -398,6 +585,7 @@ export class HarareDrivingSession {
         this.passengersServedThisSession += res.boarded + res.alighted;
         this.faresCollectedThisSession += res.fareEarned;
         this.legTargetMode = prompt.poi.kind === 'rank_bay' ? 'destination' : 'cbd_rank';
+        this.recomputeNavRoute(true);
       }
       this.lastNotification = res.message;
       return { ok: res.ok, message: res.message };
@@ -427,7 +615,7 @@ export class HarareDrivingSession {
     }
     const vehicle = this.getVehicle();
     if (this.legTargetMode === 'cbd_rank') {
-      return HARARE_OPEN_WORLD.pois.find((p) => p.id === 'poi_cbd_rank')!;
+      return HARARE_OPEN_WORLD.pois.find((p) => p.id === 'poi_cbd_rank') ?? HARARE_OPEN_WORLD.pois[0];
     }
     return getDestinationPoiForRoute(vehicle.assignedRouteId);
   }
@@ -446,13 +634,22 @@ export class HarareDrivingSession {
     while (bearingDelta > Math.PI) bearingDelta -= Math.PI * 2;
     while (bearingDelta < -Math.PI) bearingDelta += Math.PI * 2;
 
+    const nextRoad =
+      this.navRoute.roadNames.length > 1
+        ? this.navRoute.roadNames[1]
+        : this.navRoute.roadNames[0] ?? null;
+
     return {
       vehicleId: vehicle.id,
       vehicleName: vehicle.name,
       routeId: vehicle.assignedRouteId,
       routeName: route ? route.name : 'Free Roam · Harare',
+      districtId: this.physics.districtId,
       districtName: dist ? dist.name : 'Greater Harare',
       roadName: this.physics.roadName,
+      osmHighway: this.physics.osmHighway,
+      oneway: this.physics.oneway,
+      wrongWay: this.physics.wrongWay,
       kmDrivenThisSession: Number(this.kmDrivenThisSession.toFixed(2)),
       passengersServedThisSession: this.passengersServedThisSession,
       faresCollectedThisSession: Number(this.faresCollectedThisSession.toFixed(2)),
@@ -461,7 +658,13 @@ export class HarareDrivingSession {
       finesIncurredThisSession: Number(this.finesIncurredThisSession.toFixed(2)),
       navTargetName: navTarget.name,
       navDistanceMeters: Math.round(Math.hypot(dx, dz)),
+      navRoadDistanceMeters:
+        this.navRoute.reachable && this.navRoute.distanceMeters > 0
+          ? this.navRoute.distanceMeters
+          : Math.round(Math.hypot(dx, dz)),
+      navNextRoadName: nextRoad,
       navBearingDeltaRad: bearingDelta,
+      discoveredDistrictCount: this.bridge.getDiscoveredDistrictIds?.().length ?? 1,
       nearbyPrompt: this.getNearbyPrompt(),
       activeContract: this.activeContract,
       lastNotification: this.lastNotification,

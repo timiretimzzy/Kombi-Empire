@@ -4320,3 +4320,129 @@ body,
     display: none;
   }
 }
+
+/* KE-VD2 Wrong-Way One-Way Alert & Harare Missions / 16-District Dispatch Drawer */
+.drv-wrong-way {
+  align-self: center;
+  margin-top: 8px;
+  padding: 7px 16px;
+  border-radius: 8px;
+  background: rgba(185, 28, 28, 0.94);
+  border: 2px solid #fca5a5;
+  color: #ffffff;
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  box-shadow: 0 6px 22px rgba(185, 28, 28, 0.45);
+}
+.drv-wrong-way.hidden {
+  display: none;
+}
+
+.drv-drawer {
+  pointer-events: auto;
+  position: fixed;
+  top: 76px;
+  right: 16px;
+  width: min(440px, calc(100vw - 24px));
+  max-height: calc(100vh - 180px);
+  overflow-y: auto;
+  background: rgba(24, 30, 36, 0.96);
+  border: 1px solid rgba(233, 161, 59, 0.48);
+  border-radius: 12px;
+  padding: 14px 16px;
+  color: #f6f1e6;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.52);
+  z-index: 45;
+}
+.drv-drawer.hidden {
+  display: none;
+}
+.drv-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  font-family: var(--font-display);
+  font-size: 17px;
+  color: #e9a13b;
+  letter-spacing: 0.04em;
+}
+.drv-drawer-section {
+  margin-bottom: 14px;
+}
+.drv-drawer-label {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: #9ba6b2;
+  margin-bottom: 7px;
+}
+.drv-drawer-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.drv-mission-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+  padding: 9px 11px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+  color: #f6f1e6;
+  cursor: pointer;
+}
+.drv-mission-item:hover,
+.drv-mission-item.active {
+  border-color: #e9a13b;
+  background: rgba(233, 161, 59, 0.14);
+}
+.drv-mission-item strong {
+  display: block;
+  font-size: 13px;
+}
+.drv-mission-item small {
+  display: block;
+  font-size: 11px;
+  color: #aeb8c2;
+  margin-top: 2px;
+}
+.drv-mission-item span {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  color: #86efac;
+  flex-shrink: 0;
+}
+.drv-district-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.drv-dist-chip {
+  padding: 7px 9px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: #cbd5e1;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.drv-dist-chip.scouted {
+  border-color: rgba(34, 197, 94, 0.45);
+  color: #dcfce7;
+}
+.drv-dist-chip.current {
+  border-color: #e9a13b;
+  background: rgba(233, 161, 59, 0.22);
+  color: #fef3c7;
+}

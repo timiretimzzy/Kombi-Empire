@@ -1,37 +1,43 @@
 import {
+  getHarareRoadSegmentsInRect,
   HARARE_OPEN_WORLD,
   type OpenWorldRoadSegment,
 } from '../world/harareOpenWorldMap';
 import type { ObstacleCircle } from './vehiclePhysics';
 
 /**
- * Pure-TS Open-World Harare Left-Hand Civilian Traffic AI (ADR-013)
- * ------------------------------------------------------------------
- * Uses MIT-licensed lane-following & forward safety-probe concepts (adapted from
- * appleweiping/overdrive-city, MIT) mapped onto our real Greater Harare road graph.
+ * Pure-TS Open-World Greater Harare Left-Hand Civilian Traffic AI (KE-VD2 / ADR-014)
+ * ----------------------------------------------------------------------------------
+ * Streams 42+ lively Zimbabwean civilian vehicles across the REAL 1:1 OpenStreetMap
+ * Harare road network (arterials + residential streets + roundabouts + one-way rules).
  *
- * Every civilian vehicle corresponds to one of the 4 Blender 4.5 sculpted GLBs:
+ * Every civilian vehicle maps directly to one of our 7 sculpted Blender 4.5 GLBs:
  *   - civ_honda_fit      (compact hatchback)
  *   - civ_corolla_sedan  (3-box sedan)
  *   - civ_hilux_bakkie   (double-cab pickup)
  *   - civ_isuzu_truck    (commercial delivery truck)
+ *   - civ_toyota_vitz    (subcompact hatchback)
+ *   - civ_toyota_wish    (7-seater Harare MPV / mushikashika)
+ *   - civ_zupco_bus      (full-size ZUPCO commuter coach)
  *
- * ZERO Three.js/DOM imports — runs deterministically and feeds both collision
- * avoidance and 3D rendering cleanly.
+ * ZERO Three.js / DOM imports — 100% deterministic & Vitest-testable.
  */
 
 export type CivilianVehicleKind =
   | 'civ_honda_fit'
   | 'civ_corolla_sedan'
   | 'civ_hilux_bakkie'
-  | 'civ_isuzu_truck';
+  | 'civ_isuzu_truck'
+  | 'civ_toyota_vitz'
+  | 'civ_toyota_wish'
+  | 'civ_zupco_bus';
 
 export interface CivilianTrafficAgent {
   id: string;
   kind: CivilianVehicleKind;
   colorHex: string;
   segmentId: string;
-  reverse: boolean; // false = from->to, true = to->from
+  reverse: boolean; // false = from->to, true = to->from (never true on oneway!)
   distanceAlongSeg: number;
   x: number;
   z: number;
@@ -43,11 +49,11 @@ export interface CivilianTrafficAgent {
 }
 
 const HARARE_PAINT_PALETTE: readonly string[] = [
-  '#D6DCE3', // Silver metallic (most common Harare import)
+  '#D6DCE3', // Silver metallic
   '#F1EFEA', // Pearl white
   '#3A424E', // Charcoal grey
-  '#9E2F2B', // Deep crimson Honda Fit
-  '#224C86', // Cobalt blue Corolla
+  '#9E2F2B', // Deep crimson Fit/Vitz
+  '#224C86', // Cobalt blue Corolla/Wish
   '#B88A44', // Champagne gold Hilux
   '#28593E', // Forest green
   '#5A6572', // Slate blue-grey
@@ -57,11 +63,14 @@ const HARARE_PAINT_PALETTE: readonly string[] = [
 
 const VEHICLE_KINDS: readonly CivilianVehicleKind[] = [
   'civ_honda_fit',
+  'civ_toyota_vitz',
   'civ_corolla_sedan',
-  'civ_honda_fit',
+  'civ_toyota_wish',
   'civ_hilux_bakkie',
-  'civ_corolla_sedan',
+  'civ_honda_fit',
+  'civ_toyota_wish',
   'civ_isuzu_truck',
+  'civ_zupco_bus',
 ];
 
 function deterministicRand(seed: number): () => number {
@@ -70,6 +79,34 @@ function deterministicRand(seed: number): () => number {
     s = (s * 1664525 + 1013904223) >>> 0;
     return s / 0xffffffff;
   };
+}
+
+function collisionRadiusForKind(kind: CivilianVehicleKind): number {
+  switch (kind) {
+    case 'civ_zupco_bus':
+      return 2.65;
+    case 'civ_isuzu_truck':
+      return 2.25;
+    case 'civ_hilux_bakkie':
+      return 1.9;
+    case 'civ_toyota_wish':
+      return 1.75;
+    default:
+      return 1.6;
+  }
+}
+
+function speedMultiplierForKind(kind: CivilianVehicleKind): number {
+  switch (kind) {
+    case 'civ_zupco_bus':
+      return 0.72;
+    case 'civ_isuzu_truck':
+      return 0.75;
+    case 'civ_toyota_wish':
+      return 0.94; // Harare mushikashika pace!
+    default:
+      return 0.86;
+  }
 }
 
 function sampleSegmentPoint(
@@ -97,8 +134,8 @@ function sampleSegmentPoint(
   const tx = dx / len;
   const tz = dz / len;
 
-  // Zimbabwean LEFT-HAND TRAFFIC lane offset (left of travel direction (tx, tz) is (tz, -tx))
-  const laneOffset = seg.widthMeters * 0.24;
+  // Zimbabwean LEFT-HAND TRAFFIC lane offset (centered on one-way single lanes)
+  const laneOffset = seg.oneway ? 0 : Math.min(2.6, seg.widthMeters * 0.24);
   return {
     x: cx + tz * laneOffset,
     z: cz - tx * laneOffset,
@@ -110,48 +147,70 @@ export class HarareOpenWorldTrafficAI {
   public readonly agents: CivilianTrafficAgent[] = [];
   private readonly rng = deterministicRand(20260418);
   private readonly maxAgents: number;
+  private lastHydratedVersion = -1;
 
-  constructor(maxAgents = 34) {
+  constructor(maxAgents = 42) {
     this.maxAgents = maxAgents;
     this.seedInitialTraffic(0, 0);
   }
 
   public seedInitialTraffic(focusX: number, focusZ: number): void {
     this.agents.length = 0;
-    const nearbySegs = this.getSegmentsNear(focusX, focusZ, 950);
-    const pool = nearbySegs.length > 0 ? nearbySegs : [...HARARE_OPEN_WORLD.segments];
+    this.lastHydratedVersion = HARARE_OPEN_WORLD.dataVersion;
+    const pool = this.getDrivableSegmentsNear(focusX, focusZ, 680);
+    if (pool.length === 0) return;
 
-    for (let i = 0; i < this.maxAgents; i += 1) {
-      const seg = pool[i % pool.length];
-      const reverse = i % 2 === 1;
-      const dist = (0.12 + this.rng() * 0.76) * seg.lengthMeters;
+    let attempts = 0;
+    let idx = 0;
+    while (this.agents.length < this.maxAgents && attempts < this.maxAgents * 6) {
+      attempts += 1;
+      const seg = pool[attempts % pool.length];
+      if (seg.lengthMeters < 14) continue;
+      const reverse = seg.oneway ? false : idx % 2 === 1;
+      const dist = (0.15 + this.rng() * 0.7) * seg.lengthMeters;
       const pose = sampleSegmentPoint(seg, dist, reverse);
-      // Avoid spawning right on top of the player spawn point
-      if (Math.hypot(pose.x - focusX, pose.z - focusZ) < 28) continue;
 
-      const kind =
-        seg.districtId === 'southerton' && i % 3 === 0
-          ? 'civ_isuzu_truck'
-          : VEHICLE_KINDS[i % VEHICLE_KINDS.length];
+      // Strict minimum spawn clearance (> 55 m from player & > 16 m from other AI cars!)
+      if (Math.hypot(pose.x - focusX, pose.z - focusZ) < 55) continue;
+      let overlapsOther = false;
+      for (const existing of this.agents) {
+        if (Math.hypot(existing.x - pose.x, existing.z - pose.z) < 16) {
+          overlapsOther = true;
+          break;
+        }
+      }
+      if (overlapsOther) continue;
+
+      let kind = VEHICLE_KINDS[idx % VEHICLE_KINDS.length];
+      if (seg.districtId === 'southerton' && idx % 3 === 0) kind = 'civ_isuzu_truck';
+      // Keep large buses & trucks off narrow residential streets!
+      if ((kind === 'civ_zupco_bus' || kind === 'civ_isuzu_truck') && seg.widthMeters < 8.0) {
+        kind = 'civ_toyota_vitz';
+      }
+
       const targetSpeedMs =
-        ((seg.speedLimitKmh * (kind === 'civ_isuzu_truck' ? 0.74 : 0.86)) / 3.6) *
-        (0.88 + this.rng() * 0.24);
+        ((seg.speedLimitKmh * speedMultiplierForKind(kind)) / 3.6) *
+        (0.88 + this.rng() * 0.22);
 
       this.agents.push({
-        id: `civ_${i}`,
+        id: `civ_${idx}`,
         kind,
-        colorHex: HARARE_PAINT_PALETTE[i % HARARE_PAINT_PALETTE.length],
+        colorHex:
+          kind === 'civ_zupco_bus'
+            ? '#EAE5D8'
+            : HARARE_PAINT_PALETTE[idx % HARARE_PAINT_PALETTE.length],
         segmentId: seg.id,
         reverse,
         distanceAlongSeg: dist,
         x: pose.x,
         z: pose.z,
         headingRad: pose.headingRad,
-        speedMs: targetSpeedMs * 0.7,
+        speedMs: targetSpeedMs * 0.72,
         targetSpeedMs,
         braking: false,
-        collisionRadius: kind === 'civ_isuzu_truck' ? 2.15 : kind === 'civ_hilux_bakkie' ? 1.85 : 1.62,
+        collisionRadius: collisionRadiusForKind(kind),
       });
+      idx += 1;
     }
   }
 
@@ -161,35 +220,41 @@ export class HarareOpenWorldTrafficAI {
     playerZ: number,
     congestionFactor = 1.0
   ): void {
+    // Re-seed cleanly if the real OSM manifest just hydrated over the bootstrap graph
+    if (this.agents.length === 0 || (this.lastHydratedVersion === 1 && HARARE_OPEN_WORLD.dataVersion > 1)) {
+      this.seedInitialTraffic(playerX, playerZ);
+    }
+
     const clampedDt = Math.max(0.001, Math.min(0.05, dt));
     const speedScale = Math.max(0.45, Math.min(1.15, 1.0 / Math.max(0.85, congestionFactor)));
 
     for (const car of this.agents) {
-      // Respawn far-away cars closer to player's current Harare district so roads stay lively everywhere
       const distToPlayer = Math.hypot(car.x - playerX, car.z - playerZ);
-      if (distToPlayer > 720) {
+      if (distToPlayer > 760) {
         this.relocateCarNear(car, playerX, playerZ);
         continue;
       }
 
       const seg = HARARE_OPEN_WORLD.segmentsById.get(car.segmentId);
-      if (!seg) continue;
+      if (!seg) {
+        this.relocateCarNear(car, playerX, playerZ);
+        continue;
+      }
 
       // Forward safety probe (check player kombi & other AI cars ahead in same lane)
       const fx = Math.sin(car.headingRad);
       const fz = Math.cos(car.headingRad);
-      const probeX = car.x + fx * 11.5;
-      const probeZ = car.z + fz * 11.5;
+      const probeDist = car.kind === 'civ_zupco_bus' ? 14.5 : 11.5;
+      const probeX = car.x + fx * probeDist;
+      const probeZ = car.z + fz * probeDist;
 
-      let blocked = Math.hypot(playerX - probeX, playerZ - probeZ) < 6.8;
+      let blocked = Math.hypot(playerX - probeX, playerZ - probeZ) < 7.2;
       if (!blocked) {
         for (const other of this.agents) {
           if (other === car) continue;
           const d = Math.hypot(other.x - probeX, other.z - probeZ);
-          if (d < 6.2) {
-            // Only brake if heading roughly the same direction
-            const dot =
-              fx * Math.sin(other.headingRad) + fz * Math.cos(other.headingRad);
+          if (d < 6.6) {
+            const dot = fx * Math.sin(other.headingRad) + fz * Math.cos(other.headingRad);
             if (dot > 0.35) {
               blocked = true;
               break;
@@ -208,27 +273,39 @@ export class HarareOpenWorldTrafficAI {
 
       car.distanceAlongSeg += car.speedMs * clampedDt;
 
-      // Intersection transition: pick a connected legal outgoing Harare road segment (avoid U-turn)
+      // Intersection transition: pick a legal outgoing real OSM road segment (respects one-way!)
       if (car.distanceAlongSeg >= seg.lengthMeters) {
         const arrivedNodeId = car.reverse ? seg.fromNodeId : seg.toNodeId;
         const outgoing = HARARE_OPEN_WORLD.adjacency.get(arrivedNodeId) ?? [];
-        const nonUturn = outgoing.filter((o) => o.segmentId !== seg.id);
+        const nonUturn = outgoing.filter((o) => {
+          if (o.segmentId === seg.id) return false;
+          const s = HARARE_OPEN_WORLD.segmentsById.get(o.segmentId);
+          if (!s) return false;
+          if ((car.kind === 'civ_zupco_bus' || car.kind === 'civ_isuzu_truck') && s.widthMeters < 7.8) {
+            return false;
+          }
+          return true;
+        });
         const choices = nonUturn.length > 0 ? nonUturn : outgoing;
         if (choices.length > 0) {
           const next = choices[Math.floor(this.rng() * choices.length)];
           car.segmentId = next.segmentId;
           car.reverse = next.reverse;
-          car.distanceAlongSeg = 1.5;
+          car.distanceAlongSeg = 1.2;
           const nextSeg = HARARE_OPEN_WORLD.segmentsById.get(next.segmentId)!;
           car.targetSpeedMs =
-            (nextSeg.speedLimitKmh * (car.kind === 'civ_isuzu_truck' ? 0.74 : 0.86)) / 3.6;
-        } else {
+            (nextSeg.speedLimitKmh * speedMultiplierForKind(car.kind)) / 3.6;
+        } else if (!seg.oneway) {
           car.reverse = !car.reverse;
-          car.distanceAlongSeg = 1.5;
+          car.distanceAlongSeg = 1.2;
+        } else {
+          this.relocateCarNear(car, playerX, playerZ);
+          continue;
         }
       }
 
-      const activeSeg = HARARE_OPEN_WORLD.segmentsById.get(car.segmentId)!;
+      const activeSeg = HARARE_OPEN_WORLD.segmentsById.get(car.segmentId);
+      if (!activeSeg) continue;
       const pose = sampleSegmentPoint(activeSeg, car.distanceAlongSeg, car.reverse);
       car.x = pose.x;
       car.z = pose.z;
@@ -246,27 +323,33 @@ export class HarareOpenWorldTrafficAI {
     return out;
   }
 
-  private getSegmentsNear(x: number, z: number, radius: number): OpenWorldRoadSegment[] {
-    return HARARE_OPEN_WORLD.segments.filter((seg) => {
-      const mid = seg.points[Math.floor(seg.points.length / 2)];
-      return Math.hypot(mid.x - x, mid.z - z) <= radius;
-    });
+  private getDrivableSegmentsNear(x: number, z: number, radius: number): OpenWorldRoadSegment[] {
+    const segs = getHarareRoadSegmentsInRect(x - radius, x + radius, z - radius, z + radius);
+    const preferred = segs.filter((s) => s.lengthMeters >= 24 && s.roadClass !== 'rank_access');
+    return preferred.length >= 6 ? preferred : segs;
   }
 
   private relocateCarNear(car: CivilianTrafficAgent, px: number, pz: number): void {
-    const segs = this.getSegmentsNear(px, pz, 560);
+    const segs = this.getDrivableSegmentsNear(px, pz, 580);
     if (segs.length === 0) return;
-    const seg = segs[Math.floor(this.rng() * segs.length)];
-    const reverse = this.rng() > 0.5;
-    const dist = (0.15 + this.rng() * 0.70) * seg.lengthMeters;
-    const pose = sampleSegmentPoint(seg, dist, reverse);
-    if (Math.hypot(pose.x - px, pose.z - pz) < 65) return;
-    car.segmentId = seg.id;
-    car.reverse = reverse;
-    car.distanceAlongSeg = dist;
-    car.x = pose.x;
-    car.z = pose.z;
-    car.headingRad = pose.headingRad;
-    car.speedMs = (seg.speedLimitKmh * 0.75) / 3.6;
+    for (let tries = 0; tries < 8; tries += 1) {
+      const seg = segs[Math.floor(this.rng() * segs.length)];
+      if ((car.kind === 'civ_zupco_bus' || car.kind === 'civ_isuzu_truck') && seg.widthMeters < 7.8) {
+        continue;
+      }
+      const reverse = seg.oneway ? false : this.rng() > 0.5;
+      const dist = (0.15 + this.rng() * 0.7) * seg.lengthMeters;
+      const pose = sampleSegmentPoint(seg, dist, reverse);
+      // Never pop a vehicle within 85 m of the player
+      if (Math.hypot(pose.x - px, pose.z - pz) < 85) continue;
+      car.segmentId = seg.id;
+      car.reverse = reverse;
+      car.distanceAlongSeg = dist;
+      car.x = pose.x;
+      car.z = pose.z;
+      car.headingRad = pose.headingRad;
+      car.speedMs = (seg.speedLimitKmh * 0.72) / 3.6;
+      return;
+    }
   }
 }

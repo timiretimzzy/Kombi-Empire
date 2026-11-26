@@ -13,13 +13,28 @@ export type CivilianAssetKey =
   | 'civHondaFit'
   | 'civCorollaSedan'
   | 'civHiluxBakkie'
-  | 'civIsuzuTruck';
+  | 'civIsuzuTruck'
+  | 'civToyotaVitz'
+  | 'civToyotaWish'
+  | 'civZupcoBus';
 
+/** Management Mode uses 4 instanced Blender classes = 8 DC (keeps < 120 DC budget!) */
 export const CIVILIAN_ASSET_KEYS: readonly CivilianAssetKey[] = [
   'civHondaFit',
   'civCorollaSedan',
   'civHiluxBakkie',
   'civIsuzuTruck',
+];
+
+/** Open-World Driving spawns ALL 7 Blender 4.5 sculpted Zimbabwean civilian vehicles (14 DC total!) */
+export const OPEN_WORLD_CIVILIAN_ASSET_KEYS: readonly CivilianAssetKey[] = [
+  'civHondaFit',
+  'civCorollaSedan',
+  'civHiluxBakkie',
+  'civIsuzuTruck',
+  'civToyotaVitz',
+  'civToyotaWish',
+  'civZupcoBus',
 ];
 
 export interface BakedCivilianVehicleTemplate {

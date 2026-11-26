@@ -4,13 +4,21 @@ import type { HarareDrivingSession } from '../../../driving/drivingSession';
 import type { CivilianVehicleKind } from '../../../driving/openWorldTraffic';
 import type { SimulationSnapshot } from '../../../simulation/engine';
 import {
+  getHarareNodesInRect,
+  getHararePotholesInRect,
+  getHarareRoadSegmentsInRect,
+  getNeededHarareSectorDescriptors,
   HARARE_OPEN_WORLD,
+  hydrateHarareOsmManifest,
+  ingestHarareOsmSector,
   type OpenWorldRoadSegment,
+  type RawOsmManifest,
+  type RawOsmSectorFile,
 } from '../../../world/harareOpenWorldMap';
 import type { MetropolitanDistrictId } from '../../../world/metropolitanHarare';
 import {
-  CIVILIAN_ASSET_KEYS,
   createCivilianInstancedPool,
+  OPEN_WORLD_CIVILIAN_ASSET_KEYS,
   type CivilianAssetKey,
 } from '../animation/ambientTraffic3d';
 import type { ModelAssetKey } from '../assets/assetRegistry';
@@ -21,36 +29,34 @@ import {
 } from '../vehicles/modularKombiAssembler';
 
 /**
- * Kombi Empire — Open-World Greater Harare 3D Driving Presentation Engine (ADR-013)
- * ----------------------------------------------------------------------------------
- * Renders the full geographically authentic ~6 km × 5 km Greater Harare road network
- * with curved PBR asphalt roads, kerbs, pavements, yellow shoulder lines, white dashed
- * lane dividers, roundabout islands, 3D potholes, spatial chunk-streamed Blender 4.5
- * district buildings, fuel stations, workshops, ZRP checkpoints, traffic robots,
- * 32 sculpted Blender civilian vehicles, dynamic Harare day/night sky & rain, and
- * 4 driving cameras (Chase, Far Chase, Hood, Cockpit) around the player's real HiAce.
+ * Kombi Empire — 1:1 Real OpenStreetMap Greater Harare 3D Driving Engine (KE-VD2 / ADR-014)
+ * -----------------------------------------------------------------------------------------
+ * Dynamically streams the genuine 36 km × 36 km 1:1 Greater Harare OpenStreetMap road network
+ * (`59,600` connected segments · `7,559 km` of real streets across all 16 districts):
+ *   - Lazy-hydrates `harare-manifest.json` + on-demand `2 km × 2 km` residential road sectors
+ *   - Builds merged GPU road chunks (`450 m × 450 m`) on the fly (PBR asphalt, Zimbabwean
+ *     red-earth unpaved roads, kerbs/pavements, yellow shoulders, white dashed dividers,
+ *     one-way directional chevrons, roundabout islands, and 3D potholes)
+ *   - Populates all 14 Blender 4.5 architectural families & 12 streetscape props with strict
+ *     road-clearance checks (ZERO box buildings, ZERO buildings clipping into OSM roads!)
+ *   - Renders ALL 7 sculpted Blender 4.5 civilian traffic models via 14 GPU InstancedMesh draws
+ *   - Renders a live 3D amber Dijkstra GPS route ribbon + animated RHD Cockpit steering wheel!
  */
 
 export type DrivingCameraMode = 'chase' | 'far_chase' | 'hood' | 'cockpit';
 
 const CAMERA_MODES: readonly DrivingCameraMode[] = ['chase', 'far_chase', 'hood', 'cockpit'];
-const CHUNK_SIZE = 280;
-const CHUNK_ACTIVE_RADIUS = 620;
+const CHUNK_SIZE = 420; // 420 m x 420 m dynamic road + building streaming chunks
+const CHUNK_ACTIVE_RADIUS = 720;
+const BASE_URL = (import.meta.env?.BASE_URL ?? '/').replace(/\/?$/, '/');
 
-interface ChunkPropSpec {
-  assetKey: ModelAssetKey;
-  x: number;
-  z: number;
-  rotY: number;
-  scale: number;
-}
-
-interface WorldChunk {
+interface RenderWorldChunk {
   key: string;
   cx: number;
   cz: number;
-  specs: ChunkPropSpec[];
-  group: THREE.Group | null;
+  builtDataVersion: number;
+  group: THREE.Group;
+  disposables: THREE.BufferGeometry[];
 }
 
 function deterministicHash(seed: number): number {
@@ -59,9 +65,16 @@ function deterministicHash(seed: number): number {
   return ((x ^ (x >>> 16)) >>> 0) / 0xffffffff;
 }
 
-function civilianKindToAssetKey(
-  kind: CivilianVehicleKind
-): 'civHondaFit' | 'civCorollaSedan' | 'civHiluxBakkie' | 'civIsuzuTruck' {
+function hashStr(str: string): number {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < str.length; i += 1) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h;
+}
+
+function civilianKindToAssetKey(kind: CivilianVehicleKind): CivilianAssetKey {
   switch (kind) {
     case 'civ_honda_fit':
       return 'civHondaFit';
@@ -71,7 +84,63 @@ function civilianKindToAssetKey(
       return 'civHiluxBakkie';
     case 'civ_isuzu_truck':
       return 'civIsuzuTruck';
+    case 'civ_toyota_vitz':
+      return 'civToyotaVitz';
+    case 'civ_toyota_wish':
+      return 'civToyotaWish';
+    case 'civ_zupco_bus':
+      return 'civZupcoBus';
   }
+}
+
+let osmManifestLoadPromise: Promise<void> | null = null;
+const inFlightSectorFetches = new Map<string, Promise<number>>();
+
+/**
+ * Loads `public/data/harare-roads/harare-manifest.json` cleanly once in the browser.
+ */
+export function ensureHarareOsmManifestLoaded(): Promise<void> {
+  if (HARARE_OPEN_WORLD.osmHydrated) return Promise.resolve();
+  if (osmManifestLoadPromise) return osmManifestLoadPromise;
+  osmManifestLoadPromise = fetch(`${BASE_URL}data/harare-roads/harare-manifest.json`)
+    .then(async (res) => {
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = (await res.json()) as RawOsmManifest;
+      hydrateHarareOsmManifest(json);
+    })
+    .catch((err) => {
+      console.warn('[HarareOSM] Manifest load fallback active:', err);
+      osmManifestLoadPromise = null;
+    });
+  return osmManifestLoadPromise;
+}
+
+/**
+ * Streams any uncached `2 km x 2 km` real OSM residential street sectors around `(x, z)`.
+ * Coalesces concurrent requests for the same sector so callers cleanly await completion!
+ */
+export function streamHarareOsmSectorsAround(x: number, z: number, radiusMeters = 2400): Promise<number> {
+  const needed = getNeededHarareSectorDescriptors(x, z, radiusMeters);
+  if (needed.length === 0) return Promise.resolve(0);
+
+  const jobs = needed.map((desc) => {
+    const existing = inFlightSectorFetches.get(desc.key);
+    if (existing) return existing;
+    const p = fetch(`${BASE_URL}data/harare-roads/sectors/${desc.file}`)
+      .then(async (res) => {
+        if (!res.ok) return 0;
+        const json = (await res.json()) as RawOsmSectorFile;
+        return ingestHarareOsmSector(json);
+      })
+      .catch(() => 0)
+      .finally(() => {
+        inFlightSectorFetches.delete(desc.key);
+      });
+    inFlightSectorFetches.set(desc.key, p);
+    return p;
+  });
+
+  return Promise.all(jobs).then((counts) => counts.reduce((a, b) => a + b, 0));
 }
 
 export class HarareDrivingScene {
@@ -83,20 +152,30 @@ export class HarareDrivingScene {
   private readonly sunLight: THREE.DirectionalLight;
   private readonly hemiLight: THREE.HemisphereLight;
   private readonly groundMesh: THREE.Mesh;
-  private readonly chunks = new Map<string, WorldChunk>();
-  private readonly mountedChunkKeys = new Set<string>();
   private readonly chunkRoot = new THREE.Group();
+  private readonly activeChunks = new Map<string, RenderWorldChunk>();
 
-  // Hero player kombi (assembled directly from the real company FleetVehicle!)
+  // Shared road materials across all streamed chunks (keeps material/shader switches minimal!)
+  private readonly asphaltMat: THREE.MeshStandardMaterial;
+  private readonly unpavedMat: THREE.MeshStandardMaterial;
+  private readonly sidewalkMat: THREE.MeshStandardMaterial;
+  private readonly yellowLineMat: THREE.MeshStandardMaterial;
+  private readonly whiteLineMat: THREE.MeshStandardMaterial;
+  private readonly islandMat: THREE.MeshStandardMaterial;
+  private readonly potholeMat: THREE.MeshStandardMaterial;
+
+  // Hero player kombi + animated RHD Cockpit steering wheel!
   private heroKombi: AssembledKombi3D | null = null;
   private heroVehicleId: string | null = null;
   private readonly heroPivot = new THREE.Group();
+  private readonly cockpitRig = new THREE.Group();
+  private readonly steeringWheelPivot = new THREE.Group();
   private readonly headlightL: THREE.SpotLight;
   private readonly headlightR: THREE.SpotLight;
   private readonly headlightTargetL = new THREE.Object3D();
   private readonly headlightTargetR = new THREE.Object3D();
 
-  // 8-DC GPU-Instanced Sculpted Blender 4.5 civilian traffic pool (all 32 open-world cars!)
+  // 14-DC GPU-Instanced Sculpted Blender 4.5 civilian traffic pool (ALL 7 vehicle models!)
   private readonly trafficRoot = new THREE.Group();
   private readonly trafficPools = new Map<
     CivilianAssetKey,
@@ -105,9 +184,13 @@ export class HarareDrivingScene {
   private readonly trafficDummy = new THREE.Object3D();
   private readonly trafficColorTmp = new THREE.Color();
 
-  // POI glowing ground beacon rings (for rank bays, bus stops, fuel & workshop pads)
+  // POI glowing ground beacon rings + live 3D Dijkstra GPS route ribbon
   private readonly poiBeacons = new THREE.Group();
+  private lastPoiVersion = -1;
   private readonly navBeam: THREE.Mesh;
+  private navRibbonMesh: THREE.Mesh | null = null;
+  private readonly navRibbonMat: THREE.MeshBasicMaterial;
+  private lastNavRibbonSignature = '';
 
   // Rain weather streaks
   private readonly rainPoints: THREE.Points;
@@ -117,6 +200,8 @@ export class HarareDrivingScene {
   private readonly camCurrentLook = new THREE.Vector3();
   private camInitialized = false;
   private indicatorBlinkTimer = 0;
+  private sectorPollTimer = 0;
+  private lastObservedOsmHydrated = false;
 
   constructor(
     assets: LoadedAssetBundle,
@@ -126,16 +211,16 @@ export class HarareDrivingScene {
     this.assets = assets;
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#8FB7DC');
-    this.scene.fog = new THREE.Fog('#B9D2E6', 190, 620);
+    this.scene.fog = new THREE.Fog('#B9D2E6', 210, 680);
     if (envTexture) {
       this.scene.environment = envTexture;
-      this.scene.environmentIntensity = 0.58;
+      this.scene.environmentIntensity = 0.6;
     }
 
-    this.camera = new THREE.PerspectiveCamera(58, aspect, 0.25, 720);
+    this.camera = new THREE.PerspectiveCamera(58, aspect, 0.2, 820);
 
     // Highveld Harare sun + sky hemisphere lighting
-    this.hemiLight = new THREE.HemisphereLight('#DCEBFF', '#6F6852', 0.92);
+    this.hemiLight = new THREE.HemisphereLight('#DCEBFF', '#6F6852', 0.94);
     this.scene.add(this.hemiLight);
 
     this.sunLight = new THREE.DirectionalLight('#FFF3D9', 2.25);
@@ -153,46 +238,63 @@ export class HarareDrivingScene {
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
-    // Large Greater Harare highveld savannah ground + crisp CBD concrete urban base slab
-    const groundGeo = new THREE.PlaneGeometry(9600, 9600);
+    // Shared PBR road materials (cloned tiling textures)
+    const asphaltTex = this.assets.textures.asphalt.clone();
+    asphaltTex.needsUpdate = true;
+    asphaltTex.wrapS = THREE.RepeatWrapping;
+    asphaltTex.wrapT = THREE.RepeatWrapping;
+    this.asphaltMat = new THREE.MeshStandardMaterial({
+      color: '#464B52',
+      map: asphaltTex,
+      roughness: 0.88,
+      metalness: 0.04,
+    });
+
+    const dirtTex = this.assets.textures.marketEarth.clone();
+    dirtTex.needsUpdate = true;
+    dirtTex.wrapS = THREE.RepeatWrapping;
+    dirtTex.wrapT = THREE.RepeatWrapping;
+    this.unpavedMat = new THREE.MeshStandardMaterial({
+      color: '#A56A43', // Authentic Zimbabwean Mashonaland red earth road
+      map: dirtTex,
+      roughness: 0.96,
+      metalness: 0.0,
+    });
+
+    const paverTex = this.assets.textures.sidewalk.clone();
+    paverTex.needsUpdate = true;
+    paverTex.wrapS = THREE.RepeatWrapping;
+    paverTex.wrapT = THREE.RepeatWrapping;
+    this.sidewalkMat = new THREE.MeshStandardMaterial({
+      color: '#B6AEA0',
+      map: paverTex,
+      roughness: 0.9,
+    });
+
+    this.yellowLineMat = new THREE.MeshStandardMaterial({ color: '#E8A832', roughness: 0.55 });
+    this.whiteLineMat = new THREE.MeshStandardMaterial({ color: '#EAE7DE', roughness: 0.52 });
+    this.islandMat = new THREE.MeshStandardMaterial({ color: '#5D7D48', roughness: 0.88 });
+    this.potholeMat = new THREE.MeshStandardMaterial({ color: '#24272B', roughness: 0.98 });
+
+    // Infinite-tracking Greater Harare highveld savannah ground plane (follows player smoothly!)
+    const groundGeo = new THREE.PlaneGeometry(2400, 2400);
     const groundMat = new THREE.MeshStandardMaterial({
-      color: '#6F8651', // Sunlit Harare highveld grass/savannah
+      color: '#6F8651',
       roughness: 0.94,
       metalness: 0.0,
     });
     this.groundMesh = new THREE.Mesh(groundGeo, groundMat);
     this.groundMesh.rotation.x = -Math.PI / 2;
-    this.groundMesh.position.y = -0.08;
+    this.groundMesh.position.y = -0.09;
     this.groundMesh.receiveShadow = true;
     this.scene.add(this.groundMesh);
 
-    const cbdTex = assets.textures.rankPlaza.clone();
-    cbdTex.needsUpdate = true;
-    cbdTex.wrapS = THREE.RepeatWrapping;
-    cbdTex.wrapT = THREE.RepeatWrapping;
-    cbdTex.repeat.set(64, 54);
-    const cbdUrbanPad = new THREE.Mesh(
-      new THREE.PlaneGeometry(660, 560),
-      new THREE.MeshStandardMaterial({
-        color: '#9F9B90',
-        map: cbdTex,
-        roughness: 0.92,
-      })
-    );
-    cbdUrbanPad.rotation.x = -Math.PI / 2;
-    cbdUrbanPad.position.set(15, -0.03, 55);
-    cbdUrbanPad.receiveShadow = true;
-    this.scene.add(cbdUrbanPad);
-
-    // 1. Build merged high-craft Harare Road Network (asphalt, kerbs, pavements, lane markings, roundabouts, potholes)
-    this.buildOpenWorldRoads();
-
-    // 2. Build spatial chunk index of Blender 4.5 Harare architecture, vegetation & POIs
-    this.populateWorldChunkSpecs();
     this.scene.add(this.chunkRoot);
     this.scene.add(this.poiBeacons);
-    for (const key of CIVILIAN_ASSET_KEYS) {
-      const pool = createCivilianInstancedPool(assets, key, 20);
+
+    // Build GPU-instanced pools for ALL 7 Blender 4.5 sculpted civilian vehicles (14 DC total!)
+    for (const key of OPEN_WORLD_CIVILIAN_ASSET_KEYS) {
+      const pool = createCivilianInstancedPool(assets, key, 16);
       pool.bodyMesh.count = 0;
       pool.detailMesh.count = 0;
       this.trafficPools.set(key, pool);
@@ -200,26 +302,37 @@ export class HarareDrivingScene {
     }
     this.scene.add(this.trafficRoot);
 
-    // 3. Subtle floating amber GPS destination waypoint beacon (helps navigate Greater Harare!)
-    const beamGeo = new THREE.CylinderGeometry(0.65, 2.2, 26, 14, 1, true);
+    // Live 3D amber GPS waypoint beam + Dijkstra road route ribbon
+    const beamGeo = new THREE.CylinderGeometry(0.65, 2.2, 28, 14, 1, true);
     const beamMat = new THREE.MeshBasicMaterial({
       color: '#E9A13B',
       transparent: true,
-      opacity: 0.24,
+      opacity: 0.26,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
     this.navBeam = new THREE.Mesh(beamGeo, beamMat);
     this.scene.add(this.navBeam);
 
-    // 4. Hero vehicle pivot + night headlights
+    this.navRibbonMat = new THREE.MeshBasicMaterial({
+      color: '#F59E0B',
+      transparent: true,
+      opacity: 0.52,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+
+    // Hero vehicle pivot + night headlights + animated RHD Cockpit steering wheel!
     this.scene.add(this.heroPivot);
-    this.headlightL = new THREE.SpotLight('#FFF4D2', 0, 75, Math.PI / 4.8, 0.45, 1.3);
-    this.headlightR = new THREE.SpotLight('#FFF4D2', 0, 75, Math.PI / 4.8, 0.45, 1.3);
+    this.buildCockpitInteriorRig();
+    this.heroPivot.add(this.cockpitRig);
+
+    this.headlightL = new THREE.SpotLight('#FFF4D2', 0, 82, Math.PI / 4.6, 0.45, 1.3);
+    this.headlightR = new THREE.SpotLight('#FFF4D2', 0, 82, Math.PI / 4.6, 0.45, 1.3);
     this.headlightL.position.set(-0.62, 0.85, 2.5);
     this.headlightR.position.set(0.62, 0.85, 2.5);
-    this.headlightTargetL.position.set(-0.9, 0.1, 24);
-    this.headlightTargetR.position.set(0.9, 0.1, 24);
+    this.headlightTargetL.position.set(-0.9, 0.1, 26);
+    this.headlightTargetR.position.set(0.9, 0.1, 26);
     this.headlightL.target = this.headlightTargetL;
     this.headlightR.target = this.headlightTargetR;
     this.heroPivot.add(
@@ -229,10 +342,58 @@ export class HarareDrivingScene {
       this.headlightTargetR
     );
 
-    // 5. Lightweight rain particle field around camera
+    // Lightweight rain particle field around camera
     this.rainPoints = this.createRainSystem();
     this.rainPoints.visible = false;
     this.scene.add(this.rainPoints);
+
+    // Kick off real Geofabrik Harare OSM manifest hydration immediately!
+    void ensureHarareOsmManifestLoaded();
+  }
+
+  /**
+   * Builds a clean Right-Hand-Drive Toyota HiAce cockpit dashboard & animated steering wheel
+   * (visible ONLY in `cockpit` camera mode so the driver sees the wheel turn live!).
+   */
+  private buildCockpitInteriorRig(): void {
+    const dashMat = new THREE.MeshStandardMaterial({ color: '#1F242B', roughness: 0.82 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: '#374151', roughness: 0.6 });
+    const wheelMat = new THREE.MeshStandardMaterial({ color: '#15181D', roughness: 0.55 });
+    const badgeMat = new THREE.MeshStandardMaterial({ color: '#E9A13B', roughness: 0.4 });
+
+    // Dashboard shelf sitting cleanly ahead of the RHD driver camera
+    const dash = new THREE.Mesh(new THREE.BoxGeometry(1.58, 0.24, 0.44), dashMat);
+    dash.position.set(0, 1.10, 1.72);
+    this.cockpitRig.add(dash);
+
+    // Instrument cluster hood on the RIGHT side (Zimbabwean RHD!)
+    const binnacle = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.14, 0.28), trimMat);
+    binnacle.position.set(-0.42, 1.24, 1.72);
+    this.cockpitRig.add(binnacle);
+
+    // Steering column + animated steering wheel pivot (in Three.js local vehicle space, -X is RIGHT side when facing +Z!)
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.045, 0.34, 10), trimMat);
+    col.rotation.x = Math.PI / 2 - 0.42;
+    col.position.set(-0.42, 1.18, 1.56);
+    this.cockpitRig.add(col);
+
+    this.steeringWheelPivot.position.set(-0.42, 1.26, 1.44);
+    this.steeringWheelPivot.rotation.x = -0.38;
+
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.185, 0.022, 10, 28), wheelMat);
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.06, 0.04, 14), trimMat);
+    hub.rotation.x = Math.PI / 2;
+    const emblem = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.018, 0.045), badgeMat);
+    const spokeL = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.028, 0.02), wheelMat);
+    spokeL.position.set(-0.08, -0.02, 0);
+    const spokeR = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.028, 0.02), wheelMat);
+    spokeR.position.set(0.08, -0.02, 0);
+    const spokeB = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.16, 0.02), wheelMat);
+    spokeB.position.set(0, -0.09, 0);
+
+    this.steeringWheelPivot.add(rim, hub, emblem, spokeL, spokeR, spokeB);
+    this.cockpitRig.add(this.steeringWheelPivot);
+    this.cockpitRig.visible = false;
   }
 
   public setAspect(width: number, height: number): void {
@@ -261,6 +422,10 @@ export class HarareDrivingScene {
     this.heroVehicleId = vehicle.id;
     this.heroPivot.add(this.heroKombi.root);
     this.camInitialized = false;
+    void ensureHarareOsmManifestLoaded().then(() =>
+      streamHarareOsmSectorsAround(session.physics.x, session.physics.z)
+    );
+    this.syncPoiBeacons();
     this.updateActiveChunks(session.physics.x, session.physics.z);
   }
 
@@ -275,19 +440,50 @@ export class HarareDrivingScene {
       this.bindSession(session);
     }
 
-    // 1. Sync player's real Toyota HiAce transform + live 4-wheel suspension pitch/roll/bounce
+    // If OSM manifest just finished hydrating asynchronously, snap vehicle & refresh sectors cleanly!
+    if (HARARE_OPEN_WORLD.osmHydrated && !this.lastObservedOsmHydrated) {
+      this.lastObservedOsmHydrated = true;
+      session.recoverToRoad();
+      session.traffic.seedInitialTraffic(session.physics.x, session.physics.z);
+      void streamHarareOsmSectorsAround(session.physics.x, session.physics.z, 2600);
+      this.syncPoiBeacons();
+    }
+
+    // Periodically trigger sector streaming as the player drives into new 2 km x 2 km Harare sectors
+    this.sectorPollTimer += dtSeconds;
+    if (this.sectorPollTimer >= 0.75) {
+      this.sectorPollTimer = 0;
+      if (HARARE_OPEN_WORLD.osmHydrated) {
+        void streamHarareOsmSectorsAround(phys.x, phys.z, 2400);
+      }
+    }
+
+    // Keep infinite highveld ground centered beneath the player's kombi
+    this.groundMesh.position.set(
+      Math.round(phys.x / 200) * 200,
+      -0.09,
+      Math.round(phys.z / 200) * 200
+    );
+
+    // 1. Sync player's real Toyota HiAce transform + suspension + animated cockpit steering wheel
     this.heroPivot.position.set(phys.x, Math.max(0, phys.chassisBounceY), phys.z);
     this.heroPivot.rotation.set(0, phys.headingRad, 0);
+    this.cockpitRig.visible = this.cameraMode === 'cockpit';
+    if (this.cockpitRig.visible) {
+      this.steeringWheelPivot.rotation.z = phys.steerAngleRad * 3.2;
+    }
+
     if (this.heroKombi) {
       this.heroKombi.root.rotation.set(phys.chassisPitchRad, 0, phys.chassisRollRad);
+      // Hide opaque exterior shell during cockpit mode so windshield sightline & animated wheel are 100% crisp!
+      this.heroKombi.root.visible = this.cameraMode !== 'cockpit';
       this.heroKombi.setWheelSpin(phys.wheelSpinRad);
-      // Hide exterior roof slightly only when inside cockpit if needed; cockpit camera sits cleanly behind windshield!
       this.indicatorBlinkTimer += dtSeconds;
       const blinkOn = Math.floor(this.indicatorBlinkTimer * 3.2) % 2 === 0;
       const isNight = snapshot.clock.minuteOfDay < 360 || snapshot.clock.minuteOfDay > 1090;
       const lightsActive = phys.headlightsOn || isNight;
-      this.headlightL.intensity = lightsActive ? 28 : 0;
-      this.headlightR.intensity = lightsActive ? 28 : 0;
+      this.headlightL.intensity = lightsActive ? 30 : 0;
+      this.headlightR.intensity = lightsActive ? 30 : 0;
       for (const m of this.heroKombi.headlightMats) {
         m.emissiveIntensity = lightsActive ? 1.85 : 0.45;
       }
@@ -301,23 +497,80 @@ export class HarareDrivingScene {
       }
     }
 
-    // 2. Keep sun shadow frustum centered crisply around the player's kombi
+    // 2. Keep sun shadow frustum centered around the player's kombi
     this.sunLight.target.position.set(phys.x, 0, phys.z);
     this.updateSkyAndWeather(snapshot, phys.x, phys.z, dtSeconds);
 
-    // 3. Stream nearby Greater Harare architecture chunks (260m spatial grid)
+    // 3. Dynamically stream & rebuild 420 m × 420 m road + Blender building chunks around player
+    this.syncPoiBeacons();
     this.updateActiveChunks(phys.x, phys.z);
 
-    // 4. Sync 32 sculpted Blender civilian traffic vehicles
+    // 4. Sync all 7 Blender 4.5 sculpted civilian traffic pools (42 cars/buses/trucks!)
     this.syncCivilianTraffic(session);
 
-    // 5. Position live GPS waypoint beam on current route/contract target
+    // 5. Update live 3D Dijkstra GPS route ribbon + destination waypoint beam
     const navTarget = session.getNavigationTarget();
-    this.navBeam.position.set(navTarget.x, 13, navTarget.z);
+    this.navBeam.position.set(navTarget.x, 14, navTarget.z);
     this.navBeam.rotation.y += dtSeconds * 0.9;
+    this.syncNavRouteRibbon(session);
 
     // 6. Update selected Driving Camera
     this.updateCamera(phys, dtSeconds);
+  }
+
+  private syncNavRouteRibbon(session: HarareDrivingSession): void {
+    const pts = session.navRoute.points;
+    const sig = `${HARARE_OPEN_WORLD.dataVersion}_${session.navRoute.distanceMeters}_${pts.length}_${pts[0]?.x ?? 0}_${pts[pts.length - 1]?.x ?? 0}`;
+    if (sig === this.lastNavRibbonSignature) return;
+    this.lastNavRibbonSignature = sig;
+
+    if (this.navRibbonMesh) {
+      this.scene.remove(this.navRibbonMesh);
+      this.navRibbonMesh.geometry.dispose();
+      this.navRibbonMesh = null;
+    }
+    if (!session.navRoute.reachable || pts.length < 2) return;
+
+    // Limit ribbon to nearest 260 points along path for super-lightweight rendering
+    const clipped = pts.length > 260 ? pts.slice(0, 260) : pts;
+    const geo = createRibbonGeometry(clipped, -0.45, 0.45, 0.085, 0.2);
+    this.navRibbonMesh = new THREE.Mesh(geo, this.navRibbonMat);
+    this.navRibbonMesh.renderOrder = 2;
+    this.scene.add(this.navRibbonMesh);
+  }
+
+  private syncPoiBeacons(): void {
+    if (this.lastPoiVersion === HARARE_OPEN_WORLD.dataVersion && this.poiBeacons.children.length > 0) {
+      return;
+    }
+    this.lastPoiVersion = HARARE_OPEN_WORLD.dataVersion;
+    while (this.poiBeacons.children.length > 0) {
+      const child = this.poiBeacons.children[0] as THREE.Mesh;
+      this.poiBeacons.remove(child);
+      child.geometry?.dispose();
+      if (child.material instanceof THREE.Material) child.material.dispose();
+    }
+    for (const poi of HARARE_OPEN_WORLD.pois) {
+      if (poi.kind === 'zrp_checkpoint') continue;
+      const ringColor =
+        poi.kind === 'fuel_station'
+          ? '#22C55E'
+          : poi.kind === 'workshop'
+            ? '#3B82F6'
+            : '#E9A13B';
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(4.6, 5.5, 24),
+        new THREE.MeshBasicMaterial({
+          color: ringColor,
+          transparent: true,
+          opacity: 0.65,
+          side: THREE.DoubleSide,
+        })
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(poi.x, 0.09, poi.z);
+      this.poiBeacons.add(ring);
+    }
   }
 
   private updateCamera(
@@ -326,7 +579,7 @@ export class HarareDrivingScene {
   ): void {
     const fx = Math.sin(phys.headingRad);
     const fz = Math.cos(phys.headingRad);
-    // Right-hand vector (Zimbabwean RHD driver sits on RIGHT side of cab!)
+    // In Three.js Y-up with fwd=(fx, fz), vehicle local -X (RIGHT side of RHD cab) is (-fz, +fx)
     const rx = -fz;
     const rz = fx;
 
@@ -347,22 +600,31 @@ export class HarareDrivingScene {
       targetLook.set(phys.x + fx * 26, 1.35, phys.z + fz * 26);
       this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 64, Math.min(1, dtSeconds * 6));
     } else {
-      // Cockpit (Zimbabwean Right-Hand Drive cab seat with wide windshield sightline)
+      // Right-Hand Drive Cockpit camera positioned right behind the animated steering wheel!
       targetPos.set(
-        phys.x + fx * 1.18 + rx * 0.42,
+        phys.x + fx * 0.88 + rx * 0.42,
         1.56 + phys.chassisBounceY * 0.85,
-        phys.z + fz * 1.18 + rz * 0.42
+        phys.z + fz * 0.88 + rz * 0.42
       );
       targetLook.set(
-        phys.x + fx * 30 + rx * 0.32,
-        1.40 + phys.chassisPitchRad * 8,
-        phys.z + fz * 30 + rz * 0.32
+        phys.x + fx * 28 + rx * 0.36,
+        1.32 + phys.chassisPitchRad * 8,
+        phys.z + fz * 28 + rz * 0.36
       );
-      this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 66, Math.min(1, dtSeconds * 6));
+      this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 68, Math.min(1, dtSeconds * 6));
     }
     this.camera.updateProjectionMatrix();
 
-    if (!this.camInitialized || this.cameraMode === 'hood' || this.cameraMode === 'cockpit') {
+    const jumpDist = Math.hypot(
+      targetPos.x - this.camCurrentPos.x,
+      targetPos.z - this.camCurrentPos.z
+    );
+    if (
+      !this.camInitialized ||
+      jumpDist > 55 ||
+      this.cameraMode === 'hood' ||
+      this.cameraMode === 'cockpit'
+    ) {
       this.camCurrentPos.copy(targetPos);
       this.camCurrentLook.copy(targetLook);
       this.camInitialized = true;
@@ -389,29 +651,30 @@ export class HarareDrivingScene {
     let skyHex = '#8CB8DF';
     let fogHex = '#BDD4E8';
     let sunIntensity = 2.25;
-    let hemiIntensity = 0.92;
+    let hemiIntensity = 0.94;
+    let envIntensity = 0.62;
     let sunElev = 135;
 
     if (mins < 345 || mins >= 1140) {
-      // Harare night sky with glowing streetlamps & headlights
-      skyHex = '#101A2C';
-      fogHex = '#152238';
-      sunIntensity = 0.38;
-      hemiIntensity = 0.44;
+      skyHex = '#0C1424';
+      fogHex = '#101B2E';
+      sunIntensity = 0.22;
+      hemiIntensity = 0.24;
+      envIntensity = 0.11;
       sunElev = 65;
     } else if (mins < 435) {
-      // Golden morning sunrise
       skyHex = '#DFB68D';
       fogHex = '#E8C8A5';
       sunIntensity = 1.85;
-      hemiIntensity = 0.80;
+      hemiIntensity = 0.8;
+      envIntensity = 0.44;
       sunElev = 72;
     } else if (mins >= 1035) {
-      // Terracotta Zimbabwean sunset
       skyHex = '#D48A63';
       fogHex = '#DCA282';
       sunIntensity = 1.65;
       hemiIntensity = 0.72;
+      envIntensity = 0.38;
       sunElev = 58;
     }
 
@@ -419,18 +682,19 @@ export class HarareDrivingScene {
       skyHex = '#5B6B7C';
       fogHex = '#6C7A8A';
       sunIntensity *= 0.62;
+      envIntensity *= 0.65;
     }
 
     (this.scene.background as THREE.Color).set(skyHex);
+    this.scene.environmentIntensity = envIntensity;
     if (this.scene.fog instanceof THREE.Fog) {
       this.scene.fog.color.set(fogHex);
-      this.scene.fog.far = isRaining ? 420 : 620;
+      this.scene.fog.far = isRaining ? 420 : 680;
     }
     this.sunLight.intensity = sunIntensity;
     this.hemiLight.intensity = hemiIntensity;
     this.sunLight.position.set(px + 95, sunElev, pz - 70);
 
-    // Rain particle drop animation
     this.rainPoints.visible = isRaining;
     if (isRaining) {
       this.rainPoints.position.set(px, 0, pz);
@@ -446,14 +710,14 @@ export class HarareDrivingScene {
 
   private syncCivilianTraffic(session: HarareDrivingSession): void {
     const counts = new Map<CivilianAssetKey, number>();
-    for (const key of CIVILIAN_ASSET_KEYS) counts.set(key, 0);
+    for (const key of OPEN_WORLD_CIVILIAN_ASSET_KEYS) counts.set(key, 0);
 
     for (const agent of session.traffic.agents) {
       const key = civilianKindToAssetKey(agent.kind);
       const pool = this.trafficPools.get(key);
       if (!pool) continue;
       const idx = counts.get(key) ?? 0;
-      if (idx >= 20) continue;
+      if (idx >= 16) continue;
 
       this.trafficDummy.position.set(agent.x, 0.02, agent.z);
       this.trafficDummy.rotation.set(0, agent.headingRad, 0);
@@ -477,68 +741,169 @@ export class HarareDrivingScene {
   }
 
   /**
-   * Builds the ENTIRE Greater Harare Road Network into just 6 merged GPU meshes
-   * (Asphalt, Concrete Sidewalks/Kerbs, Yellow Shoulder Lines, White Dashed Centerlines,
-   * Roundabout Planter Islands, and 3D Harare Potholes) — ultra-high visual fidelity
-   * for ONLY ~6 WebGL draw calls across 6,000 meters of city!
+   * Dynamically mounts, rebuilds (when new OSM sectors stream in), and unloads
+   * `420 m × 420 m` Greater Harare road + architecture chunks around the player!
    */
-  private buildOpenWorldRoads(): void {
-    const asphaltGeos: THREE.BufferGeometry[] = [];
-    const sidewalkGeos: THREE.BufferGeometry[] = [];
-    const yellowLineGeos: THREE.BufferGeometry[] = [];
-    const whiteDashGeos: THREE.BufferGeometry[] = [];
-    const islandGeos: THREE.BufferGeometry[] = [];
-    const potholeGeos: THREE.BufferGeometry[] = [];
+  private updateActiveChunks(px: number, pz: number): void {
+    const centerCx = Math.floor(px / CHUNK_SIZE);
+    const centerCz = Math.floor(pz / CHUNK_SIZE);
+    const cellRadius = Math.ceil(CHUNK_ACTIVE_RADIUS / CHUNK_SIZE);
+    const neededKeys = new Set<string>();
+    const curVersion = HARARE_OPEN_WORLD.dataVersion;
 
-    for (const seg of HARARE_OPEN_WORLD.segments) {
-      const halfW = seg.widthMeters * 0.5;
-      asphaltGeos.push(createRibbonGeometry(seg.points, -halfW, halfW, 0.02, 0.12));
+    // Limit heavy chunk builds to 2 per frame so driving stays buttery-smooth during sector loads!
+    let buildsThisFrame = 0;
 
-      // Raised pedestrian pavements & concrete kerbs along CBD & arterial corridors
-      const swWidth = seg.roadClass === 'cbd_avenue' ? 3.2 : seg.roadClass === 'arterial' ? 2.1 : 1.3;
-      sidewalkGeos.push(createRibbonGeometry(seg.points, -halfW - swWidth, -halfW - 0.05, 0.12, 0.25));
-      sidewalkGeos.push(createRibbonGeometry(seg.points, halfW + 0.05, halfW + swWidth, 0.12, 0.25));
+    for (let dx = -cellRadius; dx <= cellRadius; dx += 1) {
+      for (let dz = -cellRadius; dz <= cellRadius; dz += 1) {
+        const cx = centerCx + dx;
+        const cz = centerCz + dz;
+        const chunkCenterX = (cx + 0.5) * CHUNK_SIZE;
+        const chunkCenterZ = (cz + 0.5) * CHUNK_SIZE;
+        if (Math.hypot(chunkCenterX - px, chunkCenterZ - pz) > CHUNK_ACTIVE_RADIUS + CHUNK_SIZE * 0.55) {
+          continue;
+        }
+        const key = `${cx},${cz}`;
+        neededKeys.add(key);
 
-      // Crisp Zimbabwean yellow shoulder lines on both carriageway edges
-      yellowLineGeos.push(createRibbonGeometry(seg.points, -halfW + 0.26, -halfW + 0.44, 0.045, 1));
-      yellowLineGeos.push(createRibbonGeometry(seg.points, halfW - 0.44, halfW - 0.26, 0.045, 1));
-
-      // White dashed centerline separating left-hand & oncoming lanes
-      for (let i = 0; i < seg.points.length - 1; i += 1) {
-        const a = seg.points[i];
-        const b = seg.points[i + 1];
-        const segLen = Math.hypot(b.x - a.x, b.z - a.z);
-        const dashCycle = 9.0;
-        const count = Math.max(1, Math.floor(segLen / dashCycle));
-        for (let k = 0; k < count; k += 1) {
-          const t0 = (k * dashCycle + 1.0) / segLen;
-          const t1 = Math.min(1, (k * dashCycle + 5.0) / segLen);
-          if (t0 >= 0.95) continue;
-          const p0 = { x: a.x + (b.x - a.x) * t0, z: a.z + (b.z - a.z) * t0 };
-          const p1 = { x: a.x + (b.x - a.x) * t1, z: a.z + (b.z - a.z) * t1 };
-          whiteDashGeos.push(createRibbonGeometry([p0, p1], -0.09, 0.09, 0.048, 1));
+        const existing = this.activeChunks.get(key);
+        if (!existing || existing.builtDataVersion !== curVersion) {
+          if (buildsThisFrame >= 2 && existing) continue;
+          if (existing) {
+            this.disposeChunk(existing);
+            this.activeChunks.delete(key);
+          }
+          const built = this.buildWorldChunk(cx, cz, curVersion);
+          this.activeChunks.set(key, built);
+          this.chunkRoot.add(built.group);
+          buildsThisFrame += 1;
         }
       }
     }
 
-    // Intersection asphalt discs & Zimbabwean roundabouts
-    for (const node of HARARE_OPEN_WORLD.nodes) {
-      const r = node.isRoundabout ? (node.roundaboutRadius ?? 14) + 7.5 : 8.2;
-      const disc = new THREE.CylinderGeometry(r, r, 0.06, 20);
-      disc.translate(node.x, 0.0, node.z);
-      asphaltGeos.push(disc);
+    for (const [key, chunk] of Array.from(this.activeChunks.entries())) {
+      if (!neededKeys.has(key)) {
+        this.disposeChunk(chunk);
+        this.activeChunks.delete(key);
+      }
+    }
+  }
 
-      if (node.isRoundabout) {
-        const innerR = (node.roundaboutRadius ?? 14) - 4.5;
-        const kerb = new THREE.CylinderGeometry(innerR, innerR + 0.45, 0.36, 20);
-        kerb.translate(node.x, 0.18, node.z);
-        islandGeos.push(kerb);
+  private disposeChunk(chunk: RenderWorldChunk): void {
+    this.chunkRoot.remove(chunk.group);
+    for (const g of chunk.disposables) {
+      g.dispose();
+    }
+  }
+
+  /**
+   * Builds a single `420 m × 420 m` Greater Harare chunk containing:
+   *   1. Real streamed OSM roads (paved asphalt + Zimbabwean unpaved earth, kerbs, yellow lines,
+   *      white dashes / one-way arrows, roundabouts, and 3D potholes) merged into <= 7 draw calls!
+   *   2. District-authentic Blender 4.5 architecture (all 14 families + 12 props), strictly
+   *      cleared from EVERY real OSM road centerline so zero buildings clip into streets!
+   */
+  private buildWorldChunk(cx: number, cz: number, version: number): RenderWorldChunk {
+    const minX = cx * CHUNK_SIZE;
+    const maxX = minX + CHUNK_SIZE;
+    const minZ = cz * CHUNK_SIZE;
+    const maxZ = minZ + CHUNK_SIZE;
+
+    const group = new THREE.Group();
+    group.name = `HarareChunk_${cx}_${cz}`;
+    const disposables: THREE.BufferGeometry[] = [];
+
+    // Fetch all real OSM road segments intersecting this chunk (with 25 m overlap for smooth joins)
+    const segs = getHarareRoadSegmentsInRect(minX - 25, maxX + 25, minZ - 25, maxZ + 25);
+    const ownedSegs = segs.filter((s) => {
+      const mid = s.points[Math.floor(s.points.length / 2)];
+      return mid.x >= minX && mid.x < maxX && mid.z >= minZ && mid.z < maxZ;
+    });
+
+    const asphaltGeos: THREE.BufferGeometry[] = [];
+    const unpavedGeos: THREE.BufferGeometry[] = [];
+    const sidewalkGeos: THREE.BufferGeometry[] = [];
+    const yellowLineGeos: THREE.BufferGeometry[] = [];
+    const whiteLineGeos: THREE.BufferGeometry[] = [];
+    const islandGeos: THREE.BufferGeometry[] = [];
+    const potholeGeos: THREE.BufferGeometry[] = [];
+
+    for (const seg of ownedSegs) {
+      const halfW = seg.widthMeters * 0.5;
+      const isUnpaved =
+        seg.surfaceType === 'unpaved' ||
+        seg.surfaceType === 'dirt' ||
+        seg.surfaceType === 'gravel' ||
+        seg.surfaceType === 'earth';
+
+      if (isUnpaved) {
+        unpavedGeos.push(createRibbonGeometry(seg.points, -halfW, halfW, 0.015, 0.14));
+      } else {
+        asphaltGeos.push(createRibbonGeometry(seg.points, -halfW, halfW, 0.02, 0.12));
+      }
+
+      // Raised concrete kerbs/sidewalks on CBD, primary, secondary & busy suburban streets
+      if (!isUnpaved && (seg.roadClass === 'cbd_avenue' || seg.roadClass === 'arterial' || seg.roadClass === 'highway')) {
+        const swWidth = seg.roadClass === 'cbd_avenue' ? 2.8 : 1.8;
+        sidewalkGeos.push(createRibbonGeometry(seg.points, -halfW - swWidth, -halfW - 0.04, 0.11, 0.25));
+        sidewalkGeos.push(createRibbonGeometry(seg.points, halfW + 0.04, halfW + swWidth, 0.11, 0.25));
+      }
+
+      // Yellow edge lines on highways, arterials & CBD avenues
+      if (!isUnpaved && seg.widthMeters >= 8.2) {
+        yellowLineGeos.push(createRibbonGeometry(seg.points, -halfW + 0.24, -halfW + 0.4, 0.044, 1));
+        yellowLineGeos.push(createRibbonGeometry(seg.points, halfW - 0.4, halfW - 0.24, 0.044, 1));
+      }
+
+      // White dashed centerlines (two-way roads) OR crisp one-way chevrons (OSM oneway=yes!)
+      if (!isUnpaved && seg.widthMeters >= 7.0) {
+        for (let i = 0; i < seg.points.length - 1; i += 1) {
+          const a = seg.points[i];
+          const b = seg.points[i + 1];
+          const segLen = Math.hypot(b.x - a.x, b.z - a.z);
+          if (segLen < 4.5) continue;
+          const dashCycle = seg.oneway ? 18.0 : 9.5;
+          const count = Math.min(28, Math.max(1, Math.floor(segLen / dashCycle)));
+          for (let k = 0; k < count; k += 1) {
+            const t0 = (k * dashCycle + 1.5) / segLen;
+            const t1 = Math.min(1, (k * dashCycle + (seg.oneway ? 4.2 : 5.2)) / segLen);
+            if (t0 >= 0.92) continue;
+            const p0 = { x: a.x + (b.x - a.x) * t0, z: a.z + (b.z - a.z) * t0 };
+            const p1 = { x: a.x + (b.x - a.x) * t1, z: a.z + (b.z - a.z) * t1 };
+            whiteLineGeos.push(createRibbonGeometry([p0, p1], -0.09, 0.09, 0.048, 1));
+          }
+        }
       }
     }
 
-    // 3D Harare Pothole patches along worn roads
-    for (const p of HARARE_OPEN_WORLD.potholes) {
-      const hole = new THREE.CylinderGeometry(p.radius * 0.72, p.radius, 0.04, 10);
+    // Intersection discs, roundabouts & signalized traffic robots
+    const nodes = getHarareNodesInRect(minX, maxX, minZ, maxZ);
+    let placedRobots = 0;
+    for (const node of nodes) {
+      if (node.isRoundabout) {
+        const outerR = (node.roundaboutRadius ?? 14) + 6.5;
+        const disc = new THREE.CylinderGeometry(outerR, outerR, 0.055, 18);
+        disc.translate(node.x, 0.0, node.z);
+        asphaltGeos.push(disc);
+        const innerR = Math.max(4.5, (node.roundaboutRadius ?? 14) - 4.8);
+        const kerb = new THREE.CylinderGeometry(innerR, innerR + 0.4, 0.34, 18);
+        kerb.translate(node.x, 0.17, node.z);
+        islandGeos.push(kerb);
+        this.placeAsset(group, 'propJacarandaTree', node.x, node.z, 0, 1.3);
+      } else if (node.hasTrafficRobot && placedRobots < 10) {
+        const disc = new THREE.CylinderGeometry(7.2, 7.2, 0.05, 14);
+        disc.translate(node.x, 0.0, node.z);
+        asphaltGeos.push(disc);
+        this.placeAsset(group, 'propTrafficLight', node.x - 7.4, node.z - 7.4, 0, 1.0);
+        this.placeAsset(group, 'propTrafficLight', node.x + 7.4, node.z + 7.4, Math.PI, 1.0);
+        placedRobots += 1;
+      }
+    }
+
+    // 3D Harare potholes in this chunk
+    const potholes = getHararePotholesInRect(minX, maxX, minZ, maxZ);
+    for (const p of potholes) {
+      const hole = new THREE.CylinderGeometry(p.radius * 0.72, p.radius, 0.04, 9);
       hole.translate(p.x, 0.038, p.z);
       potholeGeos.push(hole);
     }
@@ -546,7 +911,6 @@ export class HarareDrivingScene {
     const addMerged = (geos: THREE.BufferGeometry[], mat: THREE.Material, receiveShadow = true) => {
       if (geos.length === 0) return;
       const normalized = geos.map((g) => (g.index ? g.toNonIndexed() : g));
-      // Strip inconsistent attributes if any
       for (const g of normalized) {
         if (!g.getAttribute('uv')) {
           const count = g.getAttribute('position').count;
@@ -556,141 +920,71 @@ export class HarareDrivingScene {
       const merged = mergeGeometries(normalized, false);
       for (const g of normalized) g.dispose();
       if (!merged) return;
+      disposables.push(merged);
       const mesh = new THREE.Mesh(merged, mat);
       mesh.receiveShadow = receiveShadow;
-      this.scene.add(mesh);
+      group.add(mesh);
     };
 
-    const asphaltTex = this.assets.textures.asphalt.clone();
-    asphaltTex.needsUpdate = true;
-    asphaltTex.wrapS = THREE.RepeatWrapping;
-    asphaltTex.wrapT = THREE.RepeatWrapping;
-    addMerged(
-      asphaltGeos,
-      new THREE.MeshStandardMaterial({
-        color: '#464B52',
-        map: asphaltTex,
-        roughness: 0.88,
-        metalness: 0.04,
-      })
-    );
+    addMerged(asphaltGeos, this.asphaltMat, true);
+    addMerged(unpavedGeos, this.unpavedMat, true);
+    addMerged(sidewalkGeos, this.sidewalkMat, true);
+    addMerged(yellowLineGeos, this.yellowLineMat, false);
+    addMerged(whiteLineGeos, this.whiteLineMat, false);
+    addMerged(islandGeos, this.islandMat, true);
+    addMerged(potholeGeos, this.potholeMat, false);
 
-    const paverTex = this.assets.textures.sidewalk.clone();
-    paverTex.needsUpdate = true;
-    paverTex.wrapS = THREE.RepeatWrapping;
-    paverTex.wrapT = THREE.RepeatWrapping;
-    addMerged(
-      sidewalkGeos,
-      new THREE.MeshStandardMaterial({
-        color: '#B6AEA0',
-        map: paverTex,
-        roughness: 0.90,
-      })
+    // Hero POI structures inside this chunk (Ranks, Fuel Stations, Workshops, Bus Stops, ZRP Checkpoints)
+    const chunkPois = HARARE_OPEN_WORLD.pois.filter(
+      (p) => p.x >= minX && p.x < maxX && p.z >= minZ && p.z < maxZ
     );
-
-    addMerged(
-      yellowLineGeos,
-      new THREE.MeshStandardMaterial({ color: '#E8A832', roughness: 0.55 }),
-      false
-    );
-    addMerged(
-      whiteDashGeos,
-      new THREE.MeshStandardMaterial({ color: '#EAE7DE', roughness: 0.52 }),
-      false
-    );
-    addMerged(
-      islandGeos,
-      new THREE.MeshStandardMaterial({ color: '#5D7D48', roughness: 0.88 }),
-      true
-    );
-    addMerged(
-      potholeGeos,
-      new THREE.MeshStandardMaterial({ color: '#24272B', roughness: 0.98 }),
-      false
-    );
-
-    // Subtle ground highlight rings at every active Harare Rank, Stop, Fuel & Workshop POI
-    for (const poi of HARARE_OPEN_WORLD.pois) {
-      if (poi.kind === 'zrp_checkpoint') continue;
-      const ringColor =
-        poi.kind === 'fuel_station'
-          ? '#22C55E'
-          : poi.kind === 'workshop'
-            ? '#3B82F6'
-            : '#E9A13B';
-      const ring = new THREE.Mesh(
-        new THREE.RingGeometry(4.6, 5.5, 24),
-        new THREE.MeshBasicMaterial({
-          color: ringColor,
-          transparent: true,
-          opacity: 0.65,
-          side: THREE.DoubleSide,
-        })
-      );
-      ring.rotation.x = -Math.PI / 2;
-      ring.position.set(poi.x, 0.08, poi.z);
-      this.poiBeacons.add(ring);
-    }
-  }
-
-  /**
-   * Populates every 280m × 280m spatial chunk with district-authentic Blender 4.5
-   * architecture, jacaranda/acacia avenues, traffic robots, fuel stations, workshops,
-   * commuter shelters, and ZRP checkpoints — ZERO primitive box buildings!
-   */
-  private populateWorldChunkSpecs(): void {
-    const addProp = (assetKey: ModelAssetKey, x: number, z: number, rotY: number, scale = 1.0) => {
-      const cx = Math.floor(x / CHUNK_SIZE);
-      const cz = Math.floor(z / CHUNK_SIZE);
-      const key = `${cx},${cz}`;
-      let chunk = this.chunks.get(key);
-      if (!chunk) {
-        chunk = { key, cx, cz, specs: [], group: null };
-        this.chunks.set(key, chunk);
-      }
-      chunk.specs.push({ assetKey, x, z, rotY, scale });
-    };
-
-    // 1. Place explicit Blender POI hero structures (Ranks, Fuel Stations, Workshops, Bus Stops, ZRP Checkpoints)
-    for (const poi of HARARE_OPEN_WORLD.pois) {
+    for (const poi of chunkPois) {
       if (poi.kind === 'rank_bay') {
-        addProp('harareCentralRank', poi.x, poi.z, poi.headingRad, 1.0);
+        this.placeAsset(group, 'harareCentralRank', poi.x, poi.z, poi.headingRad, 1.0);
       } else if (poi.kind === 'fuel_station') {
-        addProp('bldgFuelStation', poi.x, poi.z, poi.headingRad, 1.0);
+        this.placeAsset(group, 'bldgFuelStation', poi.x, poi.z, poi.headingRad, 1.0);
       } else if (poi.kind === 'workshop') {
-        addProp('structWorkshop', poi.x, poi.z, poi.headingRad, 1.25);
+        this.placeAsset(group, 'structWorkshop', poi.x, poi.z, poi.headingRad, 1.25);
       } else if (poi.kind === 'bus_stop') {
-        addProp('propBusStopShelter', poi.x, poi.z, poi.headingRad, 1.15);
+        this.placeAsset(group, 'propBusStopShelter', poi.x, poi.z, poi.headingRad, 1.15);
       } else if (poi.kind === 'zrp_checkpoint') {
-        addProp('propZrpCheckpoint', poi.x, poi.z, poi.headingRad, 1.0);
+        this.placeAsset(group, 'propZrpCheckpoint', poi.x, poi.z, poi.headingRad, 1.0);
       }
     }
 
-    // 2. Place Zimbabwean black-and-white striped Traffic Signal Robots at signalized intersections
-    for (const node of HARARE_OPEN_WORLD.nodes) {
-      if (node.hasTrafficRobot) {
-        addProp('propTrafficLight', node.x - 8.2, node.z - 8.2, 0, 1.0);
-        addProp('propTrafficLight', node.x + 8.2, node.z + 8.2, Math.PI, 1.0);
-      }
-      if (node.isRoundabout) {
-        addProp('propJacarandaTree', node.x, node.z, 0, 1.35);
-      }
-    }
+    // Populate District-Authentic Blender 4.5 Buildings, Trees, Utility Poles & Streetlamps
+    // Cap per chunk (<= 46 buildings + <= 34 props) to maintain silky 60 FPS across dense CBD & Mbare!
+    let buildingsPlaced = 0;
+    let propsPlaced = 0;
+    const placedBuildingCoords: { x: number; z: number }[] = [];
 
-    // 3. Populate roadside buildings, streetlamps & Zimbabwean trees along every Harare road segment
-    let seed = 101;
-    for (const seg of HARARE_OPEN_WORLD.segments) {
-      const buildingSpacing =
+    // Prioritize arterials first, then residential streets so main corridors always look rich
+    const sortedSegs = [...ownedSegs].sort((a, b) => b.widthMeters - a.widthMeters);
+
+    for (const seg of sortedSegs) {
+      if (buildingsPlaced >= 46 && propsPlaced >= 34) break;
+      if (seg.lengthMeters < 18 || seg.isRoundabout) continue;
+
+      const spacing =
         seg.districtId === 'cbd'
           ? 34
           : seg.roadClass === 'highway'
-            ? 85
-            : 46;
-      const distFromRoad =
+            ? 78
+            : seg.roadClass === 'residential'
+              ? 44
+              : 48;
+      const setback =
         seg.widthMeters * 0.5 +
-        (seg.districtId === 'cbd' ? 14.5 : seg.districtId === 'southerton' ? 17.5 : 15.5);
+        (seg.districtId === 'cbd'
+          ? 14.5
+          : seg.districtId === 'southerton'
+            ? 17.5
+            : seg.roadClass === 'residential'
+              ? 12.8
+              : 15.0);
 
-      let accum = 24;
+      let seed = hashStr(seg.id);
+      let accum = 18;
       for (let i = 0; i < seg.points.length - 1; i += 1) {
         const a = seg.points[i];
         const b = seg.points[i + 1];
@@ -702,137 +996,94 @@ export class HarareDrivingScene {
         const tz = dz / len;
         const heading = Math.atan2(tx, tz);
 
-        while (accum < len - 18) {
+        while (accum < len - 14) {
           const px = a.x + tx * accum;
           const pz = a.z + tz * accum;
 
           for (const side of [-1, 1] as const) {
-            seed += 1;
+            seed += 17;
             const r = deterministicHash(seed);
-            const bx = px + tz * side * distFromRoad;
-            const bz = pz - tx * side * distFromRoad;
+            const bx = px + tz * side * setback;
+            const bz = pz - tx * side * setback;
 
-            // Keep clear of intersections & POIs so buildings NEVER clip into roads or fuel stations
-            if (this.isTooCloseToRoadOrPoi(bx, bz, seg)) continue;
+            if (bx < minX || bx >= maxX || bz < minZ || bz >= maxZ) continue;
 
-            const assetKey = pickDistrictBuildingAsset(seg.districtId, r);
-            const faceRoadRot = heading + (side > 0 ? Math.PI / 2 : -Math.PI / 2);
-            addProp(assetKey, bx, bz, faceRoadRot, 1.0);
-
-            // Avenue Jacaranda / Acacia trees & streetlights between buildings
-            if (r > 0.35) {
-              const treeDist = seg.widthMeters * 0.5 + 4.4;
-              const treeKey: ModelAssetKey =
-                seg.districtId === 'avondale' ||
-                seg.districtId === 'mount_pleasant' ||
-                seg.districtId === 'borrowdale' ||
-                seg.districtId === 'cbd'
-                  ? 'propJacarandaTree'
-                  : 'propAcaciaTree';
-              addProp(
-                treeKey,
-                px + tz * side * treeDist + tx * 9,
-                pz - tx * side * treeDist + tz * 9,
-                r * Math.PI * 2,
-                1.05 + r * 0.35
-              );
+            if (
+              buildingsPlaced < 46 &&
+              !isTooCloseToAnyRoadOrPoi(bx, bz, segs, chunkPois, placedBuildingCoords, 10.5)
+            ) {
+              const assetKey = pickDistrictBuildingAsset(seg.districtId, seg.roadClass, r);
+              const faceRoadRot = heading + (side > 0 ? Math.PI / 2 : -Math.PI / 2);
+              this.placeAsset(group, assetKey, bx, bz, faceRoadRot, 1.0);
+              placedBuildingCoords.push({ x: bx, z: bz });
+              buildingsPlaced += 1;
             }
-            if (seg.roadClass !== 'highway' || r > 0.6) {
-              const lampDist = seg.widthMeters * 0.5 + 2.4;
-              addProp(
-                'propStreetLamp',
-                px + tz * side * lampDist - tx * 6,
-                pz - tx * side * lampDist - tz * 6,
-                faceRoadRot,
-                1.15
-              );
+
+            // Trees, streetlamps, ZESA wooden utility poles & occasional roadworks barriers!
+            if (propsPlaced < 34 && r > 0.42) {
+              const propDist = seg.widthMeters * 0.5 + 3.4;
+              const propX = px + tz * side * propDist + tx * 6;
+              const propZ = pz - tx * side * propDist + tz * 6;
+              if (!isPointOnAnyRoad(propX, propZ, segs, 1.8)) {
+                const faceRoadRot = heading + (side > 0 ? Math.PI / 2 : -Math.PI / 2);
+                let propKey: ModelAssetKey;
+                let propScale = 1.0;
+                if (r > 0.72) {
+                  propKey =
+                    seg.districtId === 'avondale' ||
+                    seg.districtId === 'mount_pleasant' ||
+                    seg.districtId === 'borrowdale' ||
+                    seg.districtId === 'cbd'
+                      ? 'propJacarandaTree'
+                      : 'propAcaciaTree';
+                  propScale = 1.05 + (r - 0.72) * 1.1;
+                } else if (r > 0.54) {
+                  propKey =
+                    seg.roadClass === 'residential' || seg.districtId === 'highfield' || seg.districtId === 'mbare'
+                      ? 'propUtilityPole'
+                      : 'propStreetLamp';
+                  propScale = propKey === 'propStreetLamp' ? 1.15 : 1.0;
+                } else if (seg.surfaceWear > 0.55 && r < 0.46) {
+                  propKey = 'propRoadworksBarrier';
+                } else {
+                  propKey = 'propStreetLamp';
+                  propScale = 1.1;
+                }
+                this.placeAsset(group, propKey, propX, propZ, faceRoadRot, propScale);
+                propsPlaced += 1;
+              }
             }
           }
-          accum += buildingSpacing;
+          accum += spacing;
         }
         accum -= len;
       }
     }
+
+    return { key: `${cx},${cz}`, cx, cz, builtDataVersion: version, group, disposables };
   }
 
-  private isTooCloseToRoadOrPoi(
+  private placeAsset(
+    parent: THREE.Group,
+    assetKey: ModelAssetKey,
     x: number,
     z: number,
-    ignoreSeg: OpenWorldRoadSegment
-  ): boolean {
-    for (const node of HARARE_OPEN_WORLD.nodes) {
-      const minD = node.isRoundabout ? 34 : 22;
-      if (Math.hypot(x - node.x, z - node.z) < minD) return true;
-    }
-    for (const poi of HARARE_OPEN_WORLD.pois) {
-      if (Math.hypot(x - poi.x, z - poi.z) < 26) return true;
-    }
-    for (const seg of HARARE_OPEN_WORLD.segments) {
-      if (seg.id === ignoreSeg.id) continue;
-      for (let i = 0; i < seg.points.length; i += 2) {
-        const pt = seg.points[i];
-        if (Math.hypot(x - pt.x, z - pt.z) < seg.widthMeters * 0.5 + 10) return true;
+    rotY: number,
+    scale = 1.0
+  ): void {
+    const gltf = this.assets.models[assetKey];
+    if (!gltf) return;
+    const obj = gltf.scene.clone(true);
+    obj.position.set(x, 0, z);
+    obj.rotation.set(0, rotY, 0);
+    if (scale !== 1) obj.scale.setScalar(scale);
+    obj.traverse((c) => {
+      if (c instanceof THREE.Mesh) {
+        c.castShadow = false;
+        c.receiveShadow = true;
       }
-    }
-    return false;
-  }
-
-  private updateActiveChunks(px: number, pz: number): void {
-    const centerCx = Math.floor(px / CHUNK_SIZE);
-    const centerCz = Math.floor(pz / CHUNK_SIZE);
-    const cellRadius = Math.ceil(CHUNK_ACTIVE_RADIUS / CHUNK_SIZE);
-    const neededKeys = new Set<string>();
-
-    for (let dx = -cellRadius; dx <= cellRadius; dx += 1) {
-      for (let dz = -cellRadius; dz <= cellRadius; dz += 1) {
-        const key = `${centerCx + dx},${centerCz + dz}`;
-        const chunk = this.chunks.get(key);
-        if (!chunk) continue;
-        const chunkCenterX = (chunk.cx + 0.5) * CHUNK_SIZE;
-        const chunkCenterZ = (chunk.cz + 0.5) * CHUNK_SIZE;
-        if (Math.hypot(chunkCenterX - px, chunkCenterZ - pz) <= CHUNK_ACTIVE_RADIUS + CHUNK_SIZE * 0.6) {
-          neededKeys.add(key);
-          if (!this.mountedChunkKeys.has(key)) {
-            this.mountChunk(chunk);
-          }
-        }
-      }
-    }
-
-    for (const mountedKey of Array.from(this.mountedChunkKeys)) {
-      if (!neededKeys.has(mountedKey)) {
-        const chunk = this.chunks.get(mountedKey);
-        if (chunk?.group) {
-          this.chunkRoot.remove(chunk.group);
-          chunk.group = null;
-        }
-        this.mountedChunkKeys.delete(mountedKey);
-      }
-    }
-  }
-
-  private mountChunk(chunk: WorldChunk): void {
-    const group = new THREE.Group();
-    group.name = `HarareChunk_${chunk.key}`;
-    for (const spec of chunk.specs) {
-      const gltf = this.assets.models[spec.assetKey];
-      if (!gltf) continue;
-      const obj = gltf.scene.clone(true);
-      obj.position.set(spec.x, 0, spec.z);
-      obj.rotation.set(0, spec.rotY, 0);
-      if (spec.scale !== 1) obj.scale.setScalar(spec.scale);
-      // Disable heavy shadow casting on distant chunk clutter for steady 60 FPS
-      obj.traverse((c) => {
-        if (c instanceof THREE.Mesh) {
-          c.castShadow = false;
-          c.receiveShadow = true;
-        }
-      });
-      group.add(obj);
-    }
-    chunk.group = group;
-    this.chunkRoot.add(group);
-    this.mountedChunkKeys.add(chunk.key);
+    });
+    parent.add(obj);
   }
 
   private createRainSystem(): THREE.Points {
@@ -855,6 +1106,15 @@ export class HarareDrivingScene {
   }
 
   public dispose(): void {
+    for (const chunk of this.activeChunks.values()) {
+      this.disposeChunk(chunk);
+    }
+    this.activeChunks.clear();
+    if (this.navRibbonMesh) {
+      this.scene.remove(this.navRibbonMesh);
+      this.navRibbonMesh.geometry.dispose();
+      this.navRibbonMesh = null;
+    }
     if (this.heroKombi) {
       this.heroKombi.dispose();
       this.heroKombi = null;
@@ -866,42 +1126,119 @@ export class HarareDrivingScene {
   }
 }
 
+function isPointOnAnyRoad(
+  x: number,
+  z: number,
+  segs: readonly OpenWorldRoadSegment[],
+  extraMargin: number
+): boolean {
+  for (const seg of segs) {
+    if (
+      x < seg.minX - seg.widthMeters - extraMargin ||
+      x > seg.maxX + seg.widthMeters + extraMargin ||
+      z < seg.minZ - seg.widthMeters - extraMargin ||
+      z > seg.maxZ + seg.widthMeters + extraMargin
+    ) {
+      continue;
+    }
+    const minDist = seg.widthMeters * 0.5 + extraMargin;
+    const minDistSq = minDist * minDist;
+    const pts = seg.points;
+    for (let i = 0; i < pts.length - 1; i += 1) {
+      const a = pts[i];
+      const b = pts[i + 1];
+      const abx = b.x - a.x;
+      const abz = b.z - a.z;
+      const lenSq = abx * abx + abz * abz;
+      const t = lenSq > 1e-4 ? Math.max(0, Math.min(1, ((x - a.x) * abx + (z - a.z) * abz) / lenSq)) : 0;
+      const dx = x - (a.x + abx * t);
+      const dz = z - (a.z + abz * t);
+      if (dx * dx + dz * dz < minDistSq) return true;
+    }
+  }
+  return false;
+}
+
+function isTooCloseToAnyRoadOrPoi(
+  x: number,
+  z: number,
+  segs: readonly OpenWorldRoadSegment[],
+  pois: readonly { x: number; z: number }[],
+  placedBuildings: readonly { x: number; z: number }[],
+  roadClearance: number
+): boolean {
+  for (const p of pois) {
+    if (Math.hypot(x - p.x, z - p.z) < 26) return true;
+  }
+  for (const b of placedBuildings) {
+    if (Math.hypot(x - b.x, z - b.z) < 19) return true;
+  }
+  return isPointOnAnyRoad(x, z, segs, roadClearance);
+}
+
+/**
+ * Selects from ALL 14 Blender 4.5 architectural families based on real Greater Harare district
+ * character AND OSM road class (e.g. CBD towers on avenues, Mbare market halls, Southerton
+ * warehouses, Borrowdale villas & shopping centres, Highfield/Glen View houses, flats, schools,
+ * churches & corner tuckshops!).
+ */
 function pickDistrictBuildingAsset(
   districtId: MetropolitanDistrictId,
+  roadClass: OpenWorldRoadSegment['roadClass'],
   r: number
 ): ModelAssetKey {
   switch (districtId) {
     case 'cbd':
-      if (r < 0.36) return 'bldgCbdTower';
-      if (r < 0.68) return 'bldgZambeziHouse';
-      if (r < 0.86) return 'bldgChinhoyiHardware';
+      if (r < 0.34) return 'bldgCbdTower';
+      if (r < 0.56) return 'bldgZambeziHouse';
+      if (r < 0.74) return 'bldgHarareFlats';
+      if (r < 0.88) return 'bldgChinhoyiHardware';
       return 'bldgSunriseBakery';
     case 'southerton':
-      if (r < 0.65) return 'bldgSouthertonWarehouse';
-      if (r < 0.88) return 'bldgChinhoyiHardware';
-      return 'structWorkshop';
+      if (r < 0.58) return 'bldgSouthertonWarehouse';
+      if (r < 0.78) return 'bldgChinhoyiHardware';
+      if (r < 0.90) return 'structWorkshop';
+      return 'bldgCornerTuckshop';
+    case 'mbare':
+      if (r < 0.24) return 'bldgMbareMarketHall';
+      if (r < 0.52) return 'bldgHarareFlats';
+      if (r < 0.74) return 'bldgHighDensityHouse';
+      if (r < 0.88) return 'bldgCornerTuckshop';
+      return 'bldgChinhoyiHardware';
     case 'avondale':
     case 'mount_pleasant':
     case 'borrowdale':
     case 'westgate':
-      if (r < 0.64) return 'bldgSuburbanVilla';
-      if (r < 0.86) return 'bldgSunriseBakery';
-      return 'bldgZambeziHouse';
-    case 'mbare':
-      if (r < 0.55) return 'bldgHighDensityHouse';
-      if (r < 0.78) return 'bldgChinhoyiHardware';
-      if (r < 0.90) return 'bldgSunriseBakery';
-      return 'propMarketStall';
+      if (roadClass === 'residential') {
+        if (r < 0.72) return 'bldgSuburbanVilla';
+        if (r < 0.86) return 'bldgHarareChurch';
+        return 'bldgHarareSchool';
+      }
+      if (r < 0.42) return 'bldgSuburbanVilla';
+      if (r < 0.66) return 'bldgShoppingCentre';
+      if (r < 0.82) return 'bldgHarareFlats';
+      if (r < 0.92) return 'bldgHarareChurch';
+      return 'bldgSunriseBakery';
     default:
       // Highfield, Glen View, Budiriro, Warren Park, Kuwadzana, Dzivarasekwa, Mabvuku, Tafara, Chitungwiza
-      if (r < 0.74) return 'bldgHighDensityHouse';
-      if (r < 0.90) return 'bldgSunriseBakery';
-      return 'bldgChinhoyiHardware';
+      if (roadClass === 'residential') {
+        if (r < 0.64) return 'bldgHighDensityHouse';
+        if (r < 0.78) return 'bldgCornerTuckshop';
+        if (r < 0.88) return 'bldgHarareSchool';
+        if (r < 0.95) return 'bldgHarareChurch';
+        return 'bldgHarareFlats';
+      }
+      if (r < 0.42) return 'bldgHighDensityHouse';
+      if (r < 0.60) return 'bldgCornerTuckshop';
+      if (r < 0.74) return 'bldgShoppingCentre';
+      if (r < 0.84) return 'bldgHarareFlats';
+      if (r < 0.92) return 'bldgHarareSchool';
+      return 'bldgHarareChurch';
   }
 }
 
 /**
- * Generates a continuous flat road/pavement ribbon geometry lofted cleanly along a polyline.
+ * Generates a continuous flat road/pavement/GPS ribbon geometry lofted cleanly along a polyline.
  */
 function createRibbonGeometry(
   pts: readonly { x: number; z: number }[],
@@ -927,7 +1264,6 @@ function createRibbonGeometry(
     const len = Math.max(0.001, Math.hypot(tx, tz));
     tx /= len;
     tz /= len;
-    // Left normal in Three.js (+X East, +Z South) is (tz, -tx)
     const lx = tz;
     const lz = -tx;
 
