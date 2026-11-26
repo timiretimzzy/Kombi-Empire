@@ -13,6 +13,7 @@ import { gridToWorld3D } from './game/rendering/three/coords';
 import { HarareThreeScene } from './game/rendering/three/scene/harareThreeScene';
 import type { SelectionState3D } from './game/rendering/three/selection/raycastSelector';
 import type { InspectorCameraPreset } from './game/rendering/three/vehicles/vehicleInspector3d';
+import type { AssociationActionId } from './game/politics/associationEngine';
 import type { MetropolitanDistrictId } from './game/world/metropolitanHarare';
 import { getRouteById } from './game/routes/harareRoutes';
 import { SimulationEngine } from './game/simulation/engine';
@@ -76,6 +77,7 @@ declare global {
       unlockDistrict: (districtId: MetropolitanDistrictId) => boolean;
       makeStoryDecision: (decisionId: string, choiceId: string) => boolean;
       dismissStoryOnboarding: () => void;
+      performAssociationAction: (actionId: AssociationActionId) => boolean;
     };
   }
 }
@@ -408,6 +410,21 @@ class KombiEmpireApp {
           }
         }
         this.hud.showToast(res.ok ? res.message : res.error);
+        this.forceHudUpdate();
+      },
+      onAssociationAction: (actionId) => {
+        const res = this.engine.performAssociationAction(actionId);
+        if (res.ok) {
+          this.audio.playMilestone();
+          this.hud.showCelebration({
+            kicker: 'HARARE OPERATORS ASSOCIATION',
+            title: actionId.replace(/_/g, ' ').toUpperCase(),
+            detail: res.message,
+            rewardText: `+${res.standingDelta} HCOA Standing · +${res.reputationDelta} Rep`,
+            tone: 'green',
+          });
+        }
+        this.hud.showToast(res.ok ? res.message : (res.error ?? 'Action unavailable'));
         this.forceHudUpdate();
       },
       onSaveGame: () => this.saveGame(true),
@@ -1031,6 +1048,11 @@ class KombiEmpireApp {
       dismissStoryOnboarding: () => {
         this.engine.dismissStoryOnboarding();
         this.forceHudUpdate();
+      },
+      performAssociationAction: (actionId) => {
+        const res = this.engine.performAssociationAction(actionId);
+        this.forceHudUpdate();
+        return res.ok;
       },
     };
   }

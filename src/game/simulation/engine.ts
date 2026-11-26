@@ -92,6 +92,30 @@ import {
   type ProgressionState,
 } from '../progression/progressionEngine';
 import {
+  clonePlaystyleState,
+  computePlaystylePerks,
+  createInitialPlaystyleState,
+  evaluatePlaystyleBadges,
+  type PlaystyleAggregatePerks,
+  type PlaystyleState,
+} from '../progression/playstylePerks';
+import {
+  cloneDailyOperationsState,
+  createInitialDailyOperationsState,
+  evaluateDailyChallenges,
+  generateDailyChallengesForDay,
+  type DailyOperationsState,
+} from '../operations/dailyChallengeEngine';
+import {
+  cloneAssociationState,
+  createInitialAssociationState,
+  executeAssociationAction,
+  getAssociationModifiers,
+  type AssociationActionId,
+  type AssociationActionResult,
+  type AssociationState,
+} from '../politics/associationEngine';
+import {
   cloneStoryState,
   createInitialStoryState,
   evaluateStoryProgress,
@@ -251,6 +275,13 @@ export interface SimulationSnapshot {
   storyState: StoryState;
   activeStoryObjectives: StoryObjectiveStatus[];
   storyDecisionPending: boolean;
+  /** KE-D17 Daily operating challenges & end-of-day operating review */
+  dailyOps: DailyOperationsState;
+  /** KE-D18 Harare Commuter Operators Association (HCOA) & transport politics */
+  association: AssociationState;
+  /** KE-D19 Playstyle mastery badges & active philosophy perks */
+  playstyle: PlaystyleState;
+  playstylePerks: PlaystyleAggregatePerks;
   placedStructures: PlacedStructure[];
   constructionBonuses: ConstructionAggregateBonuses;
   pedestrians: PedestrianAgent[];
@@ -285,6 +316,9 @@ export class SimulationEngine {
   private progression: ProgressionState;
   private metropolitanWorld: MetropolitanWorldState;
   private storyState: StoryState;
+  private dailyOpsState: DailyOperationsState;
+  private associationState: AssociationState;
+  private playstyleState: PlaystyleState;
   private placedStructures: PlacedStructure[];
   private pedestrians: PedestrianAgent[];
   private notifications: SimNotification[];
@@ -321,6 +355,13 @@ export class SimulationEngine {
     this.storyState = createInitialStoryState();
     this.routeStates = createInitialRouteStates(options?.starterOwnedRouteIds);
     this.fleet = createInitialFleet();
+    this.dailyOpsState = createInitialDailyOperationsState(
+      1,
+      this.fleet.length,
+      this.routeStates.filter((r) => r.owned).length
+    );
+    this.associationState = createInitialAssociationState();
+    this.playstyleState = createInitialPlaystyleState();
     this.placedStructures = [];
 
     this.company = {
@@ -564,6 +605,53 @@ export class SimulationEngine {
     return cloneStoryState(this.storyState);
   }
 
+  public getDailyOperationsState(): DailyOperationsState {
+    return cloneDailyOperationsState(this.dailyOpsState);
+  }
+
+  public getAssociationState(): AssociationState {
+    return cloneAssociationState(this.associationState);
+  }
+
+  public getPlaystyleState(): PlaystyleState {
+    return clonePlaystyleState(this.playstyleState);
+  }
+
+  public performAssociationAction(actionId: AssociationActionId): AssociationActionResult {
+    const avgCond =
+      this.fleet.length > 0
+        ? this.fleet.reduce((s, v) => s + (v.condition / Math.max(1, v.maxCondition)) * 100, 0) /
+          this.fleet.length
+        : 100;
+    const res = executeAssociationAction({
+      state: this.associationState,
+      actionId,
+      availableCash: this.company.finances.cash,
+      currentDay: this.clock.getDay(),
+      avgFleetConditionPct: avgCond,
+    });
+    if (!res.ok) return res;
+
+    if (res.cost > 0) {
+      this.applyCashChange('event', -res.cost, res.message, actionId);
+    }
+    if (res.reputationDelta !== 0) {
+      this.company.reputation = Math.max(
+        10,
+        Math.min(100, roundCurrency(this.company.reputation + res.reputationDelta))
+      );
+    }
+    if (res.moraleBoostAllStaff > 0 || res.fatigueReliefAllStaff > 0) {
+      for (const emp of this.employees) {
+        emp.morale = Math.min(100, roundCurrency(emp.morale + res.moraleBoostAllStaff));
+        emp.fatigue = Math.max(0, roundCurrency(emp.fatigue - res.fatigueReliefAllStaff));
+      }
+    }
+    this.pushNotification('progression', res.message);
+    this.evaluateEmpireProgression();
+    return res;
+  }
+
   public dismissStoryOnboarding(): void {
     this.storyState.onboardingDismissed = true;
   }
@@ -723,6 +811,64 @@ export class SimulationEngine {
       this.pushNotification(
         'progression',
         `Story Chapter ${storyEval.chapterCompleted.chapterNumber} Complete: ${storyEval.chapterCompleted.completionSummary}`
+      );
+    }
+
+    // KE-D17: Evaluate Daily Operating Challenges
+    const avgFleetCond =
+      this.fleet.length > 0
+        ? this.fleet.reduce((s, v) => s + (v.condition / Math.max(1, v.maxCondition)) * 100, 0) /
+          this.fleet.length
+        : 100;
+    const dailyEval = evaluateDailyChallenges({
+      state: this.dailyOpsState,
+      dailyPassengers: this.company.finances.totalPassengersToday,
+      dailyTrips: this.company.finances.totalTripsToday,
+      dailyRevenue: this.company.finances.dailyRevenue,
+      avgFleetConditionPct: avgFleetCond,
+    });
+    for (const doneCh of dailyEval.newlyCompleted) {
+      if (doneCh.rewardCash > 0) {
+        this.applyCashChange('progression_reward', doneCh.rewardCash, `Daily Challenge: ${doneCh.title}`, doneCh.id);
+      }
+      if (doneCh.rewardReputation > 0) {
+        this.company.reputation = Math.min(
+          100,
+          roundCurrency(this.company.reputation + doneCh.rewardReputation)
+        );
+      }
+      this.pushNotification(
+        'progression',
+        `Daily Challenge Complete: ${doneCh.title} (+US$${doneCh.rewardCash}, +${doneCh.rewardReputation} Rep)!`
+      );
+    }
+
+    // KE-D19: Evaluate Playstyle Mastery Badges
+    const badgeEval = evaluatePlaystyleBadges({
+      state: this.playstyleState,
+      totalCompletedJourneys: this.passengerState.accounting.totalCompleted,
+      quantumCount: this.fleet.filter((v) => v.archetypeId === 'newer_hiace').length,
+      reputation: this.company.reputation,
+      operationalStructuresCount: this.placedStructures.filter((s) => s.state === 'operational')
+        .length,
+      rankLevel: this.rank.level,
+      unlockedDistrictsCount: this.metropolitanWorld.unlockedDistrictIds.length,
+      offscreenTripsCompleted: this.metropolitanWorld.totalOffscreenTripsCompleted,
+      isCouncilSeat: this.associationState.tier === 'council_seat',
+    });
+    for (const badge of badgeEval.newlyUnlocked) {
+      if (badge.rewardCash > 0) {
+        this.applyCashChange('progression_reward', badge.rewardCash, `Playstyle Mastery: ${badge.title}`, badge.id);
+      }
+      if (badge.rewardReputation > 0) {
+        this.company.reputation = Math.min(
+          100,
+          roundCurrency(this.company.reputation + badge.rewardReputation)
+        );
+      }
+      this.pushNotification(
+        'progression',
+        `Playstyle Mastery Unlocked: ${badge.title} (${badge.perkSummary})!`
       );
     }
   }
@@ -1712,6 +1858,13 @@ export class SimulationEngine {
       progression: cloneProgressionState(this.progression),
       metropolitanWorld: cloneMetropolitanWorldState(this.metropolitanWorld),
       storyState: cloneStoryState(this.storyState),
+      dailyOps: cloneDailyOperationsState(this.dailyOpsState),
+      association: cloneAssociationState(this.associationState),
+      playstyle: clonePlaystyleState(this.playstyleState),
+      playstylePerks: computePlaystylePerks(
+        this.storyState.companyPhilosophy,
+        this.playstyleState
+      ),
       ...(() => {
         const preview = evaluateStoryProgress(
           cloneStoryState(this.storyState),
@@ -1751,6 +1904,9 @@ export class SimulationEngine {
     progression?: ProgressionState;
     metropolitanWorld?: MetropolitanWorldState;
     storyState?: StoryState;
+    dailyOps?: DailyOperationsState;
+    association?: AssociationState;
+    playstyle?: PlaystyleState;
     placedStructures: PlacedStructure[];
     notifications: SimNotification[];
     passengerState?: PassengerSimulationState;
@@ -1823,6 +1979,19 @@ export class SimulationEngine {
     this.storyState = payload.storyState
       ? cloneStoryState(payload.storyState)
       : createInitialStoryState();
+    this.dailyOpsState = payload.dailyOps
+      ? cloneDailyOperationsState(payload.dailyOps)
+      : createInitialDailyOperationsState(
+          this.clock.getDay(),
+          this.fleet.length,
+          this.routeStates.filter((r) => r.owned).length
+        );
+    this.associationState = payload.association
+      ? cloneAssociationState(payload.association)
+      : createInitialAssociationState();
+    this.playstyleState = payload.playstyle
+      ? clonePlaystyleState(payload.playstyle)
+      : createInitialPlaystyleState();
     this.company.tierTitle = getTierSpecById(this.progression.currentTierId).title;
     evaluateCorridorMarkets({
       state: this.competitorState,
@@ -1937,6 +2106,11 @@ export class SimulationEngine {
       priceCutEventActive: eventMods.priceCutActive,
     });
 
+    const assocMods = getAssociationModifiers(this.associationState, this.clock.getDay());
+    const psPerks = computePlaystylePerks(this.storyState.companyPhilosophy, this.playstyleState);
+    const effectiveGlobalDemandMult =
+      eventMods.demandMultiplier * (1 + assocMods.demandStabilityBonus + psPerks.demandBonusRatio);
+
     // 1. Update deterministic passenger demand, cohorts, station queues, smoothed elasticity & abandonment
     const demandTick = tickPassengerDemandAndQueues({
       state: this.passengerState,
@@ -1948,7 +2122,7 @@ export class SimulationEngine {
       extraQueueCapacityPerRoute: extraQueuePerRoute,
       patienceBonusMultiplier: patienceBonusMult,
       routeDemandMultipliers: competitorDemandMults,
-      globalDemandMultiplier: eventMods.demandMultiplier,
+      globalDemandMultiplier: effectiveGlobalDemandMult,
     });
 
     if (demandTick.newlyAbandoned > 0) {
@@ -1988,7 +2162,9 @@ export class SimulationEngine {
       }
     }
     const baseBoardingMult =
-      (this.rank.boardingSpeedMultiplier + bonuses.extraBoardingSpeed) *
+      (this.rank.boardingSpeedMultiplier +
+        bonuses.extraBoardingSpeed +
+        psPerks.boardingSpeedBonus) *
       eventMods.boardingSpeedMultiplier;
     for (const vehicle of this.fleet) {
       this.tickVehicle(
@@ -2444,7 +2620,9 @@ export class SimulationEngine {
       effectiveConsumption,
       this.company.finances.fuelPricePerLitre
     );
-    const fuelCost = roundCurrency(rawFuelCost * (1 - bonuses.fuelDiscountRatio));
+    const psPerks = computePlaystylePerks(this.storyState.companyPhilosophy, this.playstyleState);
+    const totalFuelDiscount = Math.min(0.4, bonuses.fuelDiscountRatio + psPerks.fuelDiscountBonus);
+    const fuelCost = roundCurrency(rawFuelCost * (1 - totalFuelDiscount));
 
     vehicle.odometerKm = roundCurrency(vehicle.odometerKm + legDistanceKm);
     vehicle.fuelLevelLitres = Math.max(
@@ -2484,11 +2662,17 @@ export class SimulationEngine {
     let totalMaint = 0;
     let totalRankFees = 0;
 
+    let topKombiName = this.fleet[0]?.name ?? 'None';
+    let topKombiRevenue = -1;
     for (const vehicle of this.fleet) {
       const archetype = getVehicleArchetype(vehicle.archetypeId);
       const route = getRouteById(vehicle.assignedRouteId);
       totalMaint += archetype.maintenanceCostPerDay;
       totalRankFees += route?.rankFeePerDay ?? 10;
+      if (vehicle.revenueToday > topKombiRevenue) {
+        topKombiRevenue = vehicle.revenueToday;
+        topKombiName = vehicle.name;
+      }
 
       vehicle.tripsCompletedToday = 0;
       vehicle.revenueToday = 0;
@@ -2503,9 +2687,19 @@ export class SimulationEngine {
     resetDailyQueueStats(this.passengerState);
 
     const bonuses = this.getConstructionBonuses();
+    const assocMods = getAssociationModifiers(this.associationState, settledDay);
+    const psPerks = computePlaystylePerks(this.storyState.companyPhilosophy, this.playstyleState);
     const rankMaint = RANK_LEVEL_SPECS[this.rank.level].dailyMaintenance;
-    const totalMaintAll = roundCurrency(totalMaint + bonuses.totalDailyMaintenance);
-    const totalRankFeesAll = roundCurrency(totalRankFees + rankMaint);
+    const totalMaintAll = roundCurrency(
+      (totalMaint + bonuses.totalDailyMaintenance) * (1 - psPerks.maintenanceDiscountRatio)
+    );
+    const combinedRankDiscount = Math.min(
+      0.4,
+      assocMods.rankFeeDiscountRatio + psPerks.rankFeeDiscountBonus
+    );
+    const totalRankFeesAll = roundCurrency(
+      (totalRankFees + rankMaint) * (1 - combinedRankDiscount) + assocMods.dailyDuesUsd
+    );
     const passiveRev = bonuses.dailyPassiveRevenue;
 
     if (bonuses.dailyReputationPolish > 0) {
@@ -2569,6 +2763,30 @@ export class SimulationEngine {
       totalWages + totalMaintAll + totalRankFeesAll + loanRes.totalPaid
     );
 
+    // KE-D17: Archive Yesterday's Operating Review & generate fresh morning Daily Challenges
+    const completedYesterday = this.dailyOpsState.challenges.filter((c) => c.completed).length;
+    this.dailyOpsState.lastDayReview = {
+      day: settledDay,
+      revenue: this.company.finances.dailyRevenue,
+      fixedCosts: dailyFixedCosts,
+      operatingNet: roundCurrency(
+        this.company.finances.dailyRevenue + passiveRev - this.company.finances.dailyFuelCost - dailyFixedCosts
+      ),
+      passengersServed: this.company.finances.totalPassengersToday,
+      tripsCompleted: this.company.finances.totalTripsToday,
+      topKombiName,
+      topKombiRevenue: roundCurrency(Math.max(0, topKombiRevenue)),
+      challengesCompleted: completedYesterday,
+    };
+    this.dailyOpsState.activeDay = this.clock.getDay();
+    this.dailyOpsState.challenges = generateDailyChallengesForDay({
+      day: this.clock.getDay(),
+      fleetCount: this.fleet.length,
+      ownedRouteCount: this.routeStates.filter((r) => r.owned).length,
+    });
+
+    const dailyFixedCostsCheck = dailyFixedCosts;
+    void dailyFixedCostsCheck;
     if (this.company.finances.cash < 0) {
       this.creditFacility.consecutiveNegativeDays += 1;
     } else {

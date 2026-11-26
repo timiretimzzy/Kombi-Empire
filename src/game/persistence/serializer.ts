@@ -32,6 +32,21 @@ import {
   type ProgressionState,
 } from '../progression/progressionEngine';
 import {
+  clonePlaystyleState,
+  createInitialPlaystyleState,
+  type PlaystyleState,
+} from '../progression/playstylePerks';
+import {
+  cloneDailyOperationsState,
+  createInitialDailyOperationsState,
+  type DailyOperationsState,
+} from '../operations/dailyChallengeEngine';
+import {
+  cloneAssociationState,
+  createInitialAssociationState,
+  type AssociationState,
+} from '../politics/associationEngine';
+import {
   cloneStoryState,
   createInitialStoryState,
 } from '../story/storyEngine';
@@ -70,9 +85,9 @@ import { syncVehicleDerivedStats } from '../vehicles/catalog';
 import { DEFAULT_INSTALLED_COMPONENTS } from '../vehicles/components';
 import type { FleetVehicle } from '../vehicles/types';
 
-export const SAVE_SCHEMA_VERSION = 9 as const;
+export const SAVE_SCHEMA_VERSION = 10 as const;
 
-export interface SaveSnapshotV9 {
+export interface SaveSnapshotV10 {
   schemaVersion: typeof SAVE_SCHEMA_VERSION;
   savedAtIso: string;
   slotId: string;
@@ -90,10 +105,20 @@ export interface SaveSnapshotV9 {
   progression: ProgressionState;
   metropolitanWorld: MetropolitanWorldState;
   storyState: StoryState;
+  dailyOps: DailyOperationsState;
+  association: AssociationState;
+  playstyle: PlaystyleState;
   placedStructures: PlacedStructure[];
   notifications: SimNotification[];
   passengerState: PassengerSimulationState;
 }
+
+export type SaveSnapshotV9 = Omit<
+  SaveSnapshotV10,
+  'schemaVersion' | 'dailyOps' | 'association' | 'playstyle'
+> & {
+  schemaVersion: 9;
+};
 
 export type SaveSnapshotV8 = Omit<
   SaveSnapshotV9,
@@ -157,7 +182,7 @@ export type SaveSnapshotV1 = Omit<
 export function createSaveSnapshot(
   engine: SimulationEngine,
   slotId: string = 'autosave'
-): SaveSnapshotV9 {
+): SaveSnapshotV10 {
   const snap = engine.getSnapshot();
   return {
     schemaVersion: SAVE_SCHEMA_VERSION,
@@ -177,21 +202,24 @@ export function createSaveSnapshot(
     progression: snap.progression,
     metropolitanWorld: snap.metropolitanWorld,
     storyState: snap.storyState,
+    dailyOps: snap.dailyOps,
+    association: snap.association,
+    playstyle: snap.playstyle,
     placedStructures: snap.placedStructures,
     notifications: snap.notifications,
     passengerState: snap.passengerState,
   };
 }
 
-export function serializeSnapshot(snapshot: SaveSnapshotV9): string {
+export function serializeSnapshot(snapshot: SaveSnapshotV10): string {
   return JSON.stringify(snapshot);
 }
 
 /**
- * Deserializes SaveSnapshotV9 OR seamlessly migrates legacy V1..V8 saves
+ * Deserializes SaveSnapshotV10 OR seamlessly migrates legacy V1..V9 saves
  * without discarding player progress.
  */
-export function deserializeSnapshot(rawJson: string): SaveSnapshotV9 {
+export function deserializeSnapshot(rawJson: string): SaveSnapshotV10 {
   let parsed: unknown;
   try {
     parsed = JSON.parse(rawJson);
@@ -215,6 +243,7 @@ export function deserializeSnapshot(rawJson: string): SaveSnapshotV9 {
     version !== 6 &&
     version !== 7 &&
     version !== 8 &&
+    version !== 9 &&
     version !== SAVE_SCHEMA_VERSION
   ) {
     throw new Error(`Unsupported save schema version: ${String(version)}`);
@@ -526,6 +555,30 @@ export function deserializeSnapshot(rawJson: string): SaveSnapshotV9 {
       ? cloneStoryState(rawStory as StoryState)
       : createInitialStoryState();
 
+  // 10. Migrate KE-D17 DailyOps, KE-D18 Association & KE-D19 Playstyle (V1..V9 -> V10)
+  const rawDailyOps = candidate.dailyOps as Partial<DailyOperationsState> | undefined;
+  const restoredDay = (candidate.clock as ClockState).day ?? 1;
+  const migratedDailyOps: DailyOperationsState =
+    rawDailyOps && typeof rawDailyOps === 'object' && Array.isArray(rawDailyOps.challenges)
+      ? cloneDailyOperationsState(rawDailyOps as DailyOperationsState)
+      : createInitialDailyOperationsState(
+          restoredDay,
+          migratedFleet.length,
+          migratedRouteStates.filter((r) => r.owned).length
+        );
+
+  const rawAssoc = candidate.association as Partial<AssociationState> | undefined;
+  const migratedAssociation: AssociationState =
+    rawAssoc && typeof rawAssoc === 'object' && typeof rawAssoc.tier === 'string'
+      ? cloneAssociationState(rawAssoc as AssociationState)
+      : createInitialAssociationState();
+
+  const rawPlaystyle = candidate.playstyle as Partial<PlaystyleState> | undefined;
+  const migratedPlaystyle: PlaystyleState =
+    rawPlaystyle && typeof rawPlaystyle === 'object' && Array.isArray(rawPlaystyle.unlockedBadgeIds)
+      ? clonePlaystyleState(rawPlaystyle as PlaystyleState)
+      : createInitialPlaystyleState();
+
   const placedStructures: PlacedStructure[] = Array.isArray(candidate.placedStructures)
     ? (candidate.placedStructures as PlacedStructure[])
     : [];
@@ -551,6 +604,9 @@ export function deserializeSnapshot(rawJson: string): SaveSnapshotV9 {
     progression: migratedProgression,
     metropolitanWorld: migratedMetroWorld,
     storyState: migratedStoryState,
+    dailyOps: migratedDailyOps,
+    association: migratedAssociation,
+    playstyle: migratedPlaystyle,
     placedStructures,
     notifications: Array.isArray(candidate.notifications)
       ? (candidate.notifications as SimNotification[])

@@ -26,6 +26,12 @@ import {
   ENTREPRENEUR_TIERS,
   getTierSpecById,
 } from '../progression/progressionEngine';
+import { PLAYSTYLE_BADGES } from '../progression/playstylePerks';
+import {
+  getAssociationModifiers,
+  HCOA_TIER_SPECS,
+  type AssociationActionId,
+} from '../politics/associationEngine';
 import type { SaveSlotId, SaveSlotSummary } from '../persistence/storage';
 import type { SelectionState3D as SelectionState } from '../rendering/three/selection/raycastSelector';
 import type { SimulationSnapshot } from '../simulation/engine';
@@ -71,7 +77,7 @@ export type NavTab =
   | 'build';
 export type StaffSubTab = 'roster' | 'recruit' | 'incidents';
 export type FinanceSubTab = 'overview' | 'ledger' | 'loans' | 'saves';
-export type MarketSubTab = 'rivals' | 'events' | 'reputation';
+export type MarketSubTab = 'rivals' | 'events' | 'association' | 'reputation';
 export type RoutesSubTab = 'corridors' | 'map';
 export type FleetFilter = 'all' | 'local' | 'offscreen' | 'alerts';
 export type StorySubTab = 'chapter' | 'cast' | 'chronicle';
@@ -128,6 +134,7 @@ export interface HudCallbacks {
   onDismissOnboarding: () => void;
   onRepairVehicle: (vehicleId: string) => void;
   onRefuelVehicle: (vehicleId: string) => void;
+  onAssociationAction: (actionId: AssociationActionId) => void;
   onSaveGame: () => Promise<void>;
 }
 
@@ -856,12 +863,13 @@ export class GameHud {
       key +=
         `${this.activeMarketSubTab}|${Math.floor(snapshot.company.finances.cash / 20)}|` +
         `${ev?.instanceId ?? 'none'}:${ev?.chosenOptionId ?? ''}:${Math.floor((ev?.remainingSimMinutes ?? 0) / 10)}:` +
-        `${snapshot.eventState.history.length}|` +
+        `${snapshot.eventState.history.length}|${snapshot.association.tier}:${Math.round(snapshot.association.standing)}:${snapshot.association.actionsTakenCount}|` +
         `${snapshot.reputationBreakdown.overallScore}:${snapshot.reputationBreakdown.marketShareAvgPct}:${snapshot.competitorState.lastEvaluatedDay}`;
     } else if (this.activeTab === 'empire') {
       const ownedCount = snapshot.routeStates.filter((r) => r.owned).length;
       const doneMs = snapshot.progression.milestones.filter((m) => m.completed).length;
-      key += `${snapshot.progression.currentTierId}|${doneMs}|${snapshot.fleet.length}|${ownedCount}|${snapshot.rank.level}|${Math.round(snapshot.company.reputation)}`;
+      const dcKey = snapshot.dailyOps.challenges.map((c) => `${c.id}:${Math.floor(c.current / 3)}:${c.completed ? 1 : 0}`).join(',');
+      key += `${snapshot.progression.currentTierId}|${doneMs}|${snapshot.fleet.length}|${ownedCount}|${snapshot.rank.level}|${Math.round(snapshot.company.reputation)}|${snapshot.playstyle.unlockedBadgeIds.length}|${dcKey}|${snapshot.dailyOps.lastDayReview?.day ?? 0}`;
     } else if (this.activeTab === 'finance') {
       key +=
         `${this.activeFinanceSubTab}|${Math.floor(snapshot.company.finances.cash / 10)}|` +
@@ -1838,10 +1846,11 @@ export class GameHud {
           <button class="close-btn" data-close-drawer aria-label="Close">×</button>
         </div>
         <div class="panel-body">
-          <div class="drawer-subtabs" role="tablist">
-            <button class="subtab-btn ${this.activeMarketSubTab === 'rivals' ? 'active' : ''}" data-mkt-subtab="rivals" data-testid="mkt-subtab-rivals">Rivals (3)</button>
+          <div class="drawer-subtabs subtabs-4" role="tablist">
+            <button class="subtab-btn ${this.activeMarketSubTab === 'rivals' ? 'active' : ''}" data-mkt-subtab="rivals" data-testid="mkt-subtab-rivals">Rivals</button>
             <button class="subtab-btn ${this.activeMarketSubTab === 'events' ? 'active' : ''}" data-mkt-subtab="events" data-testid="mkt-subtab-events">Events${activeEv ? ' (!)' : ''}</button>
-            <button class="subtab-btn ${this.activeMarketSubTab === 'reputation' ? 'active' : ''}" data-mkt-subtab="reputation" data-testid="mkt-subtab-reputation">Reputation</button>
+            <button class="subtab-btn ${this.activeMarketSubTab === 'association' ? 'active' : ''}" data-mkt-subtab="association" data-testid="mkt-subtab-association">HCOA</button>
+            <button class="subtab-btn ${this.activeMarketSubTab === 'reputation' ? 'active' : ''}" data-mkt-subtab="reputation" data-testid="mkt-subtab-reputation">Rep</button>
           </div>
 
           ${
@@ -1947,7 +1956,47 @@ export class GameHud {
                     }
                   </div>
                 `
-                : `
+                : this.activeMarketSubTab === 'association'
+                  ? (() => {
+                      const assoc = snapshot.association;
+                      const tierSpec = HCOA_TIER_SPECS[assoc.tier];
+                      const mods = getAssociationModifiers(assoc, snapshot.clock.day);
+                      return `
+                        <div class="ledger-summary-banner is-profit" data-testid="hcoa-summary-card">
+                          <div>
+                            <span class="ledger-banner-label">Harare Commuter Operators Assoc.</span>
+                            <strong class="ledger-banner-val">${tierSpec.title}</strong>
+                          </div>
+                          <span class="status-pill status-boarding">Standing ${Math.round(assoc.standing)}</span>
+                        </div>
+                        <p class="route-desc">${tierSpec.summary}</p>
+                        <div class="finance-grid">
+                          <div class="fin-row"><span>Rank Fee Discount</span><strong class="pos">-${Math.round(mods.rankFeeDiscountRatio * 100)}%</strong></div>
+                          <div class="fin-row"><span>Demand Shield</span><strong class="pos">+${Math.round(mods.demandStabilityBonus * 100)}%</strong></div>
+                          <div class="fin-row"><span>Daily HCOA Dues</span><strong>US$${mods.dailyDuesUsd}/d</strong></div>
+                          <div class="fin-row"><span>Fare Truce Status</span><strong>${mods.fareTruceActive ? `Active (→ Day ${assoc.fareTruceUntilDay})` : 'Inactive'}</strong></div>
+                        </div>
+                        <div class="inspector-actions-stack" style="margin-top:10px">
+                          ${
+                            assoc.tier === 'independent'
+                              ? `<button class="primary-btn" data-assoc-action="join_member" data-testid="btn-assoc-join_member" ${cash < HCOA_TIER_SPECS.member.joinFeeUsd ? 'disabled' : ''}>Join HCOA Member ($${HCOA_TIER_SPECS.member.joinFeeUsd} · -15% Rank Fees)</button>`
+                              : assoc.tier === 'member'
+                                ? `<button class="primary-btn" data-assoc-action="join_council" data-testid="btn-assoc-join_council" ${cash < HCOA_TIER_SPECS.council_seat.joinFeeUsd || assoc.standing < HCOA_TIER_SPECS.council_seat.minStanding ? 'disabled' : ''}>Run for Executive Council ($${HCOA_TIER_SPECS.council_seat.joinFeeUsd} · Rep/Std 72+)</button>`
+                                : `<div class="rank-max-badge">Seated on HCOA Executive Council</div>`
+                          }
+                          <button class="secondary-btn" data-assoc-action="negotiate_fare_truce" data-testid="btn-assoc-negotiate_fare_truce" ${assoc.tier === 'independent' || cash < 180 ? 'disabled' : ''}>
+                            Broker Corridor Fare Truce ($180 · +8% Demand 3d)
+                          </button>
+                          <button class="secondary-btn" data-assoc-action="safety_audit_cert" data-testid="btn-assoc-safety_audit_cert" ${cash < 140 ? 'disabled' : ''}>
+                            Municipal Roadworthiness Audit ($140 · +4 Rep, +10 Std)
+                          </button>
+                          <button class="secondary-btn" data-assoc-action="crew_retention_pact" data-testid="btn-assoc-crew_retention_pact" ${cash < 160 ? 'disabled' : ''}>
+                            Sign Crew Retention Pact ($160 · +10 Morale, -10 Fatigue)
+                          </button>
+                        </div>
+                      `;
+                    })()
+                  : `
                   <div class="ledger-summary-banner is-profit" data-testid="reputation-breakdown-card">
                     <div>
                       <span class="ledger-banner-label">Harare Operator Reputation</span>
@@ -1982,6 +2031,13 @@ export class GameHud {
         .forEach((btn) => {
           btn.addEventListener('click', () =>
             this.callbacks.onRespondToEvent(btn.dataset.eventChoice!)
+          );
+        });
+      this.drawerEl
+        .querySelectorAll<HTMLButtonElement>('[data-assoc-action]')
+        .forEach((btn) => {
+          btn.addEventListener('click', () =>
+            this.callbacks.onAssociationAction(btn.dataset.assocAction as AssociationActionId)
           );
         });
     } else if (this.activeTab === 'empire') {
@@ -2027,6 +2083,57 @@ export class GameHud {
               `
               : `<div class="rank-max-badge">Harare Transport Magnate Achieved!</div>`
           }
+
+          <div class="staff-resolved-section" data-testid="empire-daily-challenges">
+            <h4>Day ${snapshot.dailyOps.activeDay} Operating Challenges</h4>
+            ${snapshot.dailyOps.challenges
+              .map((ch) => {
+                const pct = Math.min(100, Math.round((ch.current / Math.max(1, ch.target)) * 100));
+                return `
+                  <div class="staff-card" style="border-left-color:${ch.completed ? 'var(--ke-green)' : 'var(--ke-amber)'}" data-testid="daily-challenge-${ch.id}">
+                    <div class="staff-card-head">
+                      <strong>${ch.title}</strong>
+                      <span class="status-pill ${ch.completed ? 'status-boarding' : ''}">${ch.completed ? 'Paid!' : `+$${ch.rewardCash}`}</span>
+                    </div>
+                    <p class="route-desc" style="margin:0">${ch.description}</p>
+                    <div class="story-obj-top"><span>Progress</span><strong>${ch.current} / ${ch.target}</strong></div>
+                    <div class="meter-track"><div class="meter-fill ${ch.completed ? 'fill-green' : 'fill-ochre'}" style="width:${pct}%"></div></div>
+                  </div>
+                `;
+              })
+              .join('')}
+          </div>
+
+          ${
+            snapshot.dailyOps.lastDayReview
+              ? `
+                <div class="staff-resolved-section" data-testid="empire-day-review">
+                  <h4>Day ${snapshot.dailyOps.lastDayReview.day} Operating Review</h4>
+                  <div class="finance-grid">
+                    <div class="fin-row"><span>Operating Net</span><strong class="${snapshot.dailyOps.lastDayReview.operatingNet >= 0 ? 'pos' : 'neg'}">${snapshot.dailyOps.lastDayReview.operatingNet >= 0 ? '+' : ''}US$${snapshot.dailyOps.lastDayReview.operatingNet.toFixed(2)}</strong></div>
+                    <div class="fin-row"><span>Top Kombi</span><strong>${snapshot.dailyOps.lastDayReview.topKombiName} (+$${snapshot.dailyOps.lastDayReview.topKombiRevenue.toFixed(0)})</strong></div>
+                    <div class="fin-row"><span>Pax / Trips</span><strong>${snapshot.dailyOps.lastDayReview.passengersServed}p · ${snapshot.dailyOps.lastDayReview.tripsCompleted}t</strong></div>
+                  </div>
+                </div>
+              `
+              : ''
+          }
+
+          <div class="staff-resolved-section" data-testid="empire-playstyle-badges">
+            <h4>Playstyle Mastery (${snapshot.playstyle.unlockedBadgeIds.length}/${PLAYSTYLE_BADGES.length})</h4>
+            ${PLAYSTYLE_BADGES.map((b) => {
+              const unlocked = snapshot.playstyle.unlockedBadgeIds.includes(b.id);
+              return `
+                <div class="staff-card" style="border-left-color:${unlocked ? 'var(--ke-green)' : 'var(--ke-concrete)'}" data-testid="playstyle-${b.id}">
+                  <div class="staff-card-head">
+                    <strong>${b.title}</strong>
+                    <span class="status-pill ${unlocked ? 'status-boarding' : ''}">${unlocked ? 'Active' : b.playstyleLabel}</span>
+                  </div>
+                  <p class="route-desc" style="margin:0">${b.requirementText} · <b>${b.perkSummary}</b></p>
+                </div>
+              `;
+            }).join('')}
+          </div>
 
           <div class="staff-resolved-section" data-testid="empire-milestones-list">
             <h4>Harare Empire Goals (${completedCount}/${prog.milestones.length})</h4>
