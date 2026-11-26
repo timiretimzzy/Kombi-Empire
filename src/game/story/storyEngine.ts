@@ -1,0 +1,280 @@
+import { roundCurrency } from '../economy/finance';
+import type { MetropolitanDistrictId } from '../world/metropolitanHarare';
+import { getChapterByNumber, HARARE_STORY_CHAPTERS } from './chapters';
+import { HARARE_STORY_CAST } from './characters';
+import type {
+  CharacterRelationshipState,
+  StoryCharacterId,
+  StoryChapterDef,
+  StoryDecisionChoice,
+  StoryMetricsInput,
+  StoryObjectiveDef,
+  StoryObjectiveStatus,
+  StoryState,
+} from './types';
+
+export interface StoryChoiceActionResult {
+  ok: boolean;
+  cashDelta: number;
+  reputationDelta: number;
+  unlockDistrictIds: MetropolitanDistrictId[];
+  message: string;
+  error?: string;
+}
+
+export interface StoryEvaluationResult {
+  chapterCompleted: StoryChapterDef | null;
+  cashReward: number;
+  reputationReward: number;
+  unlockDistrictIds: MetropolitanDistrictId[];
+  objectiveStatuses: StoryObjectiveStatus[];
+  decisionPending: boolean;
+}
+
+export function createInitialStoryState(): StoryState {
+  const relationships = {} as Record<StoryCharacterId, CharacterRelationshipState>;
+  for (const profile of HARARE_STORY_CAST) {
+    relationships[profile.id] = {
+      characterId: profile.id,
+      score: profile.initialRelationship,
+      rememberedNotes: [],
+    };
+  }
+  return {
+    currentChapterNumber: 1,
+    storyCompleted: false,
+    companyPhilosophy: 'undecided',
+    onboardingDismissed: false,
+    claimedChapterIds: [],
+    resolvedDecisionIds: [],
+    flags: [],
+    relationships,
+    history: [
+      {
+        day: 1,
+        chapterNumber: 1,
+        speakerId: 'mai_rudo',
+        title: 'Chapter 1: The First Load',
+        summary: 'Auntie Mai Rudo welcomed your starter fleet to Harare Central Rank.',
+      },
+    ],
+  };
+}
+
+export function cloneStoryState(state: StoryState): StoryState {
+  const relationships = {} as Record<StoryCharacterId, CharacterRelationshipState>;
+  for (const [k, v] of Object.entries(state.relationships) as [
+    StoryCharacterId,
+    CharacterRelationshipState,
+  ][]) {
+    relationships[k] = {
+      characterId: v.characterId,
+      score: v.score,
+      rememberedNotes: [...v.rememberedNotes],
+    };
+  }
+  return {
+    currentChapterNumber: state.currentChapterNumber,
+    storyCompleted: state.storyCompleted,
+    companyPhilosophy: state.companyPhilosophy,
+    onboardingDismissed: state.onboardingDismissed,
+    claimedChapterIds: [...state.claimedChapterIds],
+    resolvedDecisionIds: [...state.resolvedDecisionIds],
+    flags: [...state.flags],
+    relationships,
+    history: state.history.map((h) => ({ ...h })),
+  };
+}
+
+export function evaluateObjective(
+  obj: StoryObjectiveDef,
+  metrics: StoryMetricsInput
+): StoryObjectiveStatus {
+  let current = 0;
+  switch (obj.kind) {
+    case 'journeys_completed':
+      current = metrics.journeysCompleted;
+      break;
+    case 'routes_owned':
+      current = metrics.routesOwned;
+      break;
+    case 'fleet_count':
+      current = metrics.fleetCount;
+      break;
+    case 'reputation_min':
+      current = Math.round(metrics.reputation);
+      break;
+    case 'rank_level':
+      current = metrics.rankLevel;
+      break;
+    case 'operational_structures':
+      current = metrics.operationalStructures;
+      break;
+    case 'mechanic_hired':
+      current = metrics.mechanicCount;
+      break;
+    case 'staff_count':
+      current = metrics.staffCount;
+      break;
+    case 'offscreen_trips':
+      current = metrics.offscreenTripsCompleted;
+      break;
+    case 'districts_unlocked':
+      current = metrics.districtsUnlocked;
+      break;
+  }
+
+  return {
+    id: obj.id,
+    label: obj.label,
+    current,
+    target: obj.target,
+    completed: current >= obj.target,
+  };
+}
+
+export function evaluateStoryProgress(
+  state: StoryState,
+  metrics: StoryMetricsInput
+): StoryEvaluationResult {
+  const chapter = getChapterByNumber(state.currentChapterNumber);
+  const objectiveStatuses = chapter.objectives.map((o) => evaluateObjective(o, metrics));
+  const decisionResolved = state.resolvedDecisionIds.includes(chapter.decision.id);
+  const allObjectivesDone = objectiveStatuses.every((o) => o.completed);
+
+  if (
+    !state.storyCompleted &&
+    decisionResolved &&
+    allObjectivesDone &&
+    !state.claimedChapterIds.includes(chapter.chapterNumber)
+  ) {
+    state.claimedChapterIds.push(chapter.chapterNumber);
+    state.history.unshift({
+      day: metrics.currentDay,
+      chapterNumber: chapter.chapterNumber,
+      speakerId: chapter.leadSpeakerId,
+      title: `Completed Ch.${chapter.chapterNumber}: ${chapter.title}`,
+      summary: chapter.completionSummary,
+    });
+    if (state.history.length > 30) state.history.length = 30;
+
+    if (chapter.chapterNumber < HARARE_STORY_CHAPTERS.length) {
+      state.currentChapterNumber = chapter.chapterNumber + 1;
+    } else {
+      state.storyCompleted = true;
+    }
+
+    return {
+      chapterCompleted: chapter,
+      cashReward: chapter.rewardCash,
+      reputationReward: chapter.rewardReputation,
+      unlockDistrictIds: [...chapter.unlockDistrictIds],
+      objectiveStatuses,
+      decisionPending: false,
+    };
+  }
+
+  return {
+    chapterCompleted: null,
+    cashReward: 0,
+    reputationReward: 0,
+    unlockDistrictIds: [],
+    objectiveStatuses,
+    decisionPending: !state.storyCompleted && !decisionResolved,
+  };
+}
+
+export function resolveStoryDecision(params: {
+  state: StoryState;
+  decisionId: string;
+  choiceId: string;
+  availableCash: number;
+  currentDay: number;
+}): StoryChoiceActionResult {
+  const { state, decisionId, choiceId, availableCash, currentDay } = params;
+  const chapter = getChapterByNumber(state.currentChapterNumber);
+  if (chapter.decision.id !== decisionId) {
+    return {
+      ok: false,
+      cashDelta: 0,
+      reputationDelta: 0,
+      unlockDistrictIds: [],
+      message: '',
+      error: 'This story decision is not currently active.',
+    };
+  }
+  if (state.resolvedDecisionIds.includes(decisionId)) {
+    return {
+      ok: false,
+      cashDelta: 0,
+      reputationDelta: 0,
+      unlockDistrictIds: [],
+      message: '',
+      error: 'You have already made this chapter decision.',
+    };
+  }
+
+  const choice: StoryDecisionChoice | undefined = chapter.decision.choices.find(
+    (c) => c.id === choiceId
+  );
+  if (!choice) {
+    return {
+      ok: false,
+      cashDelta: 0,
+      reputationDelta: 0,
+      unlockDistrictIds: [],
+      message: '',
+      error: 'Invalid story choice.',
+    };
+  }
+
+  if (choice.cashDelta < 0 && availableCash < Math.abs(choice.cashDelta)) {
+    return {
+      ok: false,
+      cashDelta: 0,
+      reputationDelta: 0,
+      unlockDistrictIds: [],
+      message: '',
+      error: `Need US$${Math.abs(choice.cashDelta)} to enact "${choice.label}".`,
+    };
+  }
+
+  state.resolvedDecisionIds.push(decisionId);
+  for (const flag of choice.setFlags) {
+    if (!state.flags.includes(flag)) {
+      state.flags.push(flag);
+    }
+  }
+  if (choice.setPhilosophy) {
+    state.companyPhilosophy = choice.setPhilosophy;
+  }
+
+  for (const [charId, delta] of Object.entries(choice.relationshipDeltas) as [
+    StoryCharacterId,
+    number,
+  ][]) {
+    const rel = state.relationships[charId];
+    if (rel && typeof delta === 'number') {
+      rel.score = Math.max(-100, Math.min(100, roundCurrency(rel.score + delta)));
+      rel.rememberedNotes.unshift(`Day ${currentDay}: ${choice.memoryNote}`);
+      if (rel.rememberedNotes.length > 8) rel.rememberedNotes.length = 8;
+    }
+  }
+
+  state.history.unshift({
+    day: currentDay,
+    chapterNumber: chapter.chapterNumber,
+    speakerId: chapter.decision.speakerId,
+    title: chapter.decision.title,
+    summary: choice.outcomeText,
+  });
+  if (state.history.length > 30) state.history.length = 30;
+
+  return {
+    ok: true,
+    cashDelta: choice.cashDelta,
+    reputationDelta: choice.reputationDelta,
+    unlockDistrictIds: [...(choice.unlockDistrictIds ?? [])],
+    message: `${chapter.decision.title}: ${choice.outcomeText}`,
+  };
+}

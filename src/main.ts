@@ -13,6 +13,7 @@ import { gridToWorld3D } from './game/rendering/three/coords';
 import { HarareThreeScene } from './game/rendering/three/scene/harareThreeScene';
 import type { SelectionState3D } from './game/rendering/three/selection/raycastSelector';
 import type { InspectorCameraPreset } from './game/rendering/three/vehicles/vehicleInspector3d';
+import type { MetropolitanDistrictId } from './game/world/metropolitanHarare';
 import { getRouteById } from './game/routes/harareRoutes';
 import { SimulationEngine } from './game/simulation/engine';
 import type { SimSpeed } from './game/simulation/types';
@@ -70,6 +71,10 @@ declare global {
       setRouteOverlayEnabled: (enabled: boolean) => void;
       setPerfOverlayVisible: (visible: boolean) => void;
       getRenderDiagnostics: () => ReturnType<HarareThreeScene['getRenderDiagnostics']>;
+      // KE-D10 / KE-D11 Metropolitan & Story hooks
+      unlockDistrict: (districtId: MetropolitanDistrictId) => boolean;
+      makeStoryDecision: (decisionId: string, choiceId: string) => boolean;
+      dismissStoryOnboarding: () => void;
     };
   }
 }
@@ -300,6 +305,22 @@ class KombiEmpireApp {
         const muted = this.audio.toggleMuted();
         this.hud.showToast(muted ? 'Audio muted' : 'Harare soundscape enabled');
         return muted;
+      },
+      onUnlockDistrict: (districtId) => {
+        const res = this.engine.unlockDistrict(districtId);
+        if (res.ok) this.audio.playMilestone();
+        this.hud.showToast(res.ok ? res.message : (res.error ?? 'Unable to unlock district'));
+        this.forceHudUpdate();
+      },
+      onMakeStoryDecision: (decisionId, choiceId) => {
+        const res = this.engine.makeStoryDecision(decisionId, choiceId);
+        if (res.ok) this.audio.playMilestone();
+        this.hud.showToast(res.ok ? res.message : (res.error ?? 'Unable to record decision'));
+        this.forceHudUpdate();
+      },
+      onDismissOnboarding: () => {
+        this.engine.dismissStoryOnboarding();
+        this.forceHudUpdate();
       },
       onSaveGame: () => this.saveGame(true),
     });
@@ -892,6 +913,20 @@ class KombiEmpireApp {
         }
       },
       getRenderDiagnostics: () => this.threeScene.getRenderDiagnostics(),
+      unlockDistrict: (districtId) => {
+        const res = this.engine.unlockDistrict(districtId);
+        this.forceHudUpdate();
+        return res.ok;
+      },
+      makeStoryDecision: (decisionId, choiceId) => {
+        const res = this.engine.makeStoryDecision(decisionId, choiceId);
+        this.forceHudUpdate();
+        return res.ok;
+      },
+      dismissStoryOnboarding: () => {
+        this.engine.dismissStoryOnboarding();
+        this.forceHudUpdate();
+      },
     };
   }
 

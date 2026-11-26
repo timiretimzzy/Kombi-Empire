@@ -92,6 +92,25 @@ import {
   type ProgressionState,
 } from '../progression/progressionEngine';
 import {
+  cloneStoryState,
+  createInitialStoryState,
+  evaluateStoryProgress,
+  resolveStoryDecision,
+  type StoryChoiceActionResult,
+} from '../story/storyEngine';
+import type { StoryObjectiveStatus, StoryState } from '../story/types';
+import {
+  cloneMetropolitanWorldState,
+  computeOffscreenLegDistanceKm,
+  createInitialMetropolitanWorldState,
+  getDistrictById,
+  isDistrictUnlocked,
+  unlockMetropolitanDistrict,
+  type DistrictUnlockResult,
+  type MetropolitanDistrictId,
+  type MetropolitanWorldState,
+} from '../world/metropolitanHarare';
+import {
   getRouteById,
   HARARE_ROUTES,
   resolveRouteDirectionalPath,
@@ -225,6 +244,12 @@ export interface SimulationSnapshot {
   };
   /** KE-D7 entrepreneurial tiers, unlocks & empire milestones */
   progression: ProgressionState;
+  /** KE-D10 Greater Harare 16-district metropolitan world & off-screen transit counters */
+  metropolitanWorld: MetropolitanWorldState;
+  /** KE-D11 6-month story progression, 8 characters, relationships & onboarding */
+  storyState: StoryState;
+  activeStoryObjectives: StoryObjectiveStatus[];
+  storyDecisionPending: boolean;
   placedStructures: PlacedStructure[];
   constructionBonuses: ConstructionAggregateBonuses;
   pedestrians: PedestrianAgent[];
@@ -257,6 +282,8 @@ export class SimulationEngine {
   private competitorState: CompetitorMarketState;
   private eventState: EventSystemState;
   private progression: ProgressionState;
+  private metropolitanWorld: MetropolitanWorldState;
+  private storyState: StoryState;
   private placedStructures: PlacedStructure[];
   private pedestrians: PedestrianAgent[];
   private notifications: SimNotification[];
@@ -289,6 +316,8 @@ export class SimulationEngine {
       options?.seed ? options.seed + 707 : 20260707
     );
     this.progression = createInitialProgressionState();
+    this.metropolitanWorld = createInitialMetropolitanWorldState();
+    this.storyState = createInitialStoryState();
     this.routeStates = createInitialRouteStates(options?.starterOwnedRouteIds);
     this.fleet = createInitialFleet();
     this.placedStructures = [];
@@ -526,6 +555,91 @@ export class SimulationEngine {
     return cloneProgressionState(this.progression);
   }
 
+  public getMetropolitanWorld(): MetropolitanWorldState {
+    return cloneMetropolitanWorldState(this.metropolitanWorld);
+  }
+
+  public getStoryState(): StoryState {
+    return cloneStoryState(this.storyState);
+  }
+
+  public dismissStoryOnboarding(): void {
+    this.storyState.onboardingDismissed = true;
+  }
+
+  public unlockDistrict(districtId: MetropolitanDistrictId): DistrictUnlockResult {
+    const res = unlockMetropolitanDistrict({
+      state: this.metropolitanWorld,
+      districtId,
+      availableCash: this.company.finances.cash,
+      reputation: this.company.reputation,
+      currentChapter: this.storyState.currentChapterNumber,
+    });
+    if (!res.ok) return res;
+
+    if (res.cost > 0) {
+      this.applyCashChange('route_license', -res.cost, res.message, districtId);
+    }
+    this.company.reputation = Math.min(100, roundCurrency(this.company.reputation + 1.5));
+    this.pushNotification('progression', res.message);
+    this.evaluateEmpireProgression();
+    return res;
+  }
+
+  public makeStoryDecision(
+    decisionId: string,
+    choiceId: string
+  ): StoryChoiceActionResult {
+    const res = resolveStoryDecision({
+      state: this.storyState,
+      decisionId,
+      choiceId,
+      availableCash: this.company.finances.cash,
+      currentDay: this.clock.getDay(),
+    });
+    if (!res.ok) return res;
+
+    if (res.cashDelta !== 0) {
+      this.applyCashChange('progression_reward', res.cashDelta, res.message, decisionId);
+    }
+    if (res.reputationDelta !== 0) {
+      this.company.reputation = Math.max(
+        10,
+        Math.min(100, roundCurrency(this.company.reputation + res.reputationDelta))
+      );
+    }
+    for (const dId of res.unlockDistrictIds) {
+      unlockMetropolitanDistrict({
+        state: this.metropolitanWorld,
+        districtId: dId,
+        availableCash: this.company.finances.cash,
+        reputation: this.company.reputation,
+        currentChapter: this.storyState.currentChapterNumber,
+        bypassCostAndChecks: true,
+      });
+    }
+    this.pushNotification('progression', res.message);
+    this.evaluateEmpireProgression();
+    return res;
+  }
+
+  private buildStoryMetrics() {
+    return {
+      journeysCompleted: this.passengerState.accounting.totalCompleted,
+      routesOwned: this.routeStates.filter((r) => r.owned).length,
+      fleetCount: this.fleet.length,
+      reputation: this.company.reputation,
+      rankLevel: this.rank.level,
+      operationalStructures: this.placedStructures.filter((s) => s.state === 'operational')
+        .length,
+      mechanicCount: this.employees.filter((e) => e.role === 'mechanic').length,
+      staffCount: this.employees.length,
+      offscreenTripsCompleted: this.metropolitanWorld.totalOffscreenTripsCompleted,
+      districtsUnlocked: this.metropolitanWorld.unlockedDistrictIds.length,
+      currentDay: this.clock.getDay(),
+    };
+  }
+
   public evaluateEmpireProgression(): void {
     const res = evaluateProgression({
       state: this.progression,
@@ -576,6 +690,38 @@ export class SimulationEngine {
       this.pushNotification(
         'progression',
         `Milestone Complete: ${ms.title} (+US$${ms.rewardCash}, +${ms.rewardReputation} Rep)!`
+      );
+    }
+
+    // Track B + C: Evaluate 6-Month Story Chapter completion & physical Greater Harare district unlocks
+    const storyEval = evaluateStoryProgress(this.storyState, this.buildStoryMetrics());
+    if (storyEval.chapterCompleted) {
+      if (storyEval.cashReward > 0) {
+        this.applyCashChange(
+          'progression_reward',
+          storyEval.cashReward,
+          `Story Ch.${storyEval.chapterCompleted.chapterNumber} complete: ${storyEval.chapterCompleted.title}`
+        );
+      }
+      if (storyEval.reputationReward > 0) {
+        this.company.reputation = Math.min(
+          100,
+          roundCurrency(this.company.reputation + storyEval.reputationReward)
+        );
+      }
+      for (const distId of storyEval.unlockDistrictIds) {
+        unlockMetropolitanDistrict({
+          state: this.metropolitanWorld,
+          districtId: distId,
+          availableCash: this.company.finances.cash,
+          reputation: this.company.reputation,
+          currentChapter: this.storyState.currentChapterNumber,
+          bypassCostAndChecks: true,
+        });
+      }
+      this.pushNotification(
+        'progression',
+        `Story Chapter ${storyEval.chapterCompleted.chapterNumber} Complete: ${storyEval.chapterCompleted.completionSummary}`
       );
     }
   }
@@ -931,6 +1077,17 @@ export class SimulationEngine {
   // =========================================================================
 
   public acquireRoute(routeId: string): RouteActionResult<{ route: RouteDefinition }> {
+    const targetRoute = getRouteById(routeId);
+    if (targetRoute && !isDistrictUnlocked(this.metropolitanWorld, targetRoute.district)) {
+      const dist = getDistrictById(targetRoute.district);
+      return {
+        ok: false,
+        cost: 0,
+        message: '',
+        error: `Unlock ${dist?.name ?? targetRoute.district} district on the Greater Harare Map (Chapter ${dist?.minChapter ?? 2}+) before licensing this route.`,
+      };
+    }
+
     const res = attemptAcquireRoute({
       routeId,
       routeStates: this.routeStates,
@@ -976,6 +1133,18 @@ export class SimulationEngine {
     // Preserve 100% passenger conservation: return any boarding/onboard passengers from previous assignment to their origin queue!
     if (prevRoute !== routeId || countManifestBoarding(vehicle.manifest) > 0 || countManifestOnboard(vehicle.manifest) > 0) {
       returnVehiclePassengersToOriginQueues(this.passengerState, vehicle);
+    }
+    const newRoute = getRouteById(routeId);
+    if (newRoute) {
+      vehicle.metropolitan = {
+        simTier: 'local_3d',
+        offscreenLegDistanceKm: computeOffscreenLegDistanceKm(newRoute.distanceKm),
+        offscreenProgressKm: 0,
+        etaSimMinutes: 0,
+        currentDistrictId: 'cbd',
+        currentLocationLabel: 'Harare CBD Central Rank',
+        corridorProgress01: 0,
+      };
     }
 
     for (const bay of this.rank.bays) {
@@ -1044,6 +1213,10 @@ export class SimulationEngine {
     const returned = returnVehiclePassengersToOriginQueues(this.passengerState, vehicle);
     vehicle.status = 'broken_down';
     vehicle.awaitingDispatch = false;
+    if (vehicle.metropolitan) {
+      vehicle.metropolitan.simTier = 'local_3d';
+      vehicle.metropolitan.etaSimMinutes = 0;
+    }
     vehicle.condition = Math.max(15, roundCurrency(vehicle.condition - 12));
     for (const bay of this.rank.bays) {
       if (bay.occupiedByVehicleId === vehicleId) {
@@ -1468,6 +1641,7 @@ export class SimulationEngine {
         installedComponents: { ...v.installedComponents },
         ownedComponentIds: [...v.ownedComponentIds],
         manifest: cloneManifest(v.manifest),
+        metropolitan: v.metropolitan ? { ...v.metropolitan } : undefined,
       })),
       routes: HARARE_ROUTES,
       routeStates: this.routeStates.map((rs) => ({ ...rs })),
@@ -1506,6 +1680,18 @@ export class SimulationEngine {
       eventState: cloneEventSystemState(this.eventState),
       reputationBreakdown: this.computeReputationBreakdown(),
       progression: cloneProgressionState(this.progression),
+      metropolitanWorld: cloneMetropolitanWorldState(this.metropolitanWorld),
+      storyState: cloneStoryState(this.storyState),
+      ...(() => {
+        const preview = evaluateStoryProgress(
+          cloneStoryState(this.storyState),
+          this.buildStoryMetrics()
+        );
+        return {
+          activeStoryObjectives: preview.objectiveStatuses,
+          storyDecisionPending: preview.decisionPending,
+        };
+      })(),
       placedStructures: this.placedStructures.map((s) => ({ ...s })),
       constructionBonuses: this.getConstructionBonuses(),
       pedestrians: this.pedestrians,
@@ -1533,6 +1719,8 @@ export class SimulationEngine {
     competitorState?: CompetitorMarketState;
     eventState?: EventSystemState;
     progression?: ProgressionState;
+    metropolitanWorld?: MetropolitanWorldState;
+    storyState?: StoryState;
     placedStructures: PlacedStructure[];
     notifications: SimNotification[];
     passengerState?: PassengerSimulationState;
@@ -1560,6 +1748,7 @@ export class SimulationEngine {
       awaitingDispatch: Boolean(v.awaitingDispatch),
       currentRoadName: v.currentRoadName ?? 'Harare Arterial',
       manifest: v.manifest ? cloneManifest(v.manifest) : createEmptyManifest(),
+      metropolitan: v.metropolitan ? { ...v.metropolitan } : undefined,
     }));
     this.employees = payload.employees.map((e) => ({
       ...e,
@@ -1595,6 +1784,12 @@ export class SimulationEngine {
     this.progression = payload.progression
       ? cloneProgressionState(payload.progression)
       : createInitialProgressionState();
+    this.metropolitanWorld = payload.metropolitanWorld
+      ? cloneMetropolitanWorldState(payload.metropolitanWorld)
+      : createInitialMetropolitanWorldState();
+    this.storyState = payload.storyState
+      ? cloneStoryState(payload.storyState)
+      : createInitialStoryState();
     this.company.tierTitle = getTierSpecById(this.progression.currentTierId).title;
     evaluateCorridorMarkets({
       state: this.competitorState,
@@ -1733,9 +1928,8 @@ export class SimulationEngine {
       }
     }
 
-    // 2. Sync CBD bay counters & recompute live deterministic road-network congestion
+    // 2. Sync CBD bay counters before vehicle dispatch
     this.syncRankBayCountersFromQueues();
-    this.congestion = this.recomputeCongestion();
 
     // 2b. Advance KE-D4 staff shift schedules, fatigue, overtime & condition-driven incidents
     const staffTick = tickStaffOperations({
@@ -1751,7 +1945,15 @@ export class SimulationEngine {
       this.pushNotification('staff', `${inc.title}: ${inc.employeeName} — open Staff tab to resolve.`);
     }
 
-    // 3. Advance every active kombi (boarding, congested transit, alighting, turnaround & return legs)
+    // 3. Advance every active kombi (O(V) indexed crew lookup for 100-vehicle city-scale performance)
+    const employeeById = new Map<string, Employee>();
+    const activeMechanics: Employee[] = [];
+    for (const e of this.employees) {
+      employeeById.set(e.id, e);
+      if (e.role === 'mechanic' && e.status !== 'suspended' && e.status !== 'off_shift') {
+        activeMechanics.push(e);
+      }
+    }
     const baseBoardingMult =
       (this.rank.boardingSpeedMultiplier + bonuses.extraBoardingSpeed) *
       eventMods.boardingSpeedMultiplier;
@@ -1762,11 +1964,13 @@ export class SimulationEngine {
         baseBoardingMult,
         period,
         eventMods.trafficSpeedMultiplier,
-        eventMods.disruptedSegmentIds
+        eventMods.disruptedSegmentIds,
+        employeeById,
+        activeMechanics
       );
     }
 
-    // 4. Refresh CBD bay counters, congestion & KE-D7 progression milestones
+    // 4. Refresh CBD bay counters, congestion & KE-D7/KE-D11 progression milestones
     this.syncRankBayCountersFromQueues();
     this.congestion = this.recomputeCongestion();
     this.evaluateEmpireProgression();
@@ -1778,7 +1982,9 @@ export class SimulationEngine {
     baseBoardingMult: number,
     period: ReturnType<GameClock['getTimePeriod']>,
     eventSpeedMult: number = 1.0,
-    disruptedSegmentIds: readonly string[] = []
+    disruptedSegmentIds: readonly string[] = [],
+    employeeById?: ReadonlyMap<string, Employee>,
+    activeMechanicsOverride?: readonly Employee[]
   ): void {
     const route = getRouteById(vehicle.assignedRouteId);
     if (!route) return;
@@ -1789,8 +1995,26 @@ export class SimulationEngine {
       vehicle,
       employees: this.employees,
       period,
+      employeeById,
+      activeMechanicsOverride,
     });
     const effectiveBoardingMult = baseBoardingMult * crew.boardingSpeedMultiplier;
+
+    const offscreenKm = computeOffscreenLegDistanceKm(route.distanceKm);
+    const distMeta = getDistrictById(route.district);
+    if (!vehicle.metropolitan || vehicle.metropolitan.offscreenLegDistanceKm !== offscreenKm) {
+      vehicle.metropolitan = {
+        simTier: 'local_3d',
+        offscreenLegDistanceKm: offscreenKm,
+        offscreenProgressKm: 0,
+        etaSimMinutes: 0,
+        currentDistrictId: vehicle.routeDirection === 'return' ? route.district : 'cbd',
+        currentLocationLabel:
+          vehicle.routeDirection === 'return' ? route.destinationName : 'Harare CBD Central Rank',
+        corridorProgress01: vehicle.routeDirection === 'return' ? 1 : 0,
+      };
+    }
+    const metro = vehicle.metropolitan;
 
     const bay =
       vehicle.routeDirection === 'outbound'
@@ -1847,6 +2071,22 @@ export class SimulationEngine {
         }
         if (vehicle.routeDirection === 'outbound') {
           this.rank.dailyDepartures += 1;
+          metro.simTier = 'local_3d';
+          metro.offscreenProgressKm = 0;
+          metro.corridorProgress01 = 0;
+          metro.currentDistrictId = 'cbd';
+          metro.currentLocationLabel = 'Departing Harare CBD';
+        } else if (offscreenKm > 0) {
+          // Outer metropolitan suburban terminal: return leg begins off-screen on the Greater Harare highway!
+          metro.simTier = 'offscreen_corridor';
+          metro.offscreenProgressKm = 0;
+          metro.corridorProgress01 = 1;
+          metro.currentDistrictId = route.district;
+          metro.currentLocationLabel = `${distMeta?.arterialHighway ?? 'Harare Highway'} → CBD`;
+        } else {
+          metro.simTier = 'local_3d';
+          metro.offscreenProgressKm = 0;
+          metro.corridorProgress01 = 1;
         }
 
         const originLabel =
@@ -1901,8 +2141,17 @@ export class SimulationEngine {
         const retPath = resolveRouteDirectionalPath(route, 'return', this.roadGraph);
         if (retPath.reachable && retPath.polyline.length >= 2) {
           vehicle.position = { ...retPath.polyline[0] };
-          vehicle.currentRoadName = retPath.edges[0]?.roadName ?? route.destinationName;
+          vehicle.currentRoadName =
+            offscreenKm > 0
+              ? `${route.destinationName} (Outer Terminal)`
+              : (retPath.edges[0]?.roadName ?? route.destinationName);
         }
+        metro.simTier = offscreenKm > 0 ? 'offscreen_corridor' : 'local_3d';
+        metro.offscreenProgressKm = 0;
+        metro.etaSimMinutes = 0;
+        metro.currentDistrictId = route.district;
+        metro.currentLocationLabel = route.destinationName;
+        metro.corridorProgress01 = 1;
         this.pushNotification(
           'operations',
           `${vehicle.name} completed turnaround at ${route.destinationName} — boarding return passengers to CBD.`
@@ -1926,6 +2175,12 @@ export class SimulationEngine {
           vehicle.position = { ...outPath.polyline[0] };
         }
         vehicle.currentRoadName = 'Central Rank Apron';
+        metro.simTier = 'local_3d';
+        metro.offscreenProgressKm = 0;
+        metro.etaSimMinutes = 0;
+        metro.currentDistrictId = 'cbd';
+        metro.currentLocationLabel = 'Harare CBD Central Rank';
+        metro.corridorProgress01 = 0;
         this.pushNotification(
           'revenue',
           `${vehicle.name} completed ${route.name} round-trip (+US$${vehicle.manifest.tripRevenueEarned.toFixed(2)} leg fare).`
@@ -1934,7 +2189,7 @@ export class SimulationEngine {
       return;
     }
 
-    // --- STATE C: IN TRANSIT ALONG CONGESTED HARARE ROAD GRAPH ---
+    // --- STATE C: IN TRANSIT (3-TIER: LOCAL 3D ROAD GRAPH <-> OFF-SCREEN METROPOLITAN HIGHWAY) ---
     if (vehicle.status !== 'in_transit' || vehicle.awaitingDispatch || !crew.hasActiveDriver) {
       return;
     }
@@ -1948,11 +2203,6 @@ export class SimulationEngine {
     if (!activePath.reachable || activePath.polyline.length < 2) {
       return;
     }
-    // Clamp waypointIndex safely if an active road-disruption detour changed polyline length
-    if (vehicle.waypointIndex >= activePath.polyline.length - 1) {
-      vehicle.waypointIndex = Math.max(0, activePath.polyline.length - 2);
-      vehicle.segmentProgress = 0;
-    }
 
     // Apply live deterministic congestion + driver skill/fatigue + Harare event speed multiplier
     const segId = resolveVehicleCurrentSegmentId(vehicle, route, this.roadGraph);
@@ -1965,6 +2215,73 @@ export class SimulationEngine {
       TRANSPORT_SIM_CONFIG.congestion.minSpeedMultiplier,
       segSpeedMult * 0.65 + corridorSpeedMult * 0.35
     );
+
+    // --- TIER 3: OFF-SCREEN GREATER HARARE HIGHWAY TRANSIT ---
+    if (metro.simTier === 'offscreen_corridor' && offscreenKm > 0) {
+      const highwaySpeedKmPerSimMin =
+        0.85 *
+        (vehicle.speedTilesPerSimMin / 0.28) *
+        combinedSpeedMult *
+        crew.speedMultiplier *
+        eventSpeedMult;
+      const kmMoved = Math.max(0.05, highwaySpeedKmPerSimMin) * dtSimMinutes;
+      metro.offscreenProgressKm = Number(
+        Math.min(offscreenKm, metro.offscreenProgressKm + kmMoved).toFixed(3)
+      );
+      const remainingKm = Math.max(0, offscreenKm - metro.offscreenProgressKm);
+      const frac = metro.offscreenProgressKm / Math.max(0.1, offscreenKm);
+      metro.etaSimMinutes = Number(
+        (remainingKm / Math.max(0.2, highwaySpeedKmPerSimMin)).toFixed(1)
+      );
+      metro.corridorProgress01 =
+        vehicle.routeDirection === 'outbound'
+          ? Number((0.25 + frac * 0.75).toFixed(3))
+          : Number((1.0 - frac * 0.75).toFixed(3));
+      const hwyName = distMeta?.arterialHighway ?? 'Harare Arterial';
+      metro.currentDistrictId = route.district;
+      metro.currentLocationLabel = `${hwyName} (${remainingKm.toFixed(1)} km left)`;
+      vehicle.currentRoadName = `${hwyName} · Off-Screen (ETA ${Math.ceil(metro.etaSimMinutes)}m)`;
+
+      if (metro.offscreenProgressKm >= offscreenKm - 1e-4) {
+        this.metropolitanWorld.totalOffscreenTripsCompleted += 1;
+        this.metropolitanWorld.totalOffscreenKmLogged = roundCurrency(
+          this.metropolitanWorld.totalOffscreenKmLogged + offscreenKm
+        );
+        if (vehicle.routeDirection === 'outbound') {
+          // Arrived at real outer Greater Harare suburban terminal!
+          beginVehicleAlightingAtStop({ vehicle, stopNodeId: route.destinationNodeId });
+          vehicle.status = 'alighting';
+          vehicle.dwellTimerSimMinutes = TRANSPORT_SIM_CONFIG.terminalTurnaroundPrepSimMinutes;
+          vehicle.currentRoadName = `${route.destinationName} (Outer Terminal)`;
+          metro.etaSimMinutes = 0;
+          metro.corridorProgress01 = 1;
+        } else {
+          // Physically RE-ENTER visible 3D inner Harare at the inbound highway portal!
+          metro.simTier = 'local_3d';
+          metro.offscreenProgressKm = 0;
+          metro.etaSimMinutes = 0;
+          metro.currentDistrictId = 'cbd';
+          metro.currentLocationLabel = `Re-entering CBD from ${route.destinationName}`;
+          metro.corridorProgress01 = 0.25;
+          vehicle.waypointIndex = 0;
+          vehicle.segmentProgress = 0;
+          vehicle.position = { ...activePath.polyline[0] };
+          vehicle.currentRoadName = activePath.edges[0]?.roadName ?? 'Harare Arterial';
+          this.pushNotification(
+            'operations',
+            `${vehicle.name} re-entered inner Harare from ${route.destinationName} heading to Central Rank.`
+          );
+        }
+      }
+      return;
+    }
+
+    // --- TIER 1: LOCAL 3D ROAD-GRAPH TRAVERSAL ---
+    if (vehicle.waypointIndex >= activePath.polyline.length - 1) {
+      vehicle.waypointIndex = Math.max(0, activePath.polyline.length - 2);
+      vehicle.segmentProgress = 0;
+    }
+
     const effectiveSpeed =
       vehicle.speedTilesPerSimMin *
       TRANSPORT_SIM_CONFIG.roadSpeedScale *
@@ -1985,16 +2302,42 @@ export class SimulationEngine {
     vehicle.headingAngleRad = step.headingAngleRad;
     vehicle.waypointIndex = step.waypointIndex;
     vehicle.segmentProgress = step.segmentProgress;
+    const localFrac = step.waypointIndex / Math.max(1, activePath.polyline.length - 1);
     if (activePath.edges.length > 0) {
-      const ratio = step.waypointIndex / Math.max(1, activePath.polyline.length - 1);
       const edgeIdx = Math.min(
         activePath.edges.length - 1,
-        Math.floor(ratio * activePath.edges.length)
+        Math.floor(localFrac * activePath.edges.length)
       );
       vehicle.currentRoadName = activePath.edges[edgeIdx].roadName;
     }
+    metro.corridorProgress01 =
+      offscreenKm > 0
+        ? vehicle.routeDirection === 'outbound'
+          ? Number((localFrac * 0.25).toFixed(3))
+          : Number((0.25 * (1 - localFrac)).toFixed(3))
+        : vehicle.routeDirection === 'outbound'
+          ? Number(localFrac.toFixed(3))
+          : Number((1 - localFrac).toFixed(3));
+    metro.currentDistrictId = 'cbd';
+    metro.currentLocationLabel = vehicle.currentRoadName;
 
     if (step.reachedDestination) {
+      if (vehicle.routeDirection === 'outbound' && offscreenKm > 0) {
+        // Physically EXIT visible 3D inner Harare onto Greater Harare arterial highway!
+        metro.simTier = 'offscreen_corridor';
+        metro.offscreenProgressKm = 0;
+        metro.corridorProgress01 = 0.25;
+        metro.currentDistrictId = route.district;
+        const hwyName = distMeta?.arterialHighway ?? 'Harare Arterial';
+        metro.currentLocationLabel = `${hwyName} → ${route.destinationName}`;
+        vehicle.currentRoadName = `${hwyName} · Off-Screen`;
+        this.pushNotification(
+          'operations',
+          `${vehicle.name} exited inner Harare onto ${hwyName} bound for ${route.destinationName} (${offscreenKm.toFixed(1)} km off-screen).`
+        );
+        return;
+      }
+
       const stopNodeId =
         vehicle.routeDirection === 'outbound'
           ? route.destinationNodeId

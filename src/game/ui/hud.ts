@@ -40,14 +40,40 @@ import {
   getRouteById,
   resolveRouteDirectionalPath,
 } from '../routes/harareRoutes';
+import { getChapterByNumber } from '../story/chapters';
+import {
+  getCharacterById,
+  getRelationshipStandingLabel,
+  HARARE_STORY_CAST,
+} from '../story/characters';
+import {
+  computeOffscreenLegDistanceKm,
+  getDistrictById,
+  GREATER_HARARE_DISTRICTS,
+  isDistrictUnlocked,
+  type MetropolitanDistrictId,
+} from '../world/metropolitanHarare';
 import { getVehicleArchetype } from '../vehicles/catalog';
 import { getComponentById } from '../vehicles/components';
 import { ICONS } from './icons';
 
-export type NavTab = 'city' | 'fleet' | 'routes' | 'staff' | 'market' | 'empire' | 'rank' | 'finance' | 'build';
+export type NavTab =
+  | 'city'
+  | 'story'
+  | 'fleet'
+  | 'routes'
+  | 'staff'
+  | 'market'
+  | 'empire'
+  | 'rank'
+  | 'finance'
+  | 'build';
 export type StaffSubTab = 'roster' | 'recruit' | 'incidents';
 export type FinanceSubTab = 'overview' | 'ledger' | 'loans' | 'saves';
 export type MarketSubTab = 'rivals' | 'events' | 'reputation';
+export type RoutesSubTab = 'corridors' | 'map';
+export type FleetFilter = 'all' | 'local' | 'offscreen' | 'alerts';
+export type StorySubTab = 'chapter' | 'cast' | 'chronicle';
 
 export interface ActiveBuildBannerState {
   active: boolean;
@@ -96,6 +122,9 @@ export interface HudCallbacks {
   onRefreshSaveSlots: () => Promise<void>;
   onRespondToEvent: (optionId: string) => void;
   onToggleAudioMute: () => boolean;
+  onUnlockDistrict: (districtId: MetropolitanDistrictId) => void;
+  onMakeStoryDecision: (decisionId: string, choiceId: string) => void;
+  onDismissOnboarding: () => void;
   onSaveGame: () => Promise<void>;
 }
 
@@ -106,6 +135,10 @@ export class GameHud {
   private activeStaffSubTab: StaffSubTab = 'roster';
   private activeFinanceSubTab: FinanceSubTab = 'overview';
   private activeMarketSubTab: MarketSubTab = 'rivals';
+  private activeRoutesSubTab: RoutesSubTab = 'corridors';
+  private activeFleetFilter: FleetFilter = 'all';
+  private activeStorySubTab: StorySubTab = 'chapter';
+  private selectedDistrictId: MetropolitanDistrictId = 'southerton';
   private saveSlots: SaveSlotSummary[] = [];
   private followingVehicleId: string | null = null;
   private routeOverlayEnabled = true;
@@ -132,6 +165,7 @@ export class GameHud {
   private drawerEl!: HTMLElement;
   private inspectorEl!: HTMLElement;
   private buildBannerEl!: HTMLElement;
+  private storyPillEl!: HTMLElement;
   private navButtons!: Map<NavTab, HTMLButtonElement>;
   private saveStatusEl!: HTMLElement;
   private perfOverlayEl!: HTMLElement;
@@ -139,6 +173,7 @@ export class GameHud {
 
   private lastDrawerKey = '';
   private lastInspectorKey = '';
+  private lastStoryPillKey = '';
   private lastPausedState: boolean | null = null;
   private lastCashWhole: number | null = null;
 
@@ -332,6 +367,7 @@ export class GameHud {
       </header>
 
       <div class="build-mode-banner hidden" id="hud-build-banner" data-testid="hud-build-banner"></div>
+      <div class="hud-story-pill hidden" id="hud-story-pill" data-testid="hud-story-pill"></div>
       <div class="save-toast" id="hud-save-toast" role="status" aria-live="polite"></div>
 
       <aside class="hud-nav-rail" aria-label="Management Navigation">
@@ -339,7 +375,12 @@ export class GameHud {
           <span class="nav-icon">${ICONS.city}</span>
           <span class="nav-label">City</span>
         </button>
-        <button class="nav-btn" data-tab="fleet" title="Fleet & Kombis" data-testid="nav-fleet">
+        <button class="nav-btn" data-tab="story" title="Six-Month Harare Story &amp; Cast" data-testid="nav-story">
+          <span class="nav-icon">${ICONS.story}</span>
+          <span class="nav-label">Story</span>
+          <span class="nav-alert-badge hidden" id="nav-story-badge" data-testid="nav-story-badge">!</span>
+        </button>
+        <button class="nav-btn" data-tab="fleet" title="Fleet &amp; Kombis" data-testid="nav-fleet">
           <span class="nav-icon">${ICONS.kombi}</span>
           <span class="nav-label">Fleet</span>
         </button>
@@ -428,6 +469,7 @@ export class GameHud {
     this.drawerEl = this.root.querySelector('#hud-drawer')!;
     this.inspectorEl = this.root.querySelector('#hud-inspector')!;
     this.buildBannerEl = this.root.querySelector('#hud-build-banner')!;
+    this.storyPillEl = this.root.querySelector('#hud-story-pill')!;
     this.saveStatusEl = this.root.querySelector('#hud-save-toast')!;
     this.perfOverlayEl = this.root.querySelector('#hud-perf-overlay')!;
 
@@ -577,8 +619,87 @@ export class GameHud {
       marketBadgeEl.classList.toggle('hidden', !hasUnansweredEvent);
     }
 
+    const storyBadgeEl = this.root.querySelector('#nav-story-badge');
+    if (storyBadgeEl) {
+      storyBadgeEl.classList.toggle('hidden', !snapshot.storyDecisionPending);
+    }
+
+    this.renderStoryPillIfNeeded(snapshot, selection);
     this.renderDrawerIfNeeded(snapshot, selection);
     this.renderInspectorIfNeeded(snapshot, selection);
+  }
+
+  public openStoryDrawer(subTab: StorySubTab = 'chapter'): void {
+    this.activeTab = 'story';
+    this.activeStorySubTab = subTab;
+    this.lastDrawerKey = '';
+    this.drawerEl.classList.remove('hidden');
+    this.updateNavStyles();
+  }
+
+  public openMetroMapDrawer(districtId?: MetropolitanDistrictId): void {
+    this.activeTab = 'routes';
+    this.activeRoutesSubTab = 'map';
+    if (districtId) this.selectedDistrictId = districtId;
+    this.lastDrawerKey = '';
+    this.drawerEl.classList.remove('hidden');
+    this.updateNavStyles();
+  }
+
+  private renderStoryPillIfNeeded(
+    snapshot: SimulationSnapshot,
+    selection: SelectionState
+  ): void {
+    const story = snapshot.storyState;
+    const hideForOverlay =
+      this.activeTab !== 'city' ||
+      this.buildBannerState.active ||
+      story.onboardingDismissed ||
+      story.storyCompleted ||
+      (window.innerWidth <= 860 && Boolean(selection.kind));
+
+    if (hideForOverlay) {
+      if (!this.storyPillEl.classList.contains('hidden')) {
+        this.storyPillEl.classList.add('hidden');
+      }
+      this.lastStoryPillKey = 'hidden';
+      return;
+    }
+
+    const chapter = getChapterByNumber(story.currentChapterNumber);
+    const nextObj = snapshot.activeStoryObjectives.find((o) => !o.completed);
+    const key = `${chapter.chapterNumber}|${snapshot.storyDecisionPending ? 1 : 0}|${nextObj ? `${nextObj.id}:${nextObj.current}/${nextObj.target}` : 'done'}`;
+    if (key === this.lastStoryPillKey) return;
+    this.lastStoryPillKey = key;
+
+    const speaker = getCharacterById(chapter.leadSpeakerId);
+    const summaryText = snapshot.storyDecisionPending
+      ? `${speaker.name}: Decision ready`
+      : nextObj
+        ? `${nextObj.label} (${nextObj.current}/${nextObj.target})`
+        : 'All chapter goals ready';
+
+    this.storyPillEl.classList.remove('hidden');
+    this.storyPillEl.innerHTML = `
+      <span class="story-pill-avatar" style="background:${speaker.accentColor}">${speaker.monogram}</span>
+      <button class="story-pill-main" id="btn-story-pill-open" data-testid="btn-story-pill-open">
+        <span class="story-pill-kicker">${chapter.monthLabel} · Ch.${chapter.chapterNumber} ${chapter.title}</span>
+        <strong class="story-pill-task">${summaryText}</strong>
+      </button>
+      <button class="story-pill-close" id="btn-story-pill-dismiss" data-testid="btn-story-pill-dismiss" title="Dismiss Guide" aria-label="Dismiss Guide">×</button>
+    `;
+
+    this.storyPillEl
+      .querySelector('#btn-story-pill-open')
+      ?.addEventListener('click', () => {
+        this.openStoryDrawer('chapter');
+        this.renderDrawerIfNeeded(snapshot, selection);
+      });
+    this.storyPillEl
+      .querySelector('#btn-story-pill-dismiss')
+      ?.addEventListener('click', () => {
+        this.callbacks.onDismissOnboarding();
+      });
   }
 
   public openStaffDrawer(subTab: StaffSubTab = 'roster'): void {
@@ -606,27 +727,43 @@ export class GameHud {
     }
 
     let key = `${this.activeTab}|`;
-    if (this.activeTab === 'fleet') {
+    if (this.activeTab === 'story') {
+      const st = snapshot.storyState;
       key +=
-        `${selection.kind}:${selection.id}|` +
+        `${this.activeStorySubTab}|${st.currentChapterNumber}|${st.storyCompleted ? 1 : 0}|` +
+        `${st.resolvedDecisionIds.length}|${st.history.length}|${Math.floor(snapshot.company.finances.cash / 20)}|` +
+        snapshot.activeStoryObjectives.map((o) => `${o.id}:${o.current}`).join(',');
+    } else if (this.activeTab === 'fleet') {
+      key +=
+        `${this.activeFleetFilter}|${selection.kind}:${selection.id}|` +
         snapshot.fleet
           .map(
             (v) =>
-              `${v.id}:${v.assignedRouteId}:${v.status}:${v.awaitingDispatch ? 1 : 0}:${v.passengersOnBoard}:${Math.floor(v.revenueToday)}`
+              `${v.id}:${v.assignedRouteId}:${v.status}:${v.awaitingDispatch ? 1 : 0}:${v.passengersOnBoard}:${Math.floor(v.revenueToday)}:${v.metropolitan?.simTier ?? 'local_3d'}:${Math.round(v.metropolitan?.etaSimMinutes ?? 0)}`
           )
           .join(',');
     } else if (this.activeTab === 'build') {
       key += `${Math.floor(snapshot.company.finances.cash / 50)}|${snapshot.placedStructures.length}|${this.buildBannerState.definitionId ?? ''}`;
     } else if (this.activeTab === 'routes') {
+      const metro = snapshot.metropolitanWorld;
       key +=
-        `${selection.kind}:${selection.id}|${this.routeOverlayEnabled}|` +
+        `${this.activeRoutesSubTab}|${this.selectedDistrictId}|${selection.kind}:${selection.id}|${this.routeOverlayEnabled}|` +
+        `${metro.unlockedDistrictIds.length}:${metro.totalOffscreenTripsCompleted}:${Math.floor(metro.totalOffscreenKmLogged)}|` +
         `${snapshot.cityTransportStats.totalWaitingPassengers}:${snapshot.cityTransportStats.totalCompletedJourneys}:${snapshot.cityTransportStats.cityCongestionSeverity}|` +
-        snapshot.routeStates
-          .map(
-            (r) =>
-              `${r.routeId}:${r.owned ? 1 : 0}:${r.currentFare.toFixed(2)}:${r.tripsCompleted}:${r.passengersServedToday}`
-          )
-          .join(',');
+        (this.activeRoutesSubTab === 'map'
+          ? `${Math.floor(snapshot.company.finances.cash / 50)}|` +
+            snapshot.fleet
+              .map(
+                (v) =>
+                  `${v.id}:${v.assignedRouteId}:${v.metropolitan?.simTier ?? 'local'}:${Math.round((v.metropolitan?.corridorProgress01 ?? 0) * 20)}`
+              )
+              .join(',')
+          : snapshot.routeStates
+              .map(
+                (r) =>
+                  `${r.routeId}:${r.owned ? 1 : 0}:${r.currentFare.toFixed(2)}:${r.tripsCompleted}:${r.passengersServedToday}`
+              )
+              .join(','));
     } else if (this.activeTab === 'staff') {
       key +=
         `${this.activeStaffSubTab}|${Math.floor(snapshot.company.finances.cash / 20)}|` +
@@ -667,12 +804,237 @@ export class GameHud {
     this.lastDrawerKey = key;
     this.drawerEl.classList.remove('hidden');
 
-    if (this.activeTab === 'fleet') {
+    if (this.activeTab === 'story') {
+      const st = snapshot.storyState;
+      const chapter = getChapterByNumber(st.currentChapterNumber);
+      const speaker = getCharacterById(chapter.leadSpeakerId);
+      const decisionSpeaker = getCharacterById(chapter.decision.speakerId);
+      const decisionResolved = st.resolvedDecisionIds.includes(chapter.decision.id);
+      const cash = snapshot.company.finances.cash;
+
+      this.drawerEl.innerHTML = `
+        <div class="panel-header">
+          <div>
+            <h3>Harare Story &amp; Cast</h3>
+            <span class="panel-sub">${st.storyCompleted ? '6-Month Campaign Complete · Endless Metro' : `${chapter.monthLabel} · Ch.${chapter.chapterNumber}/6 · ${chapter.title}`}</span>
+          </div>
+          <button class="close-btn" data-close-drawer aria-label="Close">×</button>
+        </div>
+        <div class="panel-body">
+          <div class="drawer-subtabs" role="tablist">
+            <button class="subtab-btn ${this.activeStorySubTab === 'chapter' ? 'active' : ''}" data-story-subtab="chapter" data-testid="story-subtab-chapter">
+              Chapter ${chapter.chapterNumber}
+            </button>
+            <button class="subtab-btn ${this.activeStorySubTab === 'cast' ? 'active' : ''}" data-story-subtab="cast" data-testid="story-subtab-cast">
+              Cast (8)
+            </button>
+            <button class="subtab-btn ${this.activeStorySubTab === 'chronicle' ? 'active' : ''}" data-story-subtab="chronicle" data-testid="story-subtab-chronicle">
+              Chronicle
+            </button>
+          </div>
+
+          ${
+            this.activeStorySubTab === 'chapter'
+              ? `
+                <div class="story-panel" data-testid="story-chapter-panel">
+                  <div class="story-chapter-banner">
+                    <span class="story-avatar-lg" style="background:${speaker.accentColor}">${speaker.monogram}</span>
+                    <div class="story-chapter-head-text">
+                      <span class="story-kicker">${chapter.monthLabel} · ${chapter.subtitle}</span>
+                      <strong>${chapter.title}</strong>
+                      <small>${speaker.name} · ${speaker.roleTitle}</small>
+                    </div>
+                  </div>
+                  <p class="story-brief-text">"${chapter.openingBrief}"</p>
+                  <div class="story-tip-box">
+                    <strong>Harare Ops Guide:</strong> ${chapter.onboardingTip}
+                  </div>
+
+                  <div class="staff-card ${decisionResolved ? '' : 'incident-open'}" data-testid="story-decision-card">
+                    <div class="staff-card-head">
+                      <div class="story-inline-speaker">
+                        <span class="story-avatar-sm" style="background:${decisionSpeaker.accentColor}">${decisionSpeaker.monogram}</span>
+                        <strong>${chapter.decision.title}</strong>
+                      </div>
+                      <span class="status-pill ${decisionResolved ? 'status-boarding' : 'status-staff-fatigued'}">
+                        ${decisionResolved ? 'Decided' : 'Decision Needed'}
+                      </span>
+                    </div>
+                    <p class="route-desc">"${chapter.decision.dialogue}"</p>
+                    ${
+                      decisionResolved
+                        ? `<p class="staff-depot-note">Decision recorded in your Harare company chronicle.</p>`
+                        : `<div class="inspector-actions-stack">
+                            ${chapter.decision.choices
+                              .map((choice) => {
+                                const cantAfford =
+                                  choice.cashDelta < 0 && cash < Math.abs(choice.cashDelta);
+                                return `
+                                  <button class="story-choice-btn"
+                                    data-story-decision="${chapter.decision.id}"
+                                    data-story-choice="${choice.id}"
+                                    data-testid="story-choice-${choice.id}"
+                                    ${cantAfford ? 'disabled' : ''}>
+                                    <strong>${choice.label}</strong>
+                                    <span>${choice.tradeoffHint}</span>
+                                  </button>
+                                `;
+                              })
+                              .join('')}
+                          </div>`
+                    }
+                  </div>
+
+                  <div class="staff-resolved-section" data-testid="story-objectives-list">
+                    <h4>Chapter ${chapter.chapterNumber} Objectives</h4>
+                    ${snapshot.activeStoryObjectives
+                      .map((obj) => {
+                        const pct = Math.min(100, Math.round((obj.current / Math.max(1, obj.target)) * 100));
+                        return `
+                          <div class="story-obj-row ${obj.completed ? 'is-done' : ''}" data-testid="story-obj-${obj.id}">
+                            <div class="story-obj-top">
+                              <span>${obj.completed ? '✓ ' : ''}${obj.label}</span>
+                              <strong>${obj.current} / ${obj.target}</strong>
+                            </div>
+                            <div class="meter-track"><div class="meter-fill ${obj.completed ? 'fill-green' : 'fill-ochre'}" style="width:${pct}%"></div></div>
+                          </div>
+                        `;
+                      })
+                      .join('')}
+                  </div>
+
+                  <div class="story-reward-footer">
+                    <span>Chapter Reward: <b>+US$${chapter.rewardCash.toLocaleString()}</b> · <b>+${chapter.rewardReputation} Rep</b></span>
+                    ${
+                      chapter.unlockDistrictIds.length > 0
+                        ? `<span>Unlocks Districts: <b>${chapter.unlockDistrictIds.map((id) => getDistrictById(id)?.name ?? id).join(', ')}</b></span>`
+                        : `<span>Unlocks: <b>Endless Metropolitan Mastery</b></span>`
+                    }
+                  </div>
+                </div>
+              `
+              : this.activeStorySubTab === 'cast'
+                ? `
+                  <div class="drawer-list" data-testid="story-cast-panel">
+                    ${HARARE_STORY_CAST.map((char) => {
+                      const rel = st.relationships[char.id];
+                      const score = rel?.score ?? char.initialRelationship;
+                      const standing = getRelationshipStandingLabel(score);
+                      const barPct = Math.round(((score + 100) / 200) * 100);
+                      const notes = rel?.rememberedNotes ?? [];
+                      return `
+                        <div class="staff-card" style="border-left-color:${char.accentColor}" data-testid="story-char-${char.id}">
+                          <div class="staff-card-head">
+                            <div class="story-inline-speaker">
+                              <span class="story-avatar-sm" style="background:${char.accentColor}">${char.monogram}</span>
+                              <div>
+                                <strong>${char.name}</strong>
+                                <div class="story-role-sub">${char.roleTitle}</div>
+                              </div>
+                            </div>
+                            <span class="status-pill ${score >= 25 ? 'status-boarding' : score <= -15 ? 'status-staff-fatigued' : ''}">
+                              ${standing} (${score >= 0 ? '+' : ''}${score})
+                            </span>
+                          </div>
+                          <div class="meter-track"><div class="meter-fill ${score >= 25 ? 'fill-green' : score <= -15 ? 'fill-terracotta' : 'fill-ochre'}" style="width:${barPct}%"></div></div>
+                          <p class="route-desc" style="margin:0">${char.bio}</p>
+                          ${
+                            notes.length > 0
+                              ? `<div class="story-memory-note">Remembers: ${notes[0]}</div>`
+                              : ''
+                          }
+                        </div>
+                      `;
+                    }).join('')}
+                  </div>
+                `
+                : `
+                  <div class="story-chronicle" data-testid="story-chronicle-panel">
+                    <div class="ledger-summary-banner is-profit">
+                      <div>
+                        <span class="ledger-banner-label">Company Philosophy</span>
+                        <strong class="ledger-banner-val">${formatPhilosophyLabel(st.companyPhilosophy)}</strong>
+                      </div>
+                      <span class="status-pill status-boarding">${st.claimedChapterIds.length}/6 Chapters</span>
+                    </div>
+                    <div class="drawer-list">
+                      ${st.history
+                        .map((h) => {
+                          const sp = getCharacterById(h.speakerId);
+                          return `
+                            <div class="staff-card" style="border-left-color:${sp.accentColor}">
+                              <div class="staff-card-head">
+                                <strong>Day ${h.day} · ${h.title}</strong>
+                                <span class="plate-tag">Ch.${h.chapterNumber}</span>
+                              </div>
+                              <p class="route-desc" style="margin:0">${h.summary}</p>
+                            </div>
+                          `;
+                        })
+                        .join('')}
+                    </div>
+                  </div>
+                `
+          }
+        </div>
+      `;
+
+      this.drawerEl
+        .querySelectorAll<HTMLButtonElement>('[data-story-subtab]')
+        .forEach((btn) => {
+          btn.addEventListener('click', () => {
+            this.activeStorySubTab = btn.dataset.storySubtab as StorySubTab;
+            this.lastDrawerKey = '';
+            this.renderDrawerIfNeeded(snapshot, selection);
+          });
+        });
+
+      this.drawerEl
+        .querySelectorAll<HTMLButtonElement>('[data-story-choice]')
+        .forEach((btn) => {
+          btn.addEventListener('click', () => {
+            this.callbacks.onMakeStoryDecision(
+              btn.dataset.storyDecision!,
+              btn.dataset.storyChoice!
+            );
+          });
+        });
+    } else if (this.activeTab === 'fleet') {
+      const localCount = snapshot.fleet.filter(
+        (v) => (v.metropolitan?.simTier ?? 'local_3d') !== 'offscreen_corridor'
+      ).length;
+      const offscreenCount = snapshot.fleet.length - localCount;
+      const alertsCount = snapshot.fleet.filter(
+        (v) =>
+          v.condition < 45 ||
+          v.fuelLevelLitres < 15 ||
+          v.status === 'broken_down' ||
+          v.status === 'maintenance'
+      ).length;
+
+      const filteredFleet = snapshot.fleet.filter((v) => {
+        if (this.activeFleetFilter === 'local') {
+          return (v.metropolitan?.simTier ?? 'local_3d') !== 'offscreen_corridor';
+        }
+        if (this.activeFleetFilter === 'offscreen') {
+          return v.metropolitan?.simTier === 'offscreen_corridor';
+        }
+        if (this.activeFleetFilter === 'alerts') {
+          return (
+            v.condition < 45 ||
+            v.fuelLevelLitres < 15 ||
+            v.status === 'broken_down' ||
+            v.status === 'maintenance'
+          );
+        }
+        return true;
+      });
+
       this.drawerEl.innerHTML = `
         <div class="panel-header">
           <div>
             <h3>Active Harare Fleet</h3>
-            <span class="panel-sub">${snapshot.fleet.length} Operating Kombis · Live Dispatch</span>
+            <span class="panel-sub">${snapshot.fleet.length} Kombis · ${localCount} Local 3D · ${offscreenCount} Off-Screen</span>
           </div>
           <button class="close-btn" data-close-drawer aria-label="Close">×</button>
         </div>
@@ -680,33 +1042,54 @@ export class GameHud {
           <button class="primary-btn drawer-cta" id="btn-drawer-garage" data-testid="btn-drawer-garage">
             Open 3D Garage &amp; Dealership
           </button>
-          <div class="drawer-list">
-            ${snapshot.fleet
-              .map((v) => {
-                const route = snapshot.routes.find((r) => r.id === v.assignedRouteId);
-                const arch = getVehicleArchetype(v.archetypeId);
-                const isSelected = selection.kind === 'vehicle' && selection.id === v.id;
-                return `
-                  <button class="fleet-row ${isSelected ? 'selected' : ''}" data-select-vehicle="${v.id}">
-                    <span class="livery-chip" style="background:${v.customization.primaryColor}; border-color:${v.customization.stripeColor}"></span>
-                    <div class="fleet-row-main">
-                      <div class="fleet-row-top">
-                        <strong>${v.name}</strong>
-                        <span class="plate-tag">${arch.generationTag}</span>
-                      </div>
-                      <div class="fleet-row-meta">
-                        <span>${route?.name ?? v.assignedRouteId}</span>
-                        <span class="status-pill status-${v.status}">${formatVehicleShortStatus(v.status, v.awaitingDispatch)}</span>
-                      </div>
-                    </div>
-                    <div class="fleet-row-right">
-                      <span class="pax-mini">${v.passengersOnBoard}/${v.capacity}</span>
-                      <span class="rev-mini">+$${v.revenueToday.toFixed(0)}</span>
-                    </div>
-                  </button>
-                `;
-              })
-              .join('')}
+
+          <div class="drawer-subtabs subtabs-4" role="tablist" data-testid="fleet-filter-tabs">
+            <button class="subtab-btn ${this.activeFleetFilter === 'all' ? 'active' : ''}" data-fleet-filter="all" data-testid="fleet-filter-all">All (${snapshot.fleet.length})</button>
+            <button class="subtab-btn ${this.activeFleetFilter === 'local' ? 'active' : ''}" data-fleet-filter="local" data-testid="fleet-filter-local">3D (${localCount})</button>
+            <button class="subtab-btn ${this.activeFleetFilter === 'offscreen' ? 'active' : ''}" data-fleet-filter="offscreen" data-testid="fleet-filter-offscreen">Hwy (${offscreenCount})</button>
+            <button class="subtab-btn ${this.activeFleetFilter === 'alerts' ? 'active' : ''}" data-fleet-filter="alerts" data-testid="fleet-filter-alerts">Alerts (${alertsCount})</button>
+          </div>
+
+          <div class="drawer-list" data-testid="fleet-list">
+            ${
+              filteredFleet.length === 0
+                ? `<p class="route-empty-note">No vehicles match this filter right now.</p>`
+                : filteredFleet
+                    .map((v) => {
+                      const route = snapshot.routes.find((r) => r.id === v.assignedRouteId);
+                      const arch = getVehicleArchetype(v.archetypeId);
+                      const isSelected = selection.kind === 'vehicle' && selection.id === v.id;
+                      const isOffscreen = v.metropolitan?.simTier === 'offscreen_corridor';
+                      const tierText = isOffscreen
+                        ? `Hwy · ETA ${Math.max(1, Math.round(v.metropolitan?.etaSimMinutes ?? 1))}m`
+                        : 'Local 3D';
+                      return `
+                        <button class="fleet-row ${isSelected ? 'selected' : ''}" data-select-vehicle="${v.id}" data-testid="fleet-row-${v.id}">
+                          <span class="livery-chip" style="background:${v.customization.primaryColor}; border-color:${v.customization.stripeColor}"></span>
+                          <div class="fleet-row-main">
+                            <div class="fleet-row-top">
+                              <strong>${v.name}</strong>
+                              <span class="plate-tag">${arch.generationTag}</span>
+                            </div>
+                            <div class="fleet-row-meta">
+                              <span>${route?.name ?? v.assignedRouteId}</span>
+                              <span class="status-pill ${isOffscreen ? 'status-offscreen' : `status-${v.status}`}">${isOffscreen ? tierText : formatVehicleShortStatus(v.status, v.awaitingDispatch)}</span>
+                            </div>
+                            ${
+                              v.metropolitan?.currentLocationLabel
+                                ? `<div class="fleet-row-loc">${v.metropolitan.currentLocationLabel} · ${Math.round(v.condition)}% cond</div>`
+                                : ''
+                            }
+                          </div>
+                          <div class="fleet-row-right">
+                            <span class="pax-mini">${v.passengersOnBoard}/${v.capacity}</span>
+                            <span class="rev-mini">+$${v.revenueToday.toFixed(0)}</span>
+                          </div>
+                        </button>
+                      `;
+                    })
+                    .join('')
+            }
           </div>
         </div>
       `;
@@ -714,6 +1097,16 @@ export class GameHud {
       this.drawerEl
         .querySelector('#btn-drawer-garage')
         ?.addEventListener('click', () => this.callbacks.onOpenGarage());
+
+      this.drawerEl
+        .querySelectorAll<HTMLButtonElement>('[data-fleet-filter]')
+        .forEach((btn) => {
+          btn.addEventListener('click', () => {
+            this.activeFleetFilter = btn.dataset.fleetFilter as FleetFilter;
+            this.lastDrawerKey = '';
+            this.renderDrawerIfNeeded(snapshot, selection);
+          });
+        });
 
       this.drawerEl
         .querySelectorAll<HTMLButtonElement>('[data-select-vehicle]')
@@ -778,80 +1171,248 @@ export class GameHud {
     } else if (this.activeTab === 'routes') {
       const cov = snapshot.routeCoverage;
       const stats = snapshot.cityTransportStats;
+      const metro = snapshot.metropolitanWorld;
       const queueByKey = new Map(snapshot.queueSummaries.map((q) => [q.queueKey, q]));
+      const offscreenNow = snapshot.fleet.filter(
+        (v) => v.metropolitan?.simTier === 'offscreen_corridor'
+      ).length;
+      const selectedDist =
+        getDistrictById(this.selectedDistrictId) ?? GREATER_HARARE_DISTRICTS[1];
+      const selectedUnlocked = isDistrictUnlocked(metro, selectedDist.id);
+      const selectedRoutes = snapshot.routes.filter((r) => r.district === selectedDist.id);
+      const cash = snapshot.company.finances.cash;
+      const curChapter = snapshot.storyState.currentChapterNumber;
+      const rep = snapshot.company.reputation;
+      const canUnlockSelected =
+        !selectedUnlocked &&
+        curChapter >= selectedDist.minChapter &&
+        rep >= selectedDist.minReputation &&
+        cash >= selectedDist.unlockCostUsd;
+
+      // Build interactive Greater Harare SVG map elements
+      const cbdDist = getDistrictById('cbd')!;
+      const cbdSvgX = cbdDist.mapX * 3.2;
+      const cbdSvgY = cbdDist.mapY * 2.5;
+      const svgRoads = GREATER_HARARE_DISTRICTS.filter((d) => d.id !== 'cbd')
+        .map((d) => {
+          const x2 = d.mapX * 3.2;
+          const y2 = d.mapY * 2.5;
+          const unlocked = isDistrictUnlocked(metro, d.id);
+          return `<line x1="${cbdSvgX}" y1="${cbdSvgY}" x2="${x2}" y2="${y2}" stroke="${unlocked ? d.color : '#8E98A1'}" stroke-width="${unlocked ? 2.2 : 1.3}" stroke-dasharray="${unlocked ? '' : '4 3'}" opacity="${unlocked ? '0.78' : '0.42'}" />`;
+        })
+        .join('');
+
+      const svgVehicles = snapshot.fleet
+        .map((v) => {
+          const r = getRouteById(v.assignedRouteId);
+          const dist = r ? getDistrictById(r.district) : undefined;
+          if (!dist || dist.id === 'cbd') return '';
+          const prog = Math.max(0.06, Math.min(0.96, v.metropolitan?.corridorProgress01 ?? 0.08));
+          const vx = cbdSvgX + (dist.mapX * 3.2 - cbdSvgX) * prog;
+          const vy = cbdSvgY + (dist.mapY * 2.5 - cbdSvgY) * prog;
+          const isOff = v.metropolitan?.simTier === 'offscreen_corridor';
+          return `<circle cx="${vx.toFixed(1)}" cy="${vy.toFixed(1)}" r="${isOff ? 4.2 : 3.1}" fill="${isOff ? '#F59E0B' : '#579B4B'}" stroke="#1F252B" stroke-width="1.2" data-testid="map-kombi-${v.id}" />`;
+        })
+        .join('');
+
+      const svgNodes = GREATER_HARARE_DISTRICTS.map((d) => {
+        const cx = d.mapX * 3.2;
+        const cy = d.mapY * 2.5;
+        const unlocked = isDistrictUnlocked(metro, d.id);
+        const isSel = d.id === selectedDist.id;
+        const radius = d.id === 'cbd' ? 8.5 : d.hasRankHub ? 6.5 : 5.2;
+        return `
+          <g class="metro-node ${unlocked ? 'is-unlocked' : 'is-locked'} ${isSel ? 'is-selected' : ''}"
+             data-map-district="${d.id}"
+             data-testid="map-district-${d.id}"
+             role="button"
+             tabindex="0">
+            ${isSel ? `<circle cx="${cx}" cy="${cy}" r="${radius + 4}" fill="none" stroke="#E9A13B" stroke-width="2" />` : ''}
+            <circle cx="${cx}" cy="${cy}" r="${radius}" fill="${unlocked ? d.color : '#475569'}" stroke="${unlocked ? '#FAF5EB' : '#94A3B8'}" stroke-width="1.6" />
+            <text x="${cx}" y="${cy + radius + 10}" text-anchor="middle" class="metro-node-label">${d.name.split(' ')[0]}</text>
+          </g>
+        `;
+      }).join('');
+
       this.drawerEl.innerHTML = `
         <div class="panel-header">
           <div>
-            <h3>Harare Route Network</h3>
-            <span class="panel-sub">5 Corridors · Live Demand &amp; Congestion</span>
+            <h3>Greater Harare Network</h3>
+            <span class="panel-sub">${metro.unlockedDistrictIds.length}/16 Districts · ${cov.ownedRoutes}/${cov.totalRoutes} Corridors</span>
           </div>
           <button class="close-btn" data-close-drawer aria-label="Close">×</button>
         </div>
         <div class="panel-body">
-          <div class="network-summary-strip" data-testid="routes-network-summary">
-            <div><span>Owned</span><strong>${cov.ownedRoutes} / ${cov.totalRoutes}</strong></div>
-            <div><span>Operating</span><strong>${cov.operatingVehicles}</strong></div>
-            <div><span>Fleet Cap</span><strong>${cov.totalAssignedCapacity} pax</strong></div>
-          </div>
-
-          <div class="city-transport-strip" data-testid="city-transport-summary">
-            <div><span>Waiting</span><strong>${stats.totalWaitingPassengers} pax</strong></div>
-            <div><span>Completed</span><strong>${stats.totalCompletedJourneys}</strong></div>
-            <div><span>Avg Wait</span><strong>${stats.averageWaitSimMinutes.toFixed(1)}m</strong></div>
-            <div><span>Traffic</span><strong class="cong-${stats.cityCongestionSeverity}">${formatCongestionLabel(stats.cityCongestionSeverity)}</strong></div>
-          </div>
-
-          <div class="route-overlay-bar">
-            <span class="route-legend-inline">
-              <i class="legend-dot" style="background:#E9A13B"></i>Outbound
-              <i class="legend-dot" style="background:#579B4B"></i>Return
-            </span>
-            <button class="mini-jump-btn ${this.routeOverlayEnabled ? 'overlay-on' : ''}" id="btn-toggle-route-overlay" data-testid="btn-toggle-route-overlay">
-              3D Overlay: ${this.routeOverlayEnabled ? 'ON' : 'OFF'}
+          <div class="drawer-subtabs subtabs-2" role="tablist">
+            <button class="subtab-btn ${this.activeRoutesSubTab === 'corridors' ? 'active' : ''}" data-routes-subtab="corridors" data-testid="routes-subtab-corridors">
+              Corridors (${cov.totalRoutes})
+            </button>
+            <button class="subtab-btn ${this.activeRoutesSubTab === 'map' ? 'active' : ''}" data-routes-subtab="map" data-testid="routes-subtab-map">
+              Metro Map (${metro.unlockedDistrictIds.length}/16)
             </button>
           </div>
 
-          <div class="drawer-list">
-            ${snapshot.routes
-              .map((route) => {
-                const rs = snapshot.routeStates.find((s) => s.routeId === route.id);
-                const owned = Boolean(rs?.owned);
-                const activeFare = rs?.currentFare ?? route.baseFare;
-                const routeCov = cov.perRoute[route.id];
-                const assignedCount = routeCov?.assignedVehicleIds.length ?? 0;
-                const outQ = queueByKey.get(makeQueueKey(route.id, 'outbound'));
-                const retQ = queueByKey.get(makeQueueKey(route.id, 'return'));
-                const totalWaiting = (outQ?.waitingPassengers ?? 0) + (retQ?.waitingPassengers ?? 0);
-                const cong = snapshot.congestion.corridors[route.id];
-                const isSelected = selection.kind === 'route' && selection.id === route.id;
-                return `
-                  <button class="route-card route-selectable ${owned ? 'route-active' : 'route-available'} ${isSelected ? 'selected' : ''}"
-                    style="border-left-color: ${route.corridorColor}"
-                    data-select-route="${route.id}"
-                    data-testid="route-row-${route.id}">
-                    <div class="route-card-head">
-                      <strong>${route.name}</strong>
-                      <span class="route-badge ${owned ? 'badge-owned' : 'badge-available'}">
-                        ${owned ? 'Owned' : `US$${route.acquisitionCost.toLocaleString()}`}
+          ${
+            this.activeRoutesSubTab === 'map'
+              ? `
+                <div class="metro-map-panel" data-testid="metropolitan-map-panel">
+                  <div class="city-transport-strip">
+                    <div><span>Districts</span><strong>${metro.unlockedDistrictIds.length}/16</strong></div>
+                    <div><span>On Highway</span><strong>${offscreenNow} live</strong></div>
+                    <div><span>Off-Screen</span><strong>${metro.totalOffscreenTripsCompleted} trips</strong></div>
+                    <div><span>Logged</span><strong>${Math.round(metro.totalOffscreenKmLogged)} km</strong></div>
+                  </div>
+
+                  <div class="metro-svg-frame">
+                    <svg viewBox="0 0 320 255" class="metro-svg" role="img" aria-label="Greater Harare Metropolitan Transit Map">
+                      <rect x="0" y="0" width="320" height="255" rx="6" fill="#232A31" />
+                      <text x="160" y="13" text-anchor="middle" class="metro-compass">N · BORROWDALE / MOUNT PLEASANT</text>
+                      <text x="160" y="250" text-anchor="middle" class="metro-compass">S · GLEN VIEW / CHITUNGWIZA</text>
+                      ${svgRoads}
+                      ${svgVehicles}
+                      ${svgNodes}
+                    </svg>
+                    <div class="metro-legend-row">
+                      <span><i class="legend-dot" style="background:#579B4B"></i>Local 3D</span>
+                      <span><i class="legend-dot" style="background:#F59E0B"></i>Off-Screen Hwy</span>
+                      <span><i class="legend-dot" style="background:#475569"></i>Locked</span>
+                    </div>
+                  </div>
+
+                  <div class="staff-card" style="border-left-color:${selectedDist.color}" data-testid="district-detail-card">
+                    <div class="staff-card-head">
+                      <div>
+                        <strong>${selectedDist.name}</strong>
+                        <span class="staff-role-pill">Zone ${selectedDist.zone}</span>
+                      </div>
+                      <span class="status-pill ${selectedUnlocked ? 'status-boarding' : 'status-staff-off_shift'}">
+                        ${selectedUnlocked ? 'Unlocked' : `US$${selectedDist.unlockCostUsd.toLocaleString()}`}
                       </span>
                     </div>
-                    <div class="route-endpoints">${route.originName} → ${route.destinationName}</div>
-                    <div class="route-metrics">
-                      <span><b>${route.distanceKm} km</b> · <b class="cong-${cong?.severity ?? 'free'}">${formatCongestionLabel(cong?.severity ?? 'free')}</b></span>
-                      <span>Fare <b>$${activeFare.toFixed(2)}</b></span>
-                      <span>Queue <b>${totalWaiting} pax</b></span>
+                    <div class="staff-status-line">
+                      <span><b>${selectedDist.distanceFromCbdKm} km</b> via ${selectedDist.arterialHighway}</span>
+                      <span>${selectedDist.populationLabel}</span>
                     </div>
-                    <div class="route-foot-meta">
-                      <span>${assignedCount} ${assignedCount === 1 ? 'Kombi' : 'Kombis'} · ${rs?.passengersServedToday ?? 0} served</span>
-                      <span class="route-inspect-hint">${owned ? 'Inspect & Price →' : 'Inspect & Acquire →'}</span>
-                    </div>
+                    <p class="route-desc" style="margin:0">${selectedDist.description}</p>
+                    ${
+                      !selectedUnlocked
+                        ? `
+                          <div class="staff-status-line">
+                            <span>Req: <b>Ch.${selectedDist.minChapter}+</b> · <b>Rep ${selectedDist.minReputation}+</b></span>
+                          </div>
+                          <button class="primary-btn" id="btn-unlock-district" data-testid="btn-unlock-district" ${!canUnlockSelected ? 'disabled' : ''}>
+                            ${canUnlockSelected ? `Unlock ${selectedDist.name} Charter ($${selectedDist.unlockCostUsd.toLocaleString()})` : `Requires Ch.${selectedDist.minChapter}, Rep ${selectedDist.minReputation} & $${selectedDist.unlockCostUsd.toLocaleString()}`}
+                          </button>
+                        `
+                        : selectedRoutes.length > 0
+                          ? `<div class="staff-controls-row">
+                              ${selectedRoutes
+                                .map(
+                                  (r) =>
+                                    `<button class="mini-jump-btn" data-select-route="${r.id}">Inspect ${r.name} →</button>`
+                                )
+                                .join('')}
+                            </div>`
+                          : `<p class="staff-depot-note">Central interchange active across all owned Harare corridors.</p>`
+                    }
+                  </div>
+                </div>
+              `
+              : `
+                <div class="network-summary-strip" data-testid="routes-network-summary">
+                  <div><span>Owned</span><strong>${cov.ownedRoutes} / ${cov.totalRoutes}</strong></div>
+                  <div><span>Operating</span><strong>${cov.operatingVehicles}</strong></div>
+                  <div><span>Fleet Cap</span><strong>${cov.totalAssignedCapacity} pax</strong></div>
+                </div>
+
+                <div class="city-transport-strip" data-testid="city-transport-summary">
+                  <div><span>Waiting</span><strong>${stats.totalWaitingPassengers} pax</strong></div>
+                  <div><span>Completed</span><strong>${stats.totalCompletedJourneys}</strong></div>
+                  <div><span>Avg Wait</span><strong>${stats.averageWaitSimMinutes.toFixed(1)}m</strong></div>
+                  <div><span>Traffic</span><strong class="cong-${stats.cityCongestionSeverity}">${formatCongestionLabel(stats.cityCongestionSeverity)}</strong></div>
+                </div>
+
+                <div class="route-overlay-bar">
+                  <span class="route-legend-inline">
+                    <i class="legend-dot" style="background:#E9A13B"></i>Outbound
+                    <i class="legend-dot" style="background:#579B4B"></i>Return
+                  </span>
+                  <button class="mini-jump-btn ${this.routeOverlayEnabled ? 'overlay-on' : ''}" id="btn-toggle-route-overlay" data-testid="btn-toggle-route-overlay">
+                    3D Overlay: ${this.routeOverlayEnabled ? 'ON' : 'OFF'}
                   </button>
-                `;
-              })
-              .join('')}
-          </div>
+                </div>
+
+                <div class="drawer-list">
+                  ${snapshot.routes
+                    .map((route) => {
+                      const rs = snapshot.routeStates.find((s) => s.routeId === route.id);
+                      const owned = Boolean(rs?.owned);
+                      const distUnlocked = isDistrictUnlocked(metro, route.district);
+                      const activeFare = rs?.currentFare ?? route.baseFare;
+                      const routeCov = cov.perRoute[route.id];
+                      const assignedCount = routeCov?.assignedVehicleIds.length ?? 0;
+                      const outQ = queueByKey.get(makeQueueKey(route.id, 'outbound'));
+                      const retQ = queueByKey.get(makeQueueKey(route.id, 'return'));
+                      const totalWaiting = (outQ?.waitingPassengers ?? 0) + (retQ?.waitingPassengers ?? 0);
+                      const cong = snapshot.congestion.corridors[route.id];
+                      const offKm = computeOffscreenLegDistanceKm(route.distanceKm);
+                      const isSelected = selection.kind === 'route' && selection.id === route.id;
+                      return `
+                        <button class="route-card route-selectable ${owned ? 'route-active' : distUnlocked ? 'route-available' : 'route-locked'} ${isSelected ? 'selected' : ''}"
+                          style="border-left-color: ${route.corridorColor}"
+                          data-select-route="${route.id}"
+                          data-testid="route-row-${route.id}">
+                          <div class="route-card-head">
+                            <strong>${route.name}</strong>
+                            <span class="route-badge ${owned ? 'badge-owned' : distUnlocked ? 'badge-available' : 'badge-locked'}">
+                              ${owned ? 'Owned' : distUnlocked ? `US$${route.acquisitionCost.toLocaleString()}` : 'District Locked'}
+                            </span>
+                          </div>
+                          <div class="route-endpoints">${route.originName} → ${route.destinationName}${offKm > 0 ? ` · ${offKm} km Hwy` : ''}</div>
+                          <div class="route-metrics">
+                            <span><b>${route.distanceKm} km</b> · <b class="cong-${cong?.severity ?? 'free'}">${formatCongestionLabel(cong?.severity ?? 'free')}</b></span>
+                            <span>Fare <b>$${activeFare.toFixed(2)}</b></span>
+                            <span>Queue <b>${totalWaiting} pax</b></span>
+                          </div>
+                          <div class="route-foot-meta">
+                            <span>${assignedCount} ${assignedCount === 1 ? 'Kombi' : 'Kombis'} · ${rs?.passengersServedToday ?? 0} served</span>
+                            <span class="route-inspect-hint">${owned ? 'Inspect & Price →' : distUnlocked ? 'Inspect & Acquire →' : 'Unlock on Map →'}</span>
+                          </div>
+                        </button>
+                      `;
+                    })
+                    .join('')}
+                </div>
+              `
+          }
         </div>
       `;
+
+      this.drawerEl
+        .querySelectorAll<HTMLButtonElement>('[data-routes-subtab]')
+        .forEach((btn) => {
+          btn.addEventListener('click', () => {
+            this.activeRoutesSubTab = btn.dataset.routesSubtab as RoutesSubTab;
+            this.lastDrawerKey = '';
+            this.renderDrawerIfNeeded(snapshot, selection);
+          });
+        });
+
+      this.drawerEl
+        .querySelectorAll<SVGGElement>('[data-map-district]')
+        .forEach((node) => {
+          node.addEventListener('click', () => {
+            this.selectedDistrictId = node.dataset.mapDistrict as MetropolitanDistrictId;
+            this.lastDrawerKey = '';
+            this.renderDrawerIfNeeded(snapshot, selection);
+          });
+        });
+
+      this.drawerEl
+        .querySelector('#btn-unlock-district')
+        ?.addEventListener('click', () => {
+          this.callbacks.onUnlockDistrict(selectedDist.id);
+        });
 
       this.drawerEl
         .querySelector('#btn-toggle-route-overlay')
@@ -1692,7 +2253,7 @@ export class GameHud {
       const alightingNow = countManifestAlighting(vehicle.manifest);
       const drv = snapshot.employees.find((e) => e.id === vehicle.driverId);
       const cond = snapshot.employees.find((e) => e.id === vehicle.conductorId);
-      const key = `v|${vehicle.id}|${vehicle.assignedRouteId}|${vehicle.status}|${vehicle.routeDirection}|${vehicle.awaitingDispatch}|${vehicle.currentRoadName}|${vehicle.passengersOnBoard}|${boardingNow}|${alightingNow}|${vehicle.manifest.tripRevenueEarned.toFixed(2)}|${vehicle.manifest.leftBehindLastDeparture}|${Math.round(vehicle.condition)}|${Math.round(vehicle.fuelLevelLitres)}|${vehicle.tripsCompletedToday}|${vehicle.driverId ?? ''}:${Math.round(drv?.fatigue ?? 0)}|${vehicle.conductorId ?? ''}:${Math.round(cond?.fatigue ?? 0)}|${this.followingVehicleId}|${Object.values(vehicle.installedComponents).join(',')}`;
+      const key = `v|${vehicle.id}|${vehicle.assignedRouteId}|${vehicle.status}|${vehicle.routeDirection}|${vehicle.awaitingDispatch}|${vehicle.currentRoadName}|${vehicle.metropolitan?.simTier ?? 'local'}|${Math.round(vehicle.metropolitan?.etaSimMinutes ?? 0)}|${vehicle.passengersOnBoard}|${boardingNow}|${alightingNow}|${vehicle.manifest.tripRevenueEarned.toFixed(2)}|${vehicle.manifest.leftBehindLastDeparture}|${Math.round(vehicle.condition)}|${Math.round(vehicle.fuelLevelLitres)}|${vehicle.tripsCompletedToday}|${vehicle.driverId ?? ''}:${Math.round(drv?.fatigue ?? 0)}|${vehicle.conductorId ?? ''}:${Math.round(cond?.fatigue ?? 0)}|${this.followingVehicleId}|${Object.values(vehicle.installedComponents).join(',')}`;
       if (key === this.lastInspectorKey) return;
       this.lastInspectorKey = key;
 
@@ -1766,10 +2327,10 @@ export class GameHud {
           </div>
 
           <div class="installed-summary">
-            <span>Street: <b>${vehicle.currentRoadName}</b></span>
+            <span>Location: <b>${vehicle.metropolitan?.currentLocationLabel ?? vehicle.currentRoadName}</b></span>
+            <span>Sim Tier: <b>${vehicle.metropolitan?.simTier === 'offscreen_corridor' ? `Off-Screen Hwy (ETA ${Math.max(1, Math.round(vehicle.metropolitan.etaSimMinutes))}m)` : 'Local 3D Harare'}</b></span>
             <span>Wheels: <b>${wheelsLabel}</b></span>
-            <span>Roof: <b>${roofLabel}</b></span>
-            <span>Front: <b>${bumperLabel}</b></span>
+            <span>Roof: <b>${roofLabel}</b> · <b>${bumperLabel}</b></span>
           </div>
 
           <div class="meter-group">
@@ -1977,18 +2538,36 @@ export class GameHud {
 
           ${
             !owned
-              ? `
-                <div class="rank-upgrade-box" data-testid="route-acquire-box">
-                  <div class="rank-upgrade-head">
-                    <strong>Commercial Route License</strong>
-                    <span>US$${route.acquisitionCost.toLocaleString()}</span>
-                  </div>
-                  <p class="route-desc">Acquire operating rights to assign kombis and dispatch bidirectional service between ${route.originName} and ${route.destinationName}.</p>
-                  <button class="primary-btn" id="btn-acquire-route" data-testid="btn-acquire-route" ${!canAfford ? 'disabled' : ''}>
-                    ${canAfford ? `Acquire Route · US$${route.acquisitionCost.toLocaleString()}` : `Need US$${route.acquisitionCost.toLocaleString()} to Acquire`}
-                  </button>
-                </div>
-              `
+              ? (() => {
+                  const distUnlocked = isDistrictUnlocked(snapshot.metropolitanWorld, route.district);
+                  const dist = getDistrictById(route.district);
+                  if (!distUnlocked) {
+                    return `
+                      <div class="rank-upgrade-box" data-testid="route-acquire-box">
+                        <div class="rank-upgrade-head">
+                          <strong>District Locked · ${dist?.name ?? route.district}</strong>
+                          <span>Zone ${dist?.zone ?? 2}</span>
+                        </div>
+                        <p class="route-desc">Open the Greater Harare Metro Map to unlock ${dist?.name ?? route.district} (Chapter ${dist?.minChapter ?? 2}+) before licensing this route.</p>
+                        <button class="primary-btn" id="btn-open-district-map" data-testid="btn-open-district-map">
+                          Open Greater Harare Metro Map
+                        </button>
+                      </div>
+                    `;
+                  }
+                  return `
+                    <div class="rank-upgrade-box" data-testid="route-acquire-box">
+                      <div class="rank-upgrade-head">
+                        <strong>Commercial Route License</strong>
+                        <span>US$${route.acquisitionCost.toLocaleString()}</span>
+                      </div>
+                      <p class="route-desc">Acquire operating rights to assign kombis and dispatch bidirectional service between ${route.originName} and ${route.destinationName}.</p>
+                      <button class="primary-btn" id="btn-acquire-route" data-testid="btn-acquire-route" ${!canAfford ? 'disabled' : ''}>
+                        ${canAfford ? `Acquire Route · US$${route.acquisitionCost.toLocaleString()}` : `Need US$${route.acquisitionCost.toLocaleString()} to Acquire`}
+                      </button>
+                    </div>
+                  `;
+                })()
               : `
                 <div class="route-fleet-section">
                   <div class="route-section-head">
@@ -2089,6 +2668,12 @@ export class GameHud {
       this.inspectorEl
         .querySelector('#btn-acquire-route')
         ?.addEventListener('click', () => this.callbacks.onAcquireRoute(route.id));
+      this.inspectorEl
+        .querySelector('#btn-open-district-map')
+        ?.addEventListener('click', () => {
+          this.openMetroMapDrawer(route.district);
+          this.renderDrawerIfNeeded(snapshot, selection);
+        });
       this.inspectorEl
         .querySelector('#btn-fare-down')
         ?.addEventListener('click', () => this.callbacks.onAdjustRouteFare(route.id, 'down'));
@@ -2366,4 +2951,17 @@ function formatVehicleShortStatus(status: string, awaitingDispatch: boolean): st
   if (status === 'boarding') return 'Boarding';
   if (status === 'alighting') return 'Alighting';
   return 'In Transit';
+}
+
+function formatPhilosophyLabel(philosophy: SimulationSnapshot['storyState']['companyPhilosophy']): string {
+  switch (philosophy) {
+    case 'commuter_champion':
+      return 'Commuter Champion';
+    case 'fleet_industrialist':
+      return 'Fleet Industrialist';
+    case 'crew_cooperative':
+      return 'Crew Cooperative';
+    default:
+      return 'Emerging Operator';
+  }
 }

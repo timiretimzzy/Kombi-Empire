@@ -31,6 +31,16 @@ import {
   createInitialProgressionState,
   type ProgressionState,
 } from '../progression/progressionEngine';
+import {
+  cloneStoryState,
+  createInitialStoryState,
+} from '../story/storyEngine';
+import type { StoryState } from '../story/types';
+import {
+  cloneMetropolitanWorldState,
+  createInitialMetropolitanWorldState,
+  type MetropolitanWorldState,
+} from '../world/metropolitanHarare';
 import { getRouteById, HARARE_ROUTES } from '../routes/harareRoutes';
 import {
   createInitialRouteStates,
@@ -60,9 +70,9 @@ import { syncVehicleDerivedStats } from '../vehicles/catalog';
 import { DEFAULT_INSTALLED_COMPONENTS } from '../vehicles/components';
 import type { FleetVehicle } from '../vehicles/types';
 
-export const SAVE_SCHEMA_VERSION = 8 as const;
+export const SAVE_SCHEMA_VERSION = 9 as const;
 
-export interface SaveSnapshotV8 {
+export interface SaveSnapshotV9 {
   schemaVersion: typeof SAVE_SCHEMA_VERSION;
   savedAtIso: string;
   slotId: string;
@@ -78,10 +88,19 @@ export interface SaveSnapshotV8 {
   competitorState: CompetitorMarketState;
   eventState: EventSystemState;
   progression: ProgressionState;
+  metropolitanWorld: MetropolitanWorldState;
+  storyState: StoryState;
   placedStructures: PlacedStructure[];
   notifications: SimNotification[];
   passengerState: PassengerSimulationState;
 }
+
+export type SaveSnapshotV8 = Omit<
+  SaveSnapshotV9,
+  'schemaVersion' | 'metropolitanWorld' | 'storyState'
+> & {
+  schemaVersion: 8;
+};
 
 export type SaveSnapshotV7 = Omit<SaveSnapshotV8, 'schemaVersion' | 'progression'> & {
   schemaVersion: 7;
@@ -138,7 +157,7 @@ export type SaveSnapshotV1 = Omit<
 export function createSaveSnapshot(
   engine: SimulationEngine,
   slotId: string = 'autosave'
-): SaveSnapshotV8 {
+): SaveSnapshotV9 {
   const snap = engine.getSnapshot();
   return {
     schemaVersion: SAVE_SCHEMA_VERSION,
@@ -156,21 +175,23 @@ export function createSaveSnapshot(
     competitorState: snap.competitorState,
     eventState: snap.eventState,
     progression: snap.progression,
+    metropolitanWorld: snap.metropolitanWorld,
+    storyState: snap.storyState,
     placedStructures: snap.placedStructures,
     notifications: snap.notifications,
     passengerState: snap.passengerState,
   };
 }
 
-export function serializeSnapshot(snapshot: SaveSnapshotV8): string {
+export function serializeSnapshot(snapshot: SaveSnapshotV9): string {
   return JSON.stringify(snapshot);
 }
 
 /**
- * Deserializes SaveSnapshotV8 OR seamlessly migrates legacy V1..V7 saves
+ * Deserializes SaveSnapshotV9 OR seamlessly migrates legacy V1..V8 saves
  * without discarding player progress.
  */
-export function deserializeSnapshot(rawJson: string): SaveSnapshotV8 {
+export function deserializeSnapshot(rawJson: string): SaveSnapshotV9 {
   let parsed: unknown;
   try {
     parsed = JSON.parse(rawJson);
@@ -193,6 +214,7 @@ export function deserializeSnapshot(rawJson: string): SaveSnapshotV8 {
     version !== 5 &&
     version !== 6 &&
     version !== 7 &&
+    version !== 8 &&
     version !== SAVE_SCHEMA_VERSION
   ) {
     throw new Error(`Unsupported save schema version: ${String(version)}`);
@@ -480,6 +502,30 @@ export function deserializeSnapshot(rawJson: string): SaveSnapshotV8 {
       ? cloneProgressionState(rawProg as ProgressionState)
       : createInitialProgressionState();
 
+  // 9. Migrate KE-D10 MetropolitanWorldState & KE-D11 StoryState (V1..V8 -> V9)
+  const rawMetro = candidate.metropolitanWorld as Partial<MetropolitanWorldState> | undefined;
+  const migratedMetroWorld: MetropolitanWorldState =
+    rawMetro && typeof rawMetro === 'object' && Array.isArray(rawMetro.unlockedDistrictIds)
+      ? cloneMetropolitanWorldState(rawMetro as MetropolitanWorldState)
+      : createInitialMetropolitanWorldState();
+
+  for (const rs of migratedRouteStates) {
+    if (!rs.owned) continue;
+    const r = getRouteById(rs.routeId);
+    if (r && !migratedMetroWorld.unlockedDistrictIds.includes(r.district)) {
+      migratedMetroWorld.unlockedDistrictIds.push(r.district);
+    }
+  }
+
+  const rawStory = candidate.storyState as Partial<StoryState> | undefined;
+  const migratedStoryState: StoryState =
+    rawStory &&
+    typeof rawStory === 'object' &&
+    typeof rawStory.currentChapterNumber === 'number' &&
+    rawStory.relationships
+      ? cloneStoryState(rawStory as StoryState)
+      : createInitialStoryState();
+
   const placedStructures: PlacedStructure[] = Array.isArray(candidate.placedStructures)
     ? (candidate.placedStructures as PlacedStructure[])
     : [];
@@ -503,6 +549,8 @@ export function deserializeSnapshot(rawJson: string): SaveSnapshotV8 {
     competitorState: migratedCompetitorState,
     eventState: migratedEventState,
     progression: migratedProgression,
+    metropolitanWorld: migratedMetroWorld,
+    storyState: migratedStoryState,
     placedStructures,
     notifications: Array.isArray(candidate.notifications)
       ? (candidate.notifications as SimNotification[])
