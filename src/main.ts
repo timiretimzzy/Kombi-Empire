@@ -490,10 +490,16 @@ class KombiEmpireApp {
       onOpenAccount: (tab) => {
         this.accountModal.open(tab ?? 'account');
       },
+      onReturnWelcome: async () => {
+        await this.saveGame(false);
+        const homeUrl = (import.meta.env?.BASE_URL ?? '/').replace(/\/?$/, '/');
+        window.location.href = homeUrl;
+      },
       onSaveGame: () => this.saveGame(true),
     });
 
-    this.cloudSync = new CloudSyncClient('');
+    const apiBase = (import.meta.env?.BASE_URL ?? '/').replace(/\/+$/, '');
+    this.cloudSync = new CloudSyncClient(apiBase);
     this.cloudSync.subscribe((cs) => {
       const visualState =
         cs.syncState === 'conflict'

@@ -2,26 +2,448 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-    <meta name="theme-color" content="#252B30" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#1E2327" />
+    <title>Kombi Empire — Harare Transport Tycoon (Public Beta)</title>
+    <meta
+      name="description"
+      content="Build and run a kombi transport empire across Greater Harare, Zimbabwe. Manage HiAce fleets, crews, VID & ZRP compliance, rival operators, and daily Harare operating chaos right in your browser."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Kombi Empire" />
+    <meta property="og:title" content="Kombi Empire — Harare Transport Tycoon (Public Beta)" />
+    <meta
+      property="og:description"
+      content="Start with one HiAce at Central Rank. Keep your VID papers clean, outmanoeuvre rival syndicates, handle potholes and diesel queues, and expand across sixteen Harare districts."
+    />
+    <meta property="og:url" content="https://timire.co.zw/kombi-empire/" />
+    <meta property="og:image" content="https://timire.co.zw/kombi-empire/media/harare-rank-closeup.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Kombi Empire — Harare Transport Tycoon (Public Beta)" />
+    <meta
+      name="twitter:description"
+      content="Run Harare's kombi routes in 3D right in your browser. Manage fleets, crews, VID/ZRP roadblocks, rival operators, and 16 Greater Harare districts."
+    />
+    <meta name="twitter:image" content="https://timire.co.zw/kombi-empire/media/harare-rank-closeup.jpg" />
+    <link rel="canonical" href="https://timire.co.zw/kombi-empire/" />
     <link
       rel="icon"
       type="image/svg+xml"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='5' fill='%23252B30'/%3E%3Crect x='4' y='9' width='24' height='12' rx='2' fill='%23F1E8D7'/%3E%3Crect x='4' y='15' width='24' height='3' fill='%23E9A13B'/%3E%3Crect x='0' y='28' width='32' height='4' fill='%23A95637'/%3E%3Ccircle cx='10' cy='22' r='3' fill='%23A95637'/%3E%3Ccircle cx='22' cy='22' r='3' fill='%23A95637'/%3E%3C/svg%3E"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='5' fill='%231E2327'/%3E%3Crect x='4' y='9' width='24' height='12' rx='2' fill='%23F4ECE0'/%3E%3Crect x='4' y='15' width='24' height='3' fill='%23E9A13B'/%3E%3Crect x='0' y='28' width='32' height='4' fill='%23A95637'/%3E%3Ccircle cx='10' cy='22' r='3' fill='%23A95637'/%3E%3Ccircle cx='22' cy='22' r='3' fill='%23A95637'/%3E%3C/svg%3E"
     />
-    <title>Kombi Empire — Harare Transport Tycoon</title>
   </head>
   <body>
-    <div id="app">
-      <canvas id="game-canvas" aria-label="Harare 3D Isometric City View"></canvas>
-      <div id="loading-overlay" class="loading-overlay" aria-live="polite">
-        <div class="loading-card">
-          <div class="loading-title">KOMBI EMPIRE</div>
-          <div class="loading-sub">Loading Harare 3D Assets...</div>
+    <header class="site-header">
+      <div class="wrap header-inner">
+        <a class="brand-mark" href="./" aria-label="Kombi Empire Home">
+          <span class="brand-emblem" aria-hidden="true">
+            <svg viewBox="0 0 28 28" width="22" height="22" fill="none">
+              <rect x="2" y="7" width="24" height="12" rx="2.5" fill="#F4ECE0" />
+              <rect x="2" y="13" width="24" height="2.6" fill="#E9A13B" />
+              <rect x="5" y="9" width="5" height="3.2" rx="0.6" fill="#252B30" />
+              <rect x="11.5" y="9" width="5" height="3.2" rx="0.6" fill="#252B30" />
+              <rect x="18" y="9" width="5.5" height="3.2" rx="0.6" fill="#252B30" />
+              <circle cx="8" cy="20" r="2.7" fill="#A95637" stroke="#1E2327" stroke-width="1.2" />
+              <circle cx="20" cy="20" r="2.7" fill="#A95637" stroke="#1E2327" stroke-width="1.2" />
+            </svg>
+          </span>
+          <span class="brand-text">
+            <strong>KOMBI EMPIRE</strong>
+            <span>HARARE · ZIMBABWE</span>
+          </span>
+        </a>
+
+        <nav class="site-nav" aria-label="Primary">
+          <a href="#the-game">The Game</a>
+          <a href="#the-fleet">Fleet</a>
+          <a href="#cloud-saves">Cloud Saves</a>
+          <a href="#faq">FAQ</a>
+        </nav>
+
+        <a class="btn-play-nav" href="./play/" data-testid="nav-play-beta">
+          Play the Beta <span aria-hidden="true">→</span>
+        </a>
+      </div>
+    </header>
+
+    <main>
+      <!-- HERO: ASPHALT CHARCOAL EDITORIAL LAUNCH -->
+      <section class="hero-band">
+        <div class="wrap hero-grid">
+          <div class="hero-copy">
+            <div class="beta-plate">
+              <span class="plate-dot" aria-hidden="true"></span>
+              <span>EARLY-ACCESS PUBLIC BETA · PLAYABLE IN BROWSER</span>
+            </div>
+
+            <h1 class="hero-title">
+              RUN HARARE'S<br />
+              KOMBI ROUTES.
+            </h1>
+
+            <p class="hero-lead">
+              A 3D Zimbabwean transport tycoon simulation. Start at Central Rank with a modest HiAce
+              fleet, keep your VID &amp; ZINARA papers legal, outmanoeuvre rival operators, handle
+              Harare's potholes and diesel queues, and expand across sixteen districts.
+            </p>
+
+            <div class="hero-actions">
+              <a class="btn-play-hero" href="./play/" data-testid="hero-play-beta">
+                PLAY THE BETA <span class="btn-arrow" aria-hidden="true">→</span>
+              </a>
+              <a class="btn-outline-dark" href="#cloud-saves">How Cloud Saves Work</a>
+            </div>
+
+            <dl class="hero-specs">
+              <div>
+                <dt>WORLD</dt>
+                <dd>16 Harare Districts</dd>
+              </div>
+              <div>
+                <dt>PLATFORM</dt>
+                <dd>Desktop &amp; Mobile Web</dd>
+              </div>
+              <div>
+                <dt>PROGRESS</dt>
+                <dd>Guest or Cloud Account</dd>
+              </div>
+            </dl>
+          </div>
+
+          <figure class="hero-frame">
+            <div class="frame-chrome">
+              <span class="route-plate">BAY 2 · GLEN VIEW ↔ CBD</span>
+              <span class="frame-tag">ACTUAL IN-ENGINE 3D FOOTAGE</span>
+            </div>
+            <img
+              src="./media/harare-rank-closeup.jpg"
+              alt="Green Toyota HiAce kombi boarding commuters at Harare Central Rank Bay 2 in Kombi Empire"
+              width="1280"
+              height="720"
+              loading="eager"
+            />
+            <figcaption>
+              Every commuter, route queue, fare adjustment, and kombi turnaround runs live in a
+              real-time 3D Harare city slice with off-screen metropolitan highway simulation.
+            </figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <!-- FLEET SHOWCASE: WARM IVORY STUDIO BAND -->
+      <section class="ivory-band fleet-band" id="the-fleet">
+        <div class="wrap">
+          <div class="section-head">
+            <span class="kicker">BLENDER-AUTHORED 3D FLEET</span>
+            <h2>Three Iconic Generations of the Harare Kombi</h2>
+            <p>
+              Start with a battle-tested 1998 H100 High-Roof, graduate to the H200 Siyaya corridor
+              workhorse, and unlock the modern Quantum Executive as your Harare reputation climbs.
+              Every kombi can be named, painted, upgraded with real 3D rims, bullbars, and roof
+              racks, and tracked across its full lifetime ROI.
+            </p>
+          </div>
+
+          <figure class="studio-showcase">
+            <img
+              src="./media/fleet-trio-blender.jpg"
+              alt="Blender 3D renders of the 1998 H100 High-Roof, 2007 H200 Siyaya, and 2018 Quantum Executive kombis side by side"
+              width="960"
+              height="390"
+              loading="lazy"
+              decoding="async"
+            />
+            <div class="fleet-roster-bar">
+              <div class="fleet-spec">
+                <span class="mono-code">GEN 01 · ENTRY WORKHORSE</span>
+                <strong>1998 HiAce H100 High-Roof</strong>
+                <span>15 seats · Low buy-in · Day-1 starter</span>
+              </div>
+              <div class="fleet-spec">
+                <span class="mono-code">GEN 02 · CORRIDOR BACKBONE</span>
+                <strong>2007 HiAce H200 Siyaya</strong>
+                <span>18 seats · Balanced reliability · Rep 48+</span>
+              </div>
+              <div class="fleet-spec">
+                <span class="mono-code">GEN 03 · EXECUTIVE FLAGSHIP</span>
+                <strong>2018 HiAce Quantum</strong>
+                <span>18 seats · Peak yield &amp; fuel economy · Rep 62+</span>
+              </div>
+            </div>
+          </figure>
+        </div>
+      </section>
+
+      <!-- GAMEPLAY SPREADS: REAL SCREENSHOTS, EDITORIAL RHYTHM -->
+      <section class="paper-band" id="the-game">
+        <div class="wrap spreads">
+          <div class="section-head">
+            <span class="kicker">WHAT MAKES IT ZIMBABWEAN</span>
+            <h2>Not a Generic Bus Sim With HiAce Skins</h2>
+            <p>
+              You aren't just drawing lines on a quiet European map. You are managing the real,
+              recognizable decisions of operating a commuter fleet in Harare — without turning the
+              game into a random punishment generator.
+            </p>
+          </div>
+
+          <!-- SPREAD 1 -->
+          <article class="spread">
+            <div class="spread-copy">
+              <span class="spread-num">01 / GARAGE &amp; DEPOT EMPIRE</span>
+              <h3>Build Your Fleet &amp; Upgrade Central Rank</h3>
+              <p>
+                Inspect every kombi in a live 360° 3D workshop. Swap tyres, chrome alloys, roof
+                racks, nudge bars, and custom liveries. Expand Central Rank from a dusty single-bay
+                stand to a covered Level 3 terminal, and construct bulk fuel bowsers, wash bays,
+                crew rest lounges, workshops, and security gates that measurably cut operating costs.
+              </p>
+              <ul class="fact-list">
+                <li>27 modular upgrades reflected directly on 3D vehicles</li>
+                <li>11 buildable Harare depot facilities with real economic bonuses</li>
+                <li>Hire drivers, conductors &amp; mechanics across 4 shift patterns</li>
+              </ul>
+            </div>
+            <figure class="spread-media">
+              <img
+                src="./media/garage-3d-studio.jpg"
+                alt="Kombi Empire 3D Garage and Workshop customization studio showing Mbare Thunder H100"
+                width="960"
+                height="540"
+                loading="lazy"
+                decoding="async"
+              />
+            </figure>
+          </article>
+
+          <!-- SPREAD 2 -->
+          <article class="spread spread-reverse">
+            <div class="spread-copy">
+              <span class="spread-num">02 / VID, ZINARA &amp; ZRP COMPLIANCE</span>
+              <h3>Keep Your Papers Clean — Or Gamble at Roadblocks</h3>
+              <p>
+                Every kombi tracks its VID Certificate of Fitness, ZINARA licence disc, PSV
+                passenger liability insurance, route permit, tyres, brakes, and lights — alongside
+                driver Class 1/2 licences and TSCZ Defensive Driving Certificates.
+              </p>
+              <p>
+                Compliant vehicles and licensed drivers pass routine roadblocks cleanly. Neglect
+                your maintenance or let discs expire, and you risk warnings, spot fines, defect
+                notices, VID yard impoundment, or driver detention.
+              </p>
+            </div>
+            <figure class="spread-media">
+              <img
+                src="./media/vid-zrp-compliance.jpg"
+                alt="Kombi Empire VID and ZRP compliance inspection panel and live Harare Central Rank"
+                width="960"
+                height="540"
+                loading="lazy"
+                decoding="async"
+              />
+            </figure>
+          </article>
+
+          <!-- SPREAD 3 -->
+          <article class="spread">
+            <div class="spread-copy">
+              <span class="spread-num">03 / RIVAL OPERATORS &amp; HARARE CHAOS</span>
+              <h3>Defend Your Corridors Through Potholes, Rains &amp; Payday Rushes</h3>
+              <p>
+                Five rival Harare operators actively compete for passengers, undercut fares, and
+                invade lucrative routes. Push back with service blitzes, prime loading bay access,
+                fare matches, corridor truces, or Harare Commuter Operators Association (HCOA)
+                territory petitions.
+              </p>
+              <p>
+                Plan around school-opening surges, rainy-season potholes, forecourt diesel queues,
+                and conductor USD/ZiG small-change floats as you unlock 16 Greater Harare districts
+                across a six-month narrative campaign.
+              </p>
+            </div>
+            <figure class="spread-media spread-duo">
+              <img
+                src="./media/rival-competition.jpg"
+                alt="Active Harare rival operators and corridor market share tactical panel"
+                width="960"
+                height="540"
+                loading="lazy"
+                decoding="async"
+              />
+              <img
+                src="./media/harare-ops.jpg"
+                alt="Harare seasonal demand, USD/ZiG conductor change float, fuel sources, and pothole surface report"
+                width="960"
+                height="540"
+                loading="lazy"
+                decoding="async"
+              />
+            </figure>
+          </article>
+        </div>
+      </section>
+
+      <!-- EARLY ACCESS BETA & CLOUD SAVES BAND -->
+      <section class="charcoal-band" id="cloud-saves">
+        <div class="wrap beta-grid">
+          <div class="beta-col">
+            <span class="kicker kicker-amber">EARLY-ACCESS PUBLIC BETA</span>
+            <h2>Play Instantly. Keep Your Empire Across Devices.</h2>
+            <p class="dark-copy">
+              Kombi Empire is in active public beta. Core gameplay, 3D Harare rendering, VID/ZRP
+              compliance, rival route competition, and cross-device cloud saves are live — and your
+              feedback directly shapes balancing and upcoming polish.
+            </p>
+            <div class="save-steps">
+              <div class="save-step">
+                <span class="step-tag">01</span>
+                <div>
+                  <strong>Start immediately as a Guest</strong>
+                  <p>No sign-up wall. Your progress saves automatically to local browser storage.</p>
+                </div>
+              </div>
+              <div class="save-step">
+                <span class="step-tag">02</span>
+                <div>
+                  <strong>Create a free self-hosted account anytime</strong>
+                  <p>
+                    Click <em>Account</em> in the top bar with your email and password. Your local
+                    guest empire uploads automatically — nothing is lost.
+                  </p>
+                </div>
+              </div>
+              <div class="save-step">
+                <span class="step-tag">03</span>
+                <div>
+                  <strong>Continue on phone, tablet, or desktop</strong>
+                  <p>
+                    Sign in on another device to pick up your exact fleet, cash, routes, and story.
+                    Revision locking prevents devices from silently overwriting each other.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <aside class="beta-card">
+            <div class="beta-card-head">
+              <span class="mono-code">BETA DISPATCH STATUS</span>
+              <span class="live-badge">LIVE BETA</span>
+            </div>
+            <dl class="beta-meta">
+              <div>
+                <dt>World Scope</dt>
+                <dd>16 Greater Harare Districts · 14 Corridors</dd>
+              </div>
+              <div>
+                <dt>Campaign</dt>
+                <dd>6-Month Story Arc · 8 Original Characters</dd>
+              </div>
+              <div>
+                <dt>Accounts &amp; Saves</dt>
+                <dd>Self-hosted PostgreSQL · Zero third-party auth</dd>
+              </div>
+              <div>
+                <dt>Bug &amp; Realism Reports</dt>
+                <dd>Built-in <strong>Account → Feedback</strong> form inside the game</dd>
+              </div>
+            </dl>
+            <a class="btn-play-hero btn-full" href="./play/" data-testid="beta-card-play">
+              LAUNCH KOMBI EMPIRE <span class="btn-arrow" aria-hidden="true">→</span>
+            </a>
+            <p class="beta-fineprint">
+              You can return to this welcome page anytime from the game header — your empire
+              autosaves before leaving.
+            </p>
+          </aside>
+        </div>
+      </section>
+
+      <!-- COMPACT FAQ -->
+      <section class="ivory-band faq-band" id="faq">
+        <div class="wrap faq-wrap">
+          <div class="section-head">
+            <span class="kicker">QUICK ANSWERS</span>
+            <h2>Beta FAQ</h2>
+          </div>
+
+          <div class="faq-list">
+            <details open>
+              <summary>Which browsers and devices work best?</summary>
+              <p>
+                Kombi Empire runs in modern Desktop Chrome, Desktop Firefox, Edge, and mobile
+                browsers with WebGL support. It is tuned for both widescreen desktop monitors and
+                portrait phones, keeping WebGL draw calls under 120 for smooth performance.
+              </p>
+            </details>
+
+            <details>
+              <summary>Will I lose my progress if I start as a Guest first?</summary>
+              <p>
+                No. Guest progress is stored locally in your browser's IndexedDB. Whenever you
+                decide to create an account inside the <strong>Account</strong> menu, your existing
+                local Harare empire is automatically synced to the cloud.
+              </p>
+            </details>
+
+            <details>
+              <summary>How do I continue my empire between my phone and computer?</summary>
+              <p>
+                Sign in with the same email and password on both devices. You can stay logged in on
+                multiple devices at once. If another device is already active, the sync guard offers
+                a safe choice to take over, load the latest cloud revision, or browse read-only.
+              </p>
+            </details>
+
+            <details>
+              <summary>How do I report a bug or suggest a Harare realism detail?</summary>
+              <p>
+                Click <strong>Account</strong> in the top bar of the game and open the
+                <strong>Feedback</strong> tab. Choose a category (Bug, Balance, Mobile UI, or
+                Zimbabwean Authenticity) and submit directly — no external tracker needed.
+              </p>
+            </details>
+
+            <details>
+              <summary>Is Kombi Empire free during the beta?</summary>
+              <p>
+                Yes. The public beta is completely free to play in your browser with no downloads,
+                no ads, and no third-party social login tracking.
+              </p>
+            </details>
+          </div>
+        </div>
+      </section>
+
+      <!-- FINAL CALL TO ACTION -->
+      <section class="closing-band">
+        <div class="wrap closing-inner">
+          <div>
+            <span class="kicker kicker-amber">CENTRAL RANK IS WAITING</span>
+            <h2>Ready to Dispatch Your First Kombi?</h2>
+          </div>
+          <a class="btn-play-hero" href="./play/" data-testid="closing-play-beta">
+            PLAY THE BETA <span class="btn-arrow" aria-hidden="true">→</span>
+          </a>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="wrap footer-inner">
+        <div class="footer-brand">
+          <strong>KOMBI EMPIRE</strong>
+          <span>An independent Harare transport tycoon simulation · Public Beta</span>
+        </div>
+        <div class="footer-links">
+          <a href="./play/">Play Game</a>
+          <a href="#cloud-saves">Cloud Saves</a>
+          <a href="#faq">FAQ</a>
+          <a href="https://timire.co.zw/">timire.co.zw</a>
         </div>
       </div>
-      <div id="hud-root"></div>
-    </div>
-    <script type="module" src="/src/main.ts"></script>
+    </footer>
+
+    <script type="module" src="/src/landing.ts"></script>
   </body>
 </html>

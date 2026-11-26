@@ -42,7 +42,7 @@ test.describe('KE-D21 Cross-Device Account & Cloud Save Continuity (Phone <-> De
         'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36',
     });
     const phonePage = await phoneContext.newPage();
-    await phonePage.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+    await phonePage.goto(`${baseUrl}/play/`, { waitUntil: 'domcontentloaded' });
     await phonePage.waitForFunction(
       () => Boolean(window.__KOMBI_APP__?.isReady()) && (window.__KOMBI_PERF__?.frameCount ?? 0) >= 6,
       { timeout: 30_000 }
@@ -96,7 +96,7 @@ test.describe('KE-D21 Cross-Device Account & Cloud Save Continuity (Phone <-> De
         'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36',
     });
     const desktopPage = await desktopContext.newPage();
-    await desktopPage.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+    await desktopPage.goto(`${baseUrl}/play/`, { waitUntil: 'domcontentloaded' });
     await desktopPage.waitForFunction(
       () => Boolean(window.__KOMBI_APP__?.isReady()) && (window.__KOMBI_PERF__?.frameCount ?? 0) >= 6,
       { timeout: 30_000 }
@@ -150,7 +150,7 @@ test.describe('KE-D21 Cross-Device Account & Cloud Save Continuity (Phone <-> De
       viewport: { width: 390, height: 844 },
     });
     const phonePage2 = await phoneContext2.newPage();
-    await phonePage2.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+    await phonePage2.goto(`${baseUrl}/play/`, { waitUntil: 'domcontentloaded' });
     await phonePage2.waitForFunction(
       () => Boolean(window.__KOMBI_APP__?.isReady()) && (window.__KOMBI_PERF__?.frameCount ?? 0) >= 6,
       { timeout: 30_000 }

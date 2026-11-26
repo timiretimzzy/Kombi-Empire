@@ -1,11 +1,19 @@
+import { resolve } from 'node:path';
 import { defineConfig } from 'vite';
 
+const basePath = (process.env.VITE_BASE_PATH ?? '/').replace(/\/?$/, '/');
+
 export default defineConfig({
+  base: basePath,
   server: {
     port: 5173,
     strictPort: false,
     proxy: {
       '/api': {
+        target: 'http://127.0.0.1:8787',
+        changeOrigin: false,
+      },
+      '/kombi-empire/api': {
         target: 'http://127.0.0.1:8787',
         changeOrigin: false,
       },
@@ -18,19 +26,23 @@ export default defineConfig({
     {
       name: 'kombi-static-preview-api-fallback',
       configurePreviewServer(server) {
-        server.middlewares.use('/api/auth/me', (_req, res) => {
-          res.statusCode = 200;
-          res.setHeader('Content-Type', 'application/json; charset=utf-8');
-          res.end(
-            JSON.stringify({
-              ok: true,
-              authenticated: false,
-              user: null,
-              csrfToken: null,
-              sessionId: null,
-              staticPreviewMode: true,
-            })
-          );
+        server.middlewares.use((req, res, next) => {
+          if (req.url === '/api/auth/me' || req.url === '/kombi-empire/api/auth/me') {
+            res.statusCode = 200;
+            res.setHeader('Content-Type', 'application/json; charset=utf-8');
+            res.end(
+              JSON.stringify({
+                ok: true,
+                authenticated: false,
+                user: null,
+                csrfToken: null,
+                sessionId: null,
+                staticPreviewMode: true,
+              })
+            );
+            return;
+          }
+          next();
         });
       },
     },
@@ -39,6 +51,10 @@ export default defineConfig({
     target: 'es2022',
     sourcemap: true,
     rollupOptions: {
+      input: {
+        main: resolve(__dirname, 'index.html'),
+        play: resolve(__dirname, 'play/index.html'),
+      },
       output: {
         manualChunks: {
           'three-vendor': ['three'],

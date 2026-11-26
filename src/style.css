@@ -3751,3 +3751,13 @@ body,
   color: var(--ke-ivory);
   border-color: var(--ke-amber);
 }
+
+.brand-home-btn {
+  border: none;
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+}
+.brand-home-btn:hover {
+  filter: brightness(1.06);
+}

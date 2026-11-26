@@ -13,8 +13,10 @@ export interface ServerConfig {
   host: string;
   nodeEnv: 'development' | 'test' | 'production';
   publicBaseUrl: string;
+  apiBasePath: string;
   databaseUrl: string | null;
   cookieName: string;
+  cookiePath: string;
   cookieSecure: boolean;
   cookieSameSite: 'Lax' | 'Strict' | 'None';
   sessionTtlDays: number;
@@ -38,6 +40,13 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
   const port = Number.isInteger(parsedPort) && parsedPort >= 0 ? parsedPort : 8787;
   const host = env.HOST ?? '127.0.0.1';
   const publicBaseUrl = (env.PUBLIC_BASE_URL ?? `http://${host}:${port}`).replace(/\/+$/, '');
+  const rawApiBasePath = (env.API_BASE_PATH ?? '').trim().replace(/\/+$/, '');
+  const apiBasePath = rawApiBasePath
+    ? rawApiBasePath.startsWith('/')
+      ? rawApiBasePath
+      : `/${rawApiBasePath}`
+    : '';
+  const cookiePath = (env.COOKIE_PATH ?? (apiBasePath || '/')).trim() || '/';
   const databaseUrl = env.DATABASE_URL?.trim() || null;
 
   const cookieSecure =
@@ -67,8 +76,10 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
     host,
     nodeEnv,
     publicBaseUrl,
+    apiBasePath,
     databaseUrl,
     cookieName: env.SESSION_COOKIE_NAME ?? 'ke_session',
+    cookiePath,
     cookieSecure,
     cookieSameSite,
     sessionTtlDays: Math.max(1, Number.parseInt(env.SESSION_TTL_DAYS ?? '30', 10) || 30),

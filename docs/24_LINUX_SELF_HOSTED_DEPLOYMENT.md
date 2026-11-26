@@ -1,6 +1,29 @@
-# 24 — Self-Hosted Linux VPS Deployment & Operations Guide (`KE-D21` / `KE-D26`)
+# 24 — Self-Hosted Linux VPS Deployment & Operations Guide (`KE-D21` / `KE-D26` / Public Beta Live)
 
-> **Honest Verification Note:** The deployment scripts, systemd service, Nginx reverse proxy config, and PostgreSQL schema migration (`server/migrations/001_initial_schema.sql`) have been authored and validated for syntax and API contract compliance in automated tests, while **actual Linux VPS + live PostgreSQL + production SMTP execution remains to be run on the target Linux host** (no local PostgreSQL daemon or Linux host is installed in the Windows development environment).
+> **Live Deployment Status (Verified 2026-11-26):** Kombi Empire is deployed and verified live under the existing `timire` Nginx project at **`https://timire.co.zw/kombi-empire`** (Welcome Page), **`https://timire.co.zw/kombi-empire/play/`** (3D Game), and **`https://timire.co.zw/kombi-empire/api/*`** (Node.js + PostgreSQL 17 API). Email verification and password-reset delivery remain pending production SMTP credentials in `/etc/timire/kombi-empire.env` (`smtpConfigured: false`).
+
+---
+
+## 0. Actual Live Production Topology (`timire.co.zw/kombi-empire`)
+
+| Component | Live Location / Value |
+| --- | --- |
+| **Public Welcome Page** | `https://timire.co.zw/kombi-empire` (canonical `/kombi-empire/`) |
+| **Direct 3D Game URL** | `https://timire.co.zw/kombi-empire/play/` |
+| **API Health Endpoint** | `https://timire.co.zw/kombi-empire/api/health` |
+| **Static Frontend Root** | `/var/www/kombi-empire/dist` (built with `VITE_BASE_PATH=/kombi-empire/`) |
+| **Backend App Root** | `/var/www/kombi-empire-api` (`dist-server/index.js`, owned by `www-data`) |
+| **Systemd Service** | `kombi-empire-api.service` (runs as unprivileged `www-data`, bound to `127.0.0.1:5104`) |
+| **Secret Environment File** | `/etc/timire/kombi-empire.env` (`root:www-data`, `chmod 640`, never committed) |
+| **Nginx Virtual Host** | `/etc/nginx/sites-available/timire` (isolated `/kombi-empire*` blocks; pre-change backup at `/etc/nginx/sites-available/timire.bak.pre-kombi-20261126T091150Z`) |
+| **PostgreSQL 17 Database** | Database `kombi_empire`, role `kombi_empire_app` (8 public tables migrated) |
+| **Service Logs** | `journalctl -u kombi-empire-api -n 100 --no-pager` |
+| **Automated DB Backups** | `/var/backups/kombi-empire/` via `/etc/cron.d/kombi-empire-backup` (`03:20 UTC` daily, 14-day retention) |
+
+### Enabling Production SMTP (Email Verification & Password Reset)
+1. Edit `/etc/timire/kombi-empire.env` on the server and set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, and `SMTP_SECURE`.
+2. Restart the API service: `sudo systemctl restart kombi-empire-api`
+3. Confirm `smtpConfigured: true` at `curl -fsS https://timire.co.zw/kombi-empire/api/health`.
 
 ---
 

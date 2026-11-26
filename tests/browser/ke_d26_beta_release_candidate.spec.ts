@@ -9,7 +9,7 @@ test.describe('KE-D22–D26 Beta Release Candidate Gameplay & Mobile QA', () => 
       await page.setViewportSize({ width: 1280, height: 720 });
     }
 
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await page.goto('/play/', { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(
       () =>
         Boolean(window.__KOMBI_APP__?.isReady()) &&

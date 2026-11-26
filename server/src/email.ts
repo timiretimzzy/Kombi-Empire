@@ -49,7 +49,7 @@ export class EmailService {
     token: string;
     publicBaseUrl: string;
   }): Promise<SentEmailRecord> {
-    const verifyUrl = `${params.publicBaseUrl}/?verifyEmailToken=${encodeURIComponent(params.token)}`;
+    const verifyUrl = `${params.publicBaseUrl}/play/?verifyEmailToken=${encodeURIComponent(params.token)}`;
     const subject = 'Verify your Kombi Empire Harare account';
     const text = [
       `Mhoro ${params.displayName},`,
@@ -88,7 +88,7 @@ export class EmailService {
     token: string;
     publicBaseUrl: string;
   }): Promise<SentEmailRecord> {
-    const resetUrl = `${params.publicBaseUrl}/?resetPasswordToken=${encodeURIComponent(params.token)}`;
+    const resetUrl = `${params.publicBaseUrl}/play/?resetPasswordToken=${encodeURIComponent(params.token)}`;
     const subject = 'Reset your Kombi Empire password';
     const text = [
       `Mhoro ${params.displayName},`,

@@ -5,6 +5,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added & Deployed — Public Beta Launch (`https://timire.co.zw/kombi-empire`)
+- **Public Welcome Page & Subpath Multi-Page Build:**
+  - Built an editorial `KE-VD1` public landing page (`index.html`, `src/landing.ts`, `src/styles/landing.css`) with self-hosted Barlow Condensed / Inter / IBM Plex Mono fonts, Blender-rendered HiAce trio & real in-engine Harare screenshots (compressed to `580 KB` total JPEG with lazy loading below the fold), OpenGraph / Twitter `summary_large_image` social preview metadata, FAQ accordion, Beta Cloud Saves section, and direct launch CTAs into `/kombi-empire/play/`.
+  - Configured multi-page Vite subpath routing (`VITE_BASE_PATH=/kombi-empire/`), `BASE_URL`-prefixed 3D GLB/texture registry (`assetRegistry.ts`), relative Vite-bundled WOFF2 fonts (`src/styles/fonts.css`), autosave-and-return topbar brand button (`hud.ts`), and subpath-aware backend routing & scoped session cookies (`API_BASE_PATH`, `COOKIE_PATH` in `server/src/{config,app,email}.ts`).
+- **Production 3D Asset Loader Hardening (`src/game/rendering/three/loaders/assetLoader.ts`):**
+  - Replaced unthrottled 35-request `Promise.all` burst with a 4-worker bounded concurrency pool, exponential-backoff retry (up to 4 attempts per asset), and live `(completed/35)` loading progress so real mobile/international networks never suffer HTTP/2 `ERR_CONNECTION_RESET` boot failures.
+- **Live Production Deployment & Verification (`timire.co.zw/kombi-empire`):**
+  - Deployed isolated `/kombi-empire`, `/kombi-empire/play`, `/kombi-empire/assets/` (gzip + `immutable` caching, cutting GLB transfer size ~78%), and `/kombi-empire/api/` (`127.0.0.1:5104`) under `/etc/nginx/sites-available/timire` without disrupting existing `timire.co.zw` sibling sites.
+  - Provisioned PostgreSQL 17 database `kombi_empire` (8 tables), verified live `pg_dump` backup + restore drill into a temporary database, installed daily `03:20 UTC` backup cron (`/etc/cron.d/kombi-empire-backup`), and verified `kombi-empire-api.service` restart survival.
+  - Verified full end-to-end live Playwright QA (`tests/browser/live_production_qa.spec.ts`) against `https://timire.co.zw/kombi-empire` (`1 passed`, `0` console/network errors, `89` DC desktop / `73` DC mobile, verified HTTPS `ke_session` cookie flags, guest-to-PostgreSQL auto-migration, beta feedback persistence, cross-device cloud restore, and clean return to welcome page).
+  - Published [PUBLIC_BETA_LAUNCH_REPORT.md](file:///c:/Users/TIMIRE/Desktop/KOMBI%20EMPIRE/docs/reports/PUBLIC_BETA_LAUNCH_REPORT.md) and updated [24_LINUX_SELF_HOSTED_DEPLOYMENT.md](file:///c:/Users/TIMIRE/Desktop/KOMBI%20EMPIRE/docs/24_LINUX_SELF_HOSTED_DEPLOYMENT.md).
+
 ### Added & Verified — Assignments KE-D21 through KE-D26 (Self-Hosted Accounts & Cloud Saves, Zimbabwean Compliance & Enforcement, Active Rival Competition, Harare Operating Chaos & Beta Release Candidate)
 - **Self-Hosted Accounts, Auth & Multi-Device Cloud Saves (`KE-D21`):**
   - Built compact self-hosted Node.js + PostgreSQL API server (`server/`) with reproducible DDL migration (`server/migrations/001_initial_schema.sql`), Argon2id password hashing (`@node-rs/argon2`), HttpOnly/SameSite/Secure session cookies with `24h` rotation, session-bound CSRF headers, sliding-window rate limiting, configurable Nodemailer SMTP + dev outbox, unlimited device sessions, optimistic revision concurrency + active-writer session takeover, 10-revision recovery history, and Linux VPS deployment/backup scripts (`server/deploy/`, [24_LINUX_SELF_HOSTED_DEPLOYMENT.md](file:///c:/Users/TIMIRE/Desktop/KOMBI%20EMPIRE/docs/24_LINUX_SELF_HOSTED_DEPLOYMENT.md)).

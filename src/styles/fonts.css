@@ -10,7 +10,7 @@
   font-style: normal;
   font-weight: 600;
   font-display: swap;
-  src: url('/fonts/barlow-condensed-600.woff2') format('woff2');
+  src: url('./fonts/barlow-condensed-600.woff2') format('woff2');
 }
 
 @font-face {
@@ -18,7 +18,7 @@
   font-style: normal;
   font-weight: 700;
   font-display: swap;
-  src: url('/fonts/barlow-condensed-700.woff2') format('woff2');
+  src: url('./fonts/barlow-condensed-700.woff2') format('woff2');
 }
 
 @font-face {
@@ -26,7 +26,7 @@
   font-style: normal;
   font-weight: 800;
   font-display: swap;
-  src: url('/fonts/barlow-condensed-800.woff2') format('woff2');
+  src: url('./fonts/barlow-condensed-800.woff2') format('woff2');
 }
 
 /* Inter — Body Text, Descriptions, Navigation, Tooltips & Dialogues (Variable 400–700) */
@@ -35,7 +35,7 @@
   font-style: normal;
   font-weight: 400 700;
   font-display: swap;
-  src: url('/fonts/inter-variable.woff2') format('woff2');
+  src: url('./fonts/inter-variable.woff2') format('woff2');
 }
 
 /* IBM Plex Mono — Cash, Revenue, Fuel, Vehicle Stats, Clock & Numerical Telemetry */
@@ -44,7 +44,7 @@
   font-style: normal;
   font-weight: 400;
   font-display: swap;
-  src: url('/fonts/ibm-plex-mono-400.woff2') format('woff2');
+  src: url('./fonts/ibm-plex-mono-400.woff2') format('woff2');
 }
 
 @font-face {
@@ -52,7 +52,7 @@
   font-style: normal;
   font-weight: 500;
   font-display: swap;
-  src: url('/fonts/ibm-plex-mono-500.woff2') format('woff2');
+  src: url('./fonts/ibm-plex-mono-500.woff2') format('woff2');
 }
 
 @font-face {
@@ -60,7 +60,7 @@
   font-style: normal;
   font-weight: 600;
   font-display: swap;
-  src: url('/fonts/ibm-plex-mono-600.woff2') format('woff2');
+  src: url('./fonts/ibm-plex-mono-600.woff2') format('woff2');
 }
 
 @font-face {
@@ -68,5 +68,5 @@
   font-style: normal;
   font-weight: 700;
   font-display: swap;
-  src: url('/fonts/ibm-plex-mono-700.woff2') format('woff2');
+  src: url('./fonts/ibm-plex-mono-700.woff2') format('woff2');
 }

@@ -162,6 +162,7 @@ export interface HudCallbacks {
   onSetFuelSource: (source: FuelMarketSnapshot['selectedSource']) => void;
   onResolveZimbabweIncident: (choiceId: string) => void;
   onOpenAccount: (tab?: 'account' | 'feedback') => void;
+  onReturnWelcome: () => Promise<void>;
   onSaveGame: () => Promise<void>;
 }
 
@@ -373,13 +374,13 @@ export class GameHud {
   private buildShell(): void {
     this.root.innerHTML = `
       <header class="hud-topbar" role="banner">
-        <div class="brand-cluster">
+        <button class="brand-cluster brand-home-btn" id="btn-return-welcome" title="Save & Return to Welcome Page" data-testid="btn-return-welcome">
           <div class="brand-emblem" aria-hidden="true">${ICONS.kombi}</div>
           <div class="brand-text">
             <span class="brand-title">KOMBI EMPIRE</span>
             <span class="brand-sub">HARARE · CENTRAL RANK</span>
           </div>
-        </div>
+        </button>
 
         <div class="kpi-strip">
           <div class="kpi-card kpi-cash" data-testid="hud-cash">
@@ -576,6 +577,9 @@ export class GameHud {
     });
     this.root.querySelector('#btn-open-account')!.addEventListener('click', () => {
       this.callbacks.onOpenAccount('account');
+    });
+    this.root.querySelector('#btn-return-welcome')?.addEventListener('click', () => {
+      void this.callbacks.onReturnWelcome();
     });
     const focusBtn = this.root.querySelector<HTMLButtonElement>('#btn-toggle-hud-focus')!;
     focusBtn.addEventListener('click', () => {

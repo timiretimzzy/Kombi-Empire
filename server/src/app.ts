@@ -102,7 +102,7 @@ function buildSessionCookie(
 ): string {
   const attrs = [
     `${config.cookieName}=${encodeURIComponent(rawToken)}`,
-    'Path=/',
+    `Path=${config.cookiePath}`,
     'HttpOnly',
     `SameSite=${config.cookieSameSite}`,
     `Max-Age=${maxAgeSeconds}`,
@@ -114,7 +114,7 @@ function buildSessionCookie(
 function buildClearSessionCookie(config: ServerConfig): string {
   const attrs = [
     `${config.cookieName}=`,
-    'Path=/',
+    `Path=${config.cookiePath}`,
     'HttpOnly',
     `SameSite=${config.cookieSameSite}`,
     'Max-Age=0',
@@ -301,7 +301,10 @@ export function createKombiServerApp(params: {
   async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
     const method = (req.method ?? 'GET').toUpperCase();
     const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
-    const pathname = url.pathname;
+    let pathname = url.pathname;
+    if (config.apiBasePath && pathname.startsWith(`${config.apiBasePath}/`)) {
+      pathname = pathname.slice(config.apiBasePath.length);
+    }
     const ip = getClientIp(req);
 
     // Health check
@@ -914,16 +917,21 @@ export function createKombiServerApp(params: {
 
     // ─── STATIC DIST SERVING (Optional for single-node or E2E) ─────────────────
     if (config.staticDistDir && !pathname.startsWith('/api/')) {
-      const safeRel = path.normalize(pathname === '/' ? '/index.html' : pathname).replace(/^(\.\.[/\\])+/, '');
+      const cleanPath = pathname.endsWith('/') ? `${pathname}index.html` : pathname;
+      const safeRel = path.normalize(cleanPath).replace(/^(\.\.[/\\])+/, '');
       const filePath = path.join(config.staticDistDir, safeRel);
       const resolvedRoot = path.resolve(config.staticDistDir);
       const resolvedTarget = path.resolve(filePath);
       if (resolvedTarget.startsWith(resolvedRoot)) {
         try {
           const stat = await fs.stat(resolvedTarget);
-          if (stat.isFile()) {
-            const ext = path.extname(resolvedTarget).toLowerCase();
-            const content = await fs.readFile(resolvedTarget);
+          const targetFile = stat.isDirectory()
+            ? path.join(resolvedTarget, 'index.html')
+            : resolvedTarget;
+          const fileStat = await fs.stat(targetFile);
+          if (fileStat.isFile()) {
+            const ext = path.extname(targetFile).toLowerCase();
+            const content = await fs.readFile(targetFile);
             res.writeHead(200, {
               'Content-Type': MIME_BY_EXT[ext] ?? 'application/octet-stream',
               'X-Content-Type-Options': 'nosniff',

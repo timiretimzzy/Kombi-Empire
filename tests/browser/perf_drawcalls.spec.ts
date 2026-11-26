@@ -48,7 +48,7 @@ test.describe('KE-D2 Draw-Call Budget & Cross-Browser Parity Verification', () =
     });
     page.on('pageerror', (e) => pageErrors.push(e.message));
 
-    await page.goto('/');
+    await page.goto('/play/');
     await page.waitForFunction(
       () => {
         const w = window as unknown as {

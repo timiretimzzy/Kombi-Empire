@@ -62,10 +62,14 @@ export async function saveGameToLocalStore(
       tx.onerror = () => reject(tx.error ?? new Error('IDB write failed'));
     });
     db.close();
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem('kombi_empire_has_save', '1');
+    }
     return 'indexeddb';
   } catch {
     if (typeof localStorage !== 'undefined') {
       localStorage.setItem(`${FALLBACK_PREFIX}${snapshot.slotId}`, raw);
+      localStorage.setItem('kombi_empire_has_save', '1');
       return 'localstorage';
     }
     throw new Error('No browser storage available for save persistence.');
