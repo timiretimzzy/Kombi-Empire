@@ -358,14 +358,14 @@ body,
  * ============================================================================ */
 .hud-nav-rail {
   position: fixed;
-  top: 86px;
+  top: 82px;
   left: 12px;
-  max-height: calc(100vh - 160px);
+  max-height: calc(100vh - 150px);
   overflow-y: auto;
   scrollbar-width: none;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
   padding: 5px;
   background: var(--ke-charcoal);
   border: 2px solid var(--ke-charcoal-deep);
@@ -378,9 +378,16 @@ body,
   display: none;
 }
 
+.nav-rail-sep {
+  height: 1px;
+  margin: 2px 6px;
+  background: var(--ke-border-dark-strong);
+  flex-shrink: 0;
+}
+
 .nav-btn {
   width: 66px;
-  height: 52px;
+  height: 44px;
   flex-shrink: 0;
   border-radius: var(--ke-radius-sm);
   border: 1px solid transparent;
@@ -391,7 +398,7 @@ body,
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 2px;
   cursor: pointer;
   transition: background var(--ke-dur-fast) var(--ke-ease), color var(--ke-dur-fast) var(--ke-ease), border-color var(--ke-dur-fast) var(--ke-ease);
 }
@@ -3351,5 +3358,61 @@ body,
   .nav-btn {
     min-width: 48px;
     flex: 1 0 48px;
+  }
+}
+
+/* --- KE-D13 CITY FOCUS MODE, QUICK SERVICE ACTIONS & STORY OBJECTIVE JUMPS --- */
+#hud-root.hud-focus-mode .hud-nav-rail,
+#hud-root.hud-focus-mode .hud-story-pill,
+#hud-root.hud-focus-mode .hud-drawer,
+#hud-root.hud-focus-mode .hud-inspector {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(-14px);
+}
+
+.hud-action-btn.is-active-focus {
+  background: var(--ke-amber);
+  color: var(--ke-charcoal-deep);
+  border-color: var(--ke-amber-deep);
+}
+
+.inspector-service-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.story-obj-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.story-obj-jump-btn {
+  padding: 2px 7px;
+  border-radius: var(--ke-radius-xs);
+  border: 1px solid var(--ke-amber-deep);
+  background: var(--ke-amber);
+  color: var(--ke-charcoal-deep);
+  font-family: var(--ke-font-display);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.story-obj-jump-btn:hover {
+  background: var(--ke-amber-hover);
+}
+
+@media (max-width: 860px) {
+  .nav-rail-sep {
+    display: none;
+  }
+  .hud-celebration-banner {
+    top: 148px;
   }
 }

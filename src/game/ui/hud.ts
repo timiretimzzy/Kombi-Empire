@@ -55,6 +55,7 @@ import {
 } from '../world/metropolitanHarare';
 import { getVehicleArchetype } from '../vehicles/catalog';
 import { getComponentById } from '../vehicles/components';
+import { computeRefuelCost, computeRepairCost } from '../vehicles/garage';
 import { ICONS } from './icons';
 
 export type NavTab =
@@ -125,7 +126,17 @@ export interface HudCallbacks {
   onUnlockDistrict: (districtId: MetropolitanDistrictId) => void;
   onMakeStoryDecision: (decisionId: string, choiceId: string) => void;
   onDismissOnboarding: () => void;
+  onRepairVehicle: (vehicleId: string) => void;
+  onRefuelVehicle: (vehicleId: string) => void;
   onSaveGame: () => Promise<void>;
+}
+
+export interface CelebrationPayload {
+  kicker: string;
+  title: string;
+  detail: string;
+  rewardText?: string;
+  tone?: 'amber' | 'green';
 }
 
 export class GameHud {
@@ -166,10 +177,14 @@ export class GameHud {
   private inspectorEl!: HTMLElement;
   private buildBannerEl!: HTMLElement;
   private storyPillEl!: HTMLElement;
+  private celebrationEl!: HTMLElement;
+  private cashDeltaSlotEl!: HTMLElement;
   private navButtons!: Map<NavTab, HTMLButtonElement>;
   private saveStatusEl!: HTMLElement;
   private perfOverlayEl!: HTMLElement;
   private perfOverlayVisible = false;
+  private hudFocusMode = false;
+  private celebrationTimer: number | null = null;
 
   private lastDrawerKey = '';
   private lastInspectorKey = '';
@@ -335,7 +350,10 @@ export class GameHud {
         <div class="kpi-strip">
           <div class="kpi-card kpi-cash" data-testid="hud-cash">
             <span class="kpi-label">Company Cash</span>
-            <span class="kpi-value" id="hud-cash-val">US$0.00</span>
+            <span class="kpi-cash-wrap">
+              <span class="kpi-value" id="hud-cash-val">US$0.00</span>
+              <span id="hud-cash-delta-slot"></span>
+            </span>
           </div>
           <div class="kpi-card kpi-rev" data-testid="hud-revenue">
             <span class="kpi-label">Today Revenue</span>
@@ -360,6 +378,9 @@ export class GameHud {
             <span class="btn-icon">${ICONS.save}</span>
             <span class="btn-label">Save</span>
           </button>
+          <button class="hud-action-btn hud-icon-only" id="btn-toggle-hud-focus" title="City Focus Mode [H]" aria-label="Toggle City Focus Mode" data-testid="btn-toggle-hud-focus">
+            <span class="btn-icon">${ICONS.focus}</span>
+          </button>
           <button class="hud-action-btn hud-icon-only" id="btn-toggle-audio" title="Toggle Harare Audio" aria-label="Toggle Audio" data-testid="btn-toggle-audio">
             <span class="btn-icon" id="audio-icon-slot">${ICONS.audioOn}</span>
           </button>
@@ -367,6 +388,7 @@ export class GameHud {
       </header>
 
       <div class="build-mode-banner hidden" id="hud-build-banner" data-testid="hud-build-banner"></div>
+      <div class="hud-celebration-banner hidden" id="hud-celebration-banner" data-testid="hud-celebration-banner" role="status" aria-live="polite"></div>
       <div class="hud-story-pill hidden" id="hud-story-pill" data-testid="hud-story-pill"></div>
       <div class="save-toast" id="hud-save-toast" role="status" aria-live="polite"></div>
 
@@ -380,41 +402,43 @@ export class GameHud {
           <span class="nav-label">Story</span>
           <span class="nav-alert-badge hidden" id="nav-story-badge" data-testid="nav-story-badge">!</span>
         </button>
+        <div class="nav-rail-sep" aria-hidden="true"></div>
         <button class="nav-btn" data-tab="fleet" title="Fleet &amp; Kombis" data-testid="nav-fleet">
           <span class="nav-icon">${ICONS.kombi}</span>
           <span class="nav-label">Fleet</span>
         </button>
-        <button class="nav-btn" id="nav-btn-garage" title="3D Garage & Upgrades" data-testid="nav-garage">
+        <button class="nav-btn" id="nav-btn-garage" title="3D Garage &amp; Dealership" data-testid="nav-garage">
           <span class="nav-icon">${ICONS.garage}</span>
           <span class="nav-label">Garage</span>
+        </button>
+        <button class="nav-btn" data-tab="routes" title="Greater Harare Routes &amp; Map" data-testid="nav-routes">
+          <span class="nav-icon">${ICONS.route}</span>
+          <span class="nav-label">Routes</span>
         </button>
         <button class="nav-btn" data-tab="build" title="Construct Structures" data-testid="nav-build">
           <span class="nav-icon">${ICONS.build}</span>
           <span class="nav-label">Build</span>
         </button>
-        <button class="nav-btn" data-tab="routes" title="Harare Routes" data-testid="nav-routes">
-          <span class="nav-icon">${ICONS.route}</span>
-          <span class="nav-label">Routes</span>
-        </button>
-        <button class="nav-btn" data-tab="staff" title="Staff, Shifts & Payroll" data-testid="nav-staff">
-          <span class="nav-icon">${ICONS.staff}</span>
-          <span class="nav-label">Staff</span>
-          <span class="nav-alert-badge hidden" id="nav-staff-badge" data-testid="nav-staff-badge">0</span>
-        </button>
-        <button class="nav-btn" data-tab="market" title="Competitors, City Events & Reputation" data-testid="nav-market">
-          <span class="nav-icon">${ICONS.market}</span>
-          <span class="nav-label">Market</span>
-          <span class="nav-alert-badge hidden" id="nav-market-badge" data-testid="nav-market-badge">!</span>
-        </button>
-        <button class="nav-btn" data-tab="empire" title="Entrepreneurial Tiers & Milestones" data-testid="nav-empire">
-          <span class="nav-icon">${ICONS.empire}</span>
-          <span class="nav-label">Empire</span>
-        </button>
         <button class="nav-btn" data-tab="rank" title="Central Commuter Rank" data-testid="nav-rank">
           <span class="nav-icon">${ICONS.rank}</span>
           <span class="nav-label">Rank</span>
         </button>
-        <button class="nav-btn" data-tab="finance" title="Daily Finances" data-testid="nav-finance">
+        <div class="nav-rail-sep" aria-hidden="true"></div>
+        <button class="nav-btn" data-tab="staff" title="Staff, Shifts &amp; Payroll" data-testid="nav-staff">
+          <span class="nav-icon">${ICONS.staff}</span>
+          <span class="nav-label">Staff</span>
+          <span class="nav-alert-badge hidden" id="nav-staff-badge" data-testid="nav-staff-badge">0</span>
+        </button>
+        <button class="nav-btn" data-tab="market" title="Competitors, City Events &amp; Reputation" data-testid="nav-market">
+          <span class="nav-icon">${ICONS.market}</span>
+          <span class="nav-label">Market</span>
+          <span class="nav-alert-badge hidden" id="nav-market-badge" data-testid="nav-market-badge">!</span>
+        </button>
+        <button class="nav-btn" data-tab="empire" title="Entrepreneurial Tiers &amp; Milestones" data-testid="nav-empire">
+          <span class="nav-icon">${ICONS.empire}</span>
+          <span class="nav-label">Empire</span>
+        </button>
+        <button class="nav-btn" data-tab="finance" title="Daily Finances, Loans &amp; Saves" data-testid="nav-finance">
           <span class="nav-icon">${ICONS.finance}</span>
           <span class="nav-label">Cashflow</span>
         </button>
@@ -458,6 +482,7 @@ export class GameHud {
     `;
 
     this.cashEl = this.root.querySelector('#hud-cash-val')!;
+    this.cashDeltaSlotEl = this.root.querySelector('#hud-cash-delta-slot')!;
     this.revEl = this.root.querySelector('#hud-rev-val')!;
     this.fleetCountEl = this.root.querySelector('#hud-fleet-val')!;
     this.repEl = this.root.querySelector('#hud-rep-val')!;
@@ -469,6 +494,7 @@ export class GameHud {
     this.drawerEl = this.root.querySelector('#hud-drawer')!;
     this.inspectorEl = this.root.querySelector('#hud-inspector')!;
     this.buildBannerEl = this.root.querySelector('#hud-build-banner')!;
+    this.celebrationEl = this.root.querySelector('#hud-celebration-banner')!;
     this.storyPillEl = this.root.querySelector('#hud-story-pill')!;
     this.saveStatusEl = this.root.querySelector('#hud-save-toast')!;
     this.perfOverlayEl = this.root.querySelector('#hud-perf-overlay')!;
@@ -510,11 +536,54 @@ export class GameHud {
     this.root.querySelector('#btn-save-game')!.addEventListener('click', () => {
       void this.callbacks.onSaveGame();
     });
+    const focusBtn = this.root.querySelector<HTMLButtonElement>('#btn-toggle-hud-focus')!;
+    focusBtn.addEventListener('click', () => {
+      this.toggleHudFocusMode();
+    });
     const audioBtn = this.root.querySelector<HTMLButtonElement>('#btn-toggle-audio')!;
     audioBtn.addEventListener('click', () => {
       const muted = this.callbacks.onToggleAudioMute();
       this.setAudioMutedVisual(muted);
     });
+  }
+
+  public toggleHudFocusMode(): boolean {
+    this.hudFocusMode = !this.hudFocusMode;
+    this.root.classList.toggle('hud-focus-mode', this.hudFocusMode);
+    const btn = this.root.querySelector('#btn-toggle-hud-focus');
+    btn?.classList.toggle('is-active-focus', this.hudFocusMode);
+    btn?.setAttribute('aria-pressed', String(this.hudFocusMode));
+    if (this.hudFocusMode) {
+      this.closeDrawer();
+    }
+    return this.hudFocusMode;
+  }
+
+  public showCelebration(payload: CelebrationPayload): void {
+    const toneClass = payload.tone === 'green' ? 'tone-green' : 'tone-amber';
+    this.celebrationEl.className = `hud-celebration-banner ${toneClass}`;
+    this.celebrationEl.innerHTML = `
+      <span class="celebration-stamp" aria-hidden="true">${ICONS.empire}</span>
+      <div class="celebration-body">
+        <span class="celebration-kicker">${payload.kicker}</span>
+        <strong class="celebration-title">${payload.title}</strong>
+        <span class="celebration-detail">${payload.detail}</span>
+        ${payload.rewardText ? `<span class="celebration-reward">${payload.rewardText}</span>` : ''}
+      </div>
+      <button class="close-btn" id="btn-close-celebration" aria-label="Dismiss celebration">×</button>
+    `;
+    this.celebrationEl
+      .querySelector('#btn-close-celebration')
+      ?.addEventListener('click', () => {
+        this.celebrationEl.classList.add('hidden');
+      });
+
+    if (this.celebrationTimer !== null) {
+      window.clearTimeout(this.celebrationTimer);
+    }
+    this.celebrationTimer = window.setTimeout(() => {
+      this.celebrationEl.classList.add('hidden');
+    }, 4200);
   }
 
   public setAudioMutedVisual(muted: boolean): void {
@@ -568,9 +637,13 @@ export class GameHud {
       maximumFractionDigits: 2,
     })}`;
     if (this.lastCashWhole !== null && this.lastCashWhole !== cashWhole) {
+      const diff = cashWhole - this.lastCashWhole;
       this.cashEl.classList.remove('ke-pulse');
       void this.cashEl.offsetWidth;
       this.cashEl.classList.add('ke-pulse');
+      if (Math.abs(diff) >= 1) {
+        this.cashDeltaSlotEl.innerHTML = `<span class="kpi-cash-delta ${diff > 0 ? 'pos' : 'neg'}">${diff > 0 ? '+' : '-'}$${Math.abs(diff).toLocaleString()}</span>`;
+      }
     }
     this.lastCashWhole = cashWhole;
 
@@ -749,7 +822,7 @@ export class GameHud {
       key +=
         `${this.activeRoutesSubTab}|${this.selectedDistrictId}|${selection.kind}:${selection.id}|${this.routeOverlayEnabled}|` +
         `${metro.unlockedDistrictIds.length}:${metro.totalOffscreenTripsCompleted}:${Math.floor(metro.totalOffscreenKmLogged)}|` +
-        `${snapshot.cityTransportStats.totalWaitingPassengers}:${snapshot.cityTransportStats.totalCompletedJourneys}:${snapshot.cityTransportStats.cityCongestionSeverity}|` +
+        `${Math.floor(snapshot.cityTransportStats.totalWaitingPassengers / 5)}:${Math.floor(snapshot.cityTransportStats.totalCompletedJourneys / 5)}:${snapshot.cityTransportStats.cityCongestionSeverity}|` +
         (this.activeRoutesSubTab === 'map'
           ? `${Math.floor(snapshot.company.finances.cash / 50)}|` +
             snapshot.fleet
@@ -890,11 +963,16 @@ export class GameHud {
                     ${snapshot.activeStoryObjectives
                       .map((obj) => {
                         const pct = Math.min(100, Math.round((obj.current / Math.max(1, obj.target)) * 100));
+                        const defObj = chapter.objectives.find((o) => o.id === obj.id);
+                        const jumpTarget = !obj.completed && defObj ? resolveStoryObjectiveJump(defObj.kind) : null;
                         return `
                           <div class="story-obj-row ${obj.completed ? 'is-done' : ''}" data-testid="story-obj-${obj.id}">
                             <div class="story-obj-top">
                               <span>${obj.completed ? '✓ ' : ''}${obj.label}</span>
-                              <strong>${obj.current} / ${obj.target}</strong>
+                              <div class="story-obj-right">
+                                <strong>${obj.current} / ${obj.target}</strong>
+                                ${jumpTarget ? `<button class="story-obj-jump-btn" data-story-jump="${jumpTarget.target}" data-testid="story-jump-${obj.id}">${jumpTarget.label} →</button>` : ''}
+                              </div>
                             </div>
                             <div class="meter-track"><div class="meter-fill ${obj.completed ? 'fill-green' : 'fill-ochre'}" style="width:${pct}%"></div></div>
                           </div>
@@ -997,6 +1075,32 @@ export class GameHud {
               btn.dataset.storyDecision!,
               btn.dataset.storyChoice!
             );
+          });
+        });
+
+      this.drawerEl
+        .querySelectorAll<HTMLButtonElement>('[data-story-jump]')
+        .forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const target = btn.dataset.storyJump!;
+            if (target === 'garage') {
+              this.callbacks.onOpenGarage();
+            } else if (target === 'map') {
+              this.openMetroMapDrawer();
+              this.renderDrawerIfNeeded(snapshot, selection);
+            } else if (target === 'rank') {
+              this.closeDrawer();
+              this.callbacks.onSelectRank(true);
+            } else if (target === 'staff') {
+              this.openStaffDrawer('recruit');
+              this.renderDrawerIfNeeded(snapshot, selection);
+            } else if (target === 'build') {
+              this.openBuildDrawer();
+              this.renderDrawerIfNeeded(snapshot, selection);
+            } else if (target === 'routes') {
+              this.openRoutesDrawer();
+              this.renderDrawerIfNeeded(snapshot, selection);
+            }
           });
         });
     } else if (this.activeTab === 'fleet') {
@@ -2390,6 +2494,25 @@ export class GameHud {
                 ? `<button class="primary-btn" id="btn-dispatch-selected" data-testid="btn-dispatch-selected">Dispatch onto ${route?.name ?? 'Route'}</button>`
                 : ''
             }
+            ${(() => {
+              const bonuses = computeConstructionBonuses(snapshot.placedStructures);
+              const repairCost = computeRepairCost(vehicle, bonuses.hasMaintenanceWorkshop);
+              const refuelCost = computeRefuelCost(
+                vehicle,
+                snapshot.company.finances.fuelPricePerLitre
+              );
+              const cashNow = snapshot.company.finances.cash;
+              return `
+                <div class="inspector-service-row">
+                  <button class="secondary-btn" id="btn-inspector-repair" data-testid="btn-inspector-repair" ${repairCost <= 0 || cashNow < repairCost ? 'disabled' : ''}>
+                    ${repairCost > 0 ? `Repair ($${repairCost.toFixed(0)})` : '100% Cond'}
+                  </button>
+                  <button class="secondary-btn" id="btn-inspector-refuel" data-testid="btn-inspector-refuel" ${refuelCost <= 0 || cashNow < refuelCost ? 'disabled' : ''}>
+                    ${refuelCost > 0 ? `Refuel ($${refuelCost.toFixed(0)})` : 'Full Tank'}
+                  </button>
+                </div>
+              `;
+            })()}
             <button class="primary-btn" id="btn-inspect-3d" data-testid="btn-inspect-3d">
               Inspect &amp; Customize in 3D Garage
             </button>
@@ -2406,6 +2529,12 @@ export class GameHud {
       this.inspectorEl
         .querySelector('#btn-dispatch-selected')
         ?.addEventListener('click', () => this.callbacks.onDispatchVehicle(vehicle.id));
+      this.inspectorEl
+        .querySelector('#btn-inspector-repair')
+        ?.addEventListener('click', () => this.callbacks.onRepairVehicle(vehicle.id));
+      this.inspectorEl
+        .querySelector('#btn-inspector-refuel')
+        ?.addEventListener('click', () => this.callbacks.onRefuelVehicle(vehicle.id));
       this.inspectorEl
         .querySelector('#btn-inspect-3d')!
         .addEventListener('click', () => this.callbacks.onOpenGarage(vehicle.id));
@@ -2963,5 +3092,29 @@ function formatPhilosophyLabel(philosophy: SimulationSnapshot['storyState']['com
       return 'Crew Cooperative';
     default:
       return 'Emerging Operator';
+  }
+}
+
+function resolveStoryObjectiveJump(
+  kind: string
+): { target: 'routes' | 'build' | 'garage' | 'staff' | 'map' | 'rank'; label: string } | null {
+  switch (kind) {
+    case 'routes_owned':
+    case 'offscreen_trips':
+    case 'journeys_completed':
+      return { target: 'routes', label: 'Routes' };
+    case 'fleet_count':
+      return { target: 'garage', label: 'Dealership' };
+    case 'rank_level':
+      return { target: 'rank', label: 'Rank' };
+    case 'operational_structures':
+      return { target: 'build', label: 'Build' };
+    case 'mechanic_hired':
+    case 'staff_count':
+      return { target: 'staff', label: 'Recruit' };
+    case 'districts_unlocked':
+      return { target: 'map', label: 'Metro Map' };
+    default:
+      return null;
   }
 }

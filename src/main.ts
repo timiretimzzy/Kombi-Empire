@@ -19,6 +19,7 @@ import { SimulationEngine } from './game/simulation/engine';
 import type { SimSpeed } from './game/simulation/types';
 import { GarageModal, type GarageSlotTab } from './game/ui/garageModal';
 import { GameHud } from './game/ui/hud';
+import { WorldFeedbackOverlay } from './game/ui/worldFeedbackOverlay';
 
 export interface KombiPerfMetrics {
   fps: number;
@@ -86,6 +87,13 @@ class KombiEmpireApp {
   private readonly hud: GameHud;
   private readonly garageModal: GarageModal;
   private readonly audio: HarareAudioEngine;
+  private readonly worldFeedback: WorldFeedbackOverlay;
+
+  // KE-D13 Live Operational Feedback Diff Trackers (purely visual, never mutate simulation)
+  private lastVehicleRevById = new Map<string, number>();
+  private lastVehicleTierById = new Map<string, string>();
+  private lastStoryChapterSeen = 1;
+  private lastTierIdSeen = 'the_operator';
 
   private selection: SelectionState3D = { kind: null, id: null };
   private followingVehicleId: string | null = null;
@@ -126,6 +134,7 @@ class KombiEmpireApp {
     this.engine = new SimulationEngine();
     this.audio = new HarareAudioEngine();
     this.threeScene = new HarareThreeScene(canvas);
+    this.worldFeedback = new WorldFeedbackOverlay(hudRoot);
 
     this.hud = new GameHud(hudRoot, {
       onTogglePause: () => {
@@ -155,7 +164,16 @@ class KombiEmpireApp {
       },
       onAcquireRoute: (routeId) => {
         const res = this.engine.acquireRoute(routeId);
-        if (res.ok) this.audio.playMilestone();
+        if (res.ok) {
+          this.audio.playMilestone();
+          this.hud.showCelebration({
+            kicker: 'NEW HARARE CORRIDOR LICENSED',
+            title: res.data?.route.name ?? routeId,
+            detail: `Operating rights secured for ${res.data?.route.originName ?? 'CBD'} ↔ ${res.data?.route.destinationName ?? 'Suburb'}.`,
+            rewardText: 'Assign a kombi to begin dispatching!',
+            tone: 'green',
+          });
+        }
         this.hud.showToast(res.ok ? res.message : (res.error ?? 'Unable to acquire route'));
         this.forceHudUpdate();
       },
@@ -167,7 +185,18 @@ class KombiEmpireApp {
       },
       onDispatchVehicle: (vehicleId) => {
         const res = this.engine.dispatchVehicle(vehicleId);
-        if (res.ok) this.audio.playDispatchHorn();
+        if (res.ok) {
+          this.audio.playDispatchHorn();
+          const pos = this.threeScene.getKombiWorldPosition(vehicleId);
+          if (pos) {
+            pos.y += 2.6;
+            this.worldFeedback.spawnAtWorldPos({
+              worldPos: pos,
+              text: 'DISPATCHED!',
+              tone: 'dispatch',
+            });
+          }
+        }
         this.hud.showToast(res.ok ? res.message : (res.error ?? 'Unable to dispatch vehicle'));
         this.forceHudUpdate();
       },
@@ -215,7 +244,23 @@ class KombiEmpireApp {
       },
       onUpgradeRank: () => {
         const res = this.engine.upgradeCentralRank();
-        if (res.ok) this.audio.playMilestone();
+        if (res.ok) {
+          this.audio.playMilestone();
+          const rk = this.engine.getRank();
+          this.worldFeedback.spawnAtWorldPos({
+            worldPos: gridToWorld3D(rk.centerTile.x, rk.centerTile.y, 4.2),
+            text: `RANK LEVEL ${rk.level}!`,
+            tone: 'upgrade',
+            durationSeconds: 2.2,
+          });
+          this.hud.showCelebration({
+            kicker: 'CENTRAL RANK UPGRADED',
+            title: `Harare Terminal Level ${rk.level}`,
+            detail: rk.marshalStatus,
+            rewardText: `Boarding ${rk.boardingSpeedMultiplier.toFixed(2)}× · Bay Cap ${rk.maxQueuePerBay * 3} pax`,
+            tone: 'amber',
+          });
+        }
         this.hud.showToast(res.ok ? res.message : res.error);
         this.forceHudUpdate();
       },
@@ -308,7 +353,16 @@ class KombiEmpireApp {
       },
       onUnlockDistrict: (districtId) => {
         const res = this.engine.unlockDistrict(districtId);
-        if (res.ok) this.audio.playMilestone();
+        if (res.ok) {
+          this.audio.playMilestone();
+          this.hud.showCelebration({
+            kicker: 'GREATER HARARE EXPANSION',
+            title: res.message.replace('Unlocked Greater Harare District: ', ''),
+            detail: 'New metropolitan commuter corridors are now open for licensing!',
+            rewardText: '+1.5 Reputation',
+            tone: 'green',
+          });
+        }
         this.hud.showToast(res.ok ? res.message : (res.error ?? 'Unable to unlock district'));
         this.forceHudUpdate();
       },
@@ -322,6 +376,40 @@ class KombiEmpireApp {
         this.engine.dismissStoryOnboarding();
         this.forceHudUpdate();
       },
+      onRepairVehicle: (vehicleId) => {
+        const res = this.engine.repairVehicle(vehicleId);
+        if (res.ok) {
+          this.audio.playConstruction();
+          const pos = this.threeScene.getKombiWorldPosition(vehicleId);
+          if (pos) {
+            pos.y += 2.5;
+            this.worldFeedback.spawnAtWorldPos({
+              worldPos: pos,
+              text: 'REPAIRED 100%',
+              tone: 'upgrade',
+            });
+          }
+        }
+        this.hud.showToast(res.ok ? res.message : res.error);
+        this.forceHudUpdate();
+      },
+      onRefuelVehicle: (vehicleId) => {
+        const res = this.engine.refuelVehicle(vehicleId);
+        if (res.ok) {
+          this.audio.playClick();
+          const pos = this.threeScene.getKombiWorldPosition(vehicleId);
+          if (pos) {
+            pos.y += 2.5;
+            this.worldFeedback.spawnAtWorldPos({
+              worldPos: pos,
+              text: 'TANK FULL',
+              tone: 'dispatch',
+            });
+          }
+        }
+        this.hud.showToast(res.ok ? res.message : res.error);
+        this.forceHudUpdate();
+      },
       onSaveGame: () => this.saveGame(true),
     });
 
@@ -330,6 +418,16 @@ class KombiEmpireApp {
       getAssets: () => this.threeScene.getAssets(),
       onBuyVehicle: (archetypeId, routeId) => {
         const res = this.engine.buyVehicle(archetypeId, routeId);
+        if (res.ok && res.data) {
+          this.audio.playMilestone();
+          this.hud.showCelebration({
+            kicker: 'NEW KOMBI ADDED TO FLEET',
+            title: res.data.name,
+            detail: `Plate ${res.data.registrationPlate} · ${res.data.capacity} seats assigned to corridor.`,
+            rewardText: `Fleet Size: ${this.engine.getFleet().length} Kombis`,
+            tone: 'amber',
+          });
+        }
         this.hud.showToast(res.ok ? res.message : res.error);
         this.forceHudUpdate();
       },
@@ -755,6 +853,8 @@ class KombiEmpireApp {
         this.threeScene.cameraController.rotateByDegrees(-45);
       } else if (e.code === 'KeyE') {
         this.threeScene.cameraController.rotateByDegrees(45);
+      } else if (e.code === 'KeyH') {
+        this.hud.toggleHudFocusMode();
       } else if (e.code === 'KeyR') {
         if (this.buildModeDefId) {
           this.rotateBuildMode();
@@ -988,9 +1088,16 @@ class KombiEmpireApp {
       }
     }
 
-    // 2. Render Three.js Stylized 3D World
+    // 2. Render Three.js Stylized 3D World & KE-D13 Live 3D-to-2D World Feedback Popups
     const snapshot = this.engine.getSnapshot();
     this.threeScene.renderFrame(snapshot, this.selection, dtSeconds, this.elapsedSeconds);
+    this.emitLiveWorldFeedback(snapshot);
+    this.worldFeedback.update(
+      dtSeconds,
+      this.threeScene.cameraController.camera,
+      window.innerWidth,
+      window.innerHeight
+    );
 
     // 3. Throttled HUD sync (~8 Hz)
     this.hudSyncAccumulator += dtSeconds;
@@ -1049,6 +1156,66 @@ class KombiEmpireApp {
 
     requestAnimationFrame(this.frameLoop);
   };
+
+  private emitLiveWorldFeedback(snapshot: ReturnType<SimulationEngine['getSnapshot']>): void {
+    // 1. Floating +$XX fare collection popups & off-screen highway departure stamps
+    for (const v of snapshot.fleet) {
+      const prevRev = this.lastVehicleRevById.get(v.id);
+      if (prevRev !== undefined && v.revenueToday > prevRev + 0.5) {
+        const earned = v.revenueToday - prevRev;
+        const pos =
+          v.metropolitan?.simTier === 'offscreen_corridor'
+            ? gridToWorld3D(snapshot.rank.centerTile.x, snapshot.rank.centerTile.y, 3.2)
+            : gridToWorld3D(v.position.x, v.position.y, 2.5);
+        this.worldFeedback.spawnAtWorldPos({
+          worldPos: pos,
+          text: `+$${earned.toFixed(0)}`,
+          tone: 'cash',
+        });
+        this.audio.playCoin();
+      }
+      this.lastVehicleRevById.set(v.id, v.revenueToday);
+
+      const curTier = v.metropolitan?.simTier ?? 'local_3d';
+      const prevTier = this.lastVehicleTierById.get(v.id);
+      if (prevTier === 'local_3d' && curTier === 'offscreen_corridor') {
+        const pos = gridToWorld3D(v.position.x, v.position.y, 2.6);
+        this.worldFeedback.spawnAtWorldPos({
+          worldPos: pos,
+          text: 'HIGHWAY EXIT',
+          tone: 'highway',
+        });
+      }
+      this.lastVehicleTierById.set(v.id, curTier);
+    }
+
+    // 2. Story Chapter & Tier Promotion Celebration Ribbons
+    const curCh = snapshot.storyState.currentChapterNumber;
+    if (curCh > this.lastStoryChapterSeen) {
+      this.audio.playMilestone();
+      this.hud.showCelebration({
+        kicker: `STORY CHAPTER ${this.lastStoryChapterSeen} COMPLETE`,
+        title: `Chapter ${curCh} Unlocked!`,
+        detail: 'New Harare districts & objectives are ready in the Story & Metro Map panels.',
+        rewardText: 'Check Story & Greater Harare Map!',
+        tone: 'amber',
+      });
+    }
+    this.lastStoryChapterSeen = curCh;
+
+    const curTierId = snapshot.progression.currentTierId;
+    if (curTierId !== this.lastTierIdSeen && snapshot.company.tierTitle) {
+      this.audio.playMilestone();
+      this.hud.showCelebration({
+        kicker: 'ENTREPRENEURIAL PROMOTION',
+        title: snapshot.company.tierTitle,
+        detail: 'Your Harare transport brand has climbed to a higher commercial tier.',
+        rewardText: 'Higher Credit Limit & Empire Prestige',
+        tone: 'green',
+      });
+    }
+    this.lastTierIdSeen = curTierId;
+  }
 }
 
 new KombiEmpireApp();
