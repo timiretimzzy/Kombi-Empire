@@ -1,6 +1,7 @@
 import { roundCurrency } from '../economy/finance';
 import { getRouteById, resolveRouteDirectionalPath } from '../routes/harareRoutes';
 import { createEmptyManifest } from '../simulation/passengerSystem';
+import { computeOffscreenLegDistanceKm } from '../world/metropolitanHarare';
 import {
   getVehicleArchetype,
   syncVehicleDerivedStats,
@@ -134,6 +135,15 @@ export function purchaseNewVehicle(params: {
     revenueToday: 0,
     passengersToday: 0,
     manifest: createEmptyManifest(),
+    metropolitan: {
+      simTier: 'local_3d',
+      offscreenLegDistanceKm: computeOffscreenLegDistanceKm(route.distanceKm),
+      offscreenProgressKm: 0,
+      etaSimMinutes: 0,
+      currentDistrictId: 'cbd',
+      currentLocationLabel: 'Harare CBD Central Rank',
+      corridorProgress01: 0,
+    },
   };
 
   syncVehicleDerivedStats(vehicle);

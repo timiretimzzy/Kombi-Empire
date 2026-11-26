@@ -294,11 +294,23 @@ export class HarareThreeScene {
       this.renderer.shadowMap.needsUpdate = true;
     }
 
-    // 3. Sync 3D HiAce Kombi positions, headings, spinning 3D wheels & evening headlights
+    // 3. Sync 3D HiAce Kombi positions, headings, spinning 3D wheels & KE-D10 off-screen visibility culling
     const nightBoost = snapshot.daylightFactor < 0.78 ? 2.4 : 0.65;
+    const MAX_VISIBLE_LOCAL_3D_KOMBIS = 5;
+    let visibleLocal3dCount = 0;
+
     for (const vehicle of snapshot.fleet) {
       const inst = this.kombis.get(vehicle.id);
       if (!inst) continue;
+
+      const isOffscreen = vehicle.metropolitan?.simTier === 'offscreen_corridor';
+      const isSelected = selection.kind === 'vehicle' && selection.id === vehicle.id;
+      const shouldRender3d =
+        !isOffscreen && (isSelected || visibleLocal3dCount < MAX_VISIBLE_LOCAL_3D_KOMBIS);
+
+      inst.assembled.root.visible = shouldRender3d;
+      if (!shouldRender3d) continue;
+      visibleLocal3dCount += 1;
 
       const moving = vehicle.status === 'in_transit' && !snapshot.clock.paused;
       const bounceY = moving

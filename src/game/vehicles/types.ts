@@ -1,6 +1,20 @@
 import type { VehiclePassengerManifest } from '../simulation/passengerSystem';
 import type { GridPoint, HeadingDirection } from '../simulation/types';
+import type { MetropolitanDistrictId } from '../world/metropolitanHarare';
 import type { VehicleComponentSlot } from './components';
+
+export type VehicleSimTier = 'local_3d' | 'district_lod' | 'offscreen_corridor';
+
+export interface VehicleMetropolitanState {
+  simTier: VehicleSimTier;
+  offscreenLegDistanceKm: number;
+  offscreenProgressKm: number;
+  etaSimMinutes: number;
+  currentDistrictId: MetropolitanDistrictId;
+  currentLocationLabel: string;
+  /** Normalized 0..1 progress between CBD (0) and outer suburban terminal (1) for Metropolitan Map */
+  corridorProgress01: number;
+}
 
 export type VehicleArchetypeId =
   | 'old_hiace'
@@ -87,4 +101,6 @@ export interface FleetVehicle {
   passengersToday: number;
   /** Authoritative KE-D3 passenger manifest (onboard, boarding, alighting cohorts & trip revenue) */
   manifest: VehiclePassengerManifest;
+  /** Authoritative KE-D10 3-tier metropolitan simulation & off-screen highway transit state */
+  metropolitan?: VehicleMetropolitanState;
 }

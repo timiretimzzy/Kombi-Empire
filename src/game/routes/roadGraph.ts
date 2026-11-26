@@ -1,14 +1,9 @@
 import type { GridPoint } from '../simulation/types';
+import type { MetropolitanDistrictId } from '../world/metropolitanHarare';
 
 export type RoadNodeKind = 'intersection' | 'rank_bay' | 'terminal' | 'waypoint';
 export type RoadClass = 'major' | 'minor' | 'rank_apron';
-export type HarareDistrictId =
-  | 'cbd'
-  | 'mbare'
-  | 'glen_view'
-  | 'chitungwiza'
-  | 'warren_park'
-  | 'avondale';
+export type HarareDistrictId = MetropolitanDistrictId;
 
 export interface RoadNode {
   id: string;

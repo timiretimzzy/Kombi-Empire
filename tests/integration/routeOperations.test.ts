@@ -11,9 +11,9 @@ describe('KE-D2 End-to-End Route Operations Integration', () => {
     const engine = new SimulationEngine();
     const initialSnap = engine.getSnapshot();
 
-    // 1. Initializes 5-route network (3 starter owned, 2 available to acquire)
-    expect(initialSnap.routes).toHaveLength(5);
-    expect(initialSnap.routeStates).toHaveLength(5);
+    // 1. Initializes 14-route Greater Harare network (3 starter owned, 11 available/progressive)
+    expect(initialSnap.routes).toHaveLength(14);
+    expect(initialSnap.routeStates).toHaveLength(14);
     expect(engine.isRouteOwned('chitungwiza-cbd')).toBe(false);
     expect(engine.isRouteOwned('warren-park-cbd')).toBe(false);
 
