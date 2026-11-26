@@ -22,6 +22,13 @@ test.describe('KE-VD2 Real 1:1 Harare OpenStreetMap World & Multi-District Visua
       { timeout: 35_000 }
     );
 
+    // Dismiss/start fresh-device opening modal cleanly
+    const startFreshBtn = page.getByTestId('btn-start-fresh-campaign');
+    if (await startFreshBtn.isVisible()) {
+      await startFreshBtn.click();
+      await page.waitForTimeout(250);
+    }
+
     // 1. Enter Open-World Real Harare Driving Mode & await full Geofabrik OSM manifest + CBD sectors!
     await page.getByTestId('btn-drive-top').click();
     await page.waitForFunction(() => Boolean(window.__KOMBI_APP__?.isDrivingMode()), {

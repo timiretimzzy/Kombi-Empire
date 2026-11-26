@@ -8,6 +8,8 @@ const DB_NAME = 'kombi-empire-db';
 const DB_VERSION = 1;
 const STORE_NAME = 'saves';
 const FALLBACK_PREFIX = 'kombi_empire_save_';
+const BACKUP_PREFIX = 'backup_';
+const ACTIVE_SLOT_KEY = 'kombi_empire_active_slot';
 
 export const SAVE_SLOT_IDS = ['autosave', 'slot-1', 'slot-2', 'slot-3'] as const;
 export type SaveSlotId = (typeof SAVE_SLOT_IDS)[number];
@@ -16,20 +18,47 @@ export interface SaveSlotSummary {
   slotId: SaveSlotId;
   label: string;
   exists: boolean;
+  hasBackup?: boolean;
   savedAtIso?: string;
   day?: number;
   cash?: number;
   fleetCount?: number;
   companyName?: string;
+  tierTitle?: string;
+  campaignMode?: 'fresh_beta' | 'classic_sandbox';
   schemaVersion?: number;
 }
 
 const SLOT_LABELS: Record<SaveSlotId, string> = {
   autosave: 'Autosave',
-  'slot-1': 'Slot 1 · Primary',
-  'slot-2': 'Slot 2 · Expansion',
-  'slot-3': 'Slot 3 · Archive',
+  'slot-1': 'Campaign Slot 1',
+  'slot-2': 'Campaign Slot 2',
+  'slot-3': 'Campaign Slot 3',
 };
+
+export function getActiveSaveSlotId(): SaveSlotId {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const val = localStorage.getItem(ACTIVE_SLOT_KEY) as SaveSlotId | null;
+      if (val && (SAVE_SLOT_IDS as readonly string[]).includes(val)) {
+        return val;
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return 'slot-1';
+}
+
+export function setActiveSaveSlotId(slotId: SaveSlotId): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(ACTIVE_SLOT_KEY, slotId);
+    }
+  } catch {
+    // ignore
+  }
+}
 
 function openSaveDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -49,15 +78,33 @@ function openSaveDb(): Promise<IDBDatabase> {
   });
 }
 
-export async function saveGameToLocalStore(
-  snapshot: SaveSnapshotV11
-): Promise<'indexeddb' | 'localstorage'> {
-  const raw = serializeSnapshot(snapshot);
+async function readRawFromStore(key: string): Promise<string | null> {
+  try {
+    const db = await openSaveDb();
+    const raw = await new Promise<string | undefined>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readonly');
+      const req = tx.objectStore(STORE_NAME).get(key);
+      req.onsuccess = () => resolve(req.result as string | undefined);
+      req.onerror = () => reject(req.error ?? new Error('IDB read failed'));
+    });
+    db.close();
+    if (typeof raw === 'string') return raw;
+  } catch {
+    // Fall through to localStorage fallback
+  }
+  if (typeof localStorage !== 'undefined') {
+    const fallbackRaw = localStorage.getItem(`${FALLBACK_PREFIX}${key}`);
+    if (fallbackRaw) return fallbackRaw;
+  }
+  return null;
+}
+
+async function writeRawToStore(key: string, raw: string): Promise<'indexeddb' | 'localstorage'> {
   try {
     const db = await openSaveDb();
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readwrite');
-      tx.objectStore(STORE_NAME).put(raw, snapshot.slotId);
+      tx.objectStore(STORE_NAME).put(raw, key);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error ?? new Error('IDB write failed'));
     });
@@ -68,7 +115,7 @@ export async function saveGameToLocalStore(
     return 'indexeddb';
   } catch {
     if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(`${FALLBACK_PREFIX}${snapshot.slotId}`, raw);
+      localStorage.setItem(`${FALLBACK_PREFIX}${key}`, raw);
       localStorage.setItem('kombi_empire_has_save', '1');
       return 'localstorage';
     }
@@ -76,33 +123,58 @@ export async function saveGameToLocalStore(
   }
 }
 
+/**
+ * Writes a snapshot with rolling pre-overwrite safety backup (`backup_<slotId>`)
+ * so interrupted writes or accidental overwrites can always be recovered cleanly!
+ */
+export async function saveGameToLocalStore(
+  snapshot: SaveSnapshotV11
+): Promise<'indexeddb' | 'localstorage'> {
+  const raw = serializeSnapshot(snapshot);
+  // Preserve prior valid state as rolling backup before overwriting
+  try {
+    const prevRaw = await readRawFromStore(snapshot.slotId);
+    if (prevRaw && prevRaw !== raw) {
+      await writeRawToStore(`${BACKUP_PREFIX}${snapshot.slotId}`, prevRaw);
+    }
+  } catch {
+    // Backup failure must never block primary save
+  }
+  return writeRawToStore(snapshot.slotId, raw);
+}
+
+/**
+ * Loads a local save slot, automatically falling back to its rolling backup if the primary
+ * record was interrupted or corrupted mid-write!
+ */
 export async function loadGameFromLocalStore(
   slotId: string = 'autosave'
 ): Promise<SaveSnapshotV11 | null> {
-  try {
-    const db = await openSaveDb();
-    const raw = await new Promise<string | undefined>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, 'readonly');
-      const req = tx.objectStore(STORE_NAME).get(slotId);
-      req.onsuccess = () => resolve(req.result as string | undefined);
-      req.onerror = () => reject(req.error ?? new Error('IDB read failed'));
-    });
-    db.close();
-    if (typeof raw === 'string') {
+  const raw = await readRawFromStore(slotId);
+  if (raw) {
+    try {
       return deserializeSnapshot(raw);
-    }
-  } catch {
-    // Fall through to localStorage fallback
-  }
-
-  if (typeof localStorage !== 'undefined') {
-    const fallbackRaw = localStorage.getItem(`${FALLBACK_PREFIX}${slotId}`);
-    if (fallbackRaw) {
-      return deserializeSnapshot(fallbackRaw);
+    } catch {
+      // Attempt automatic rolling-backup recovery
     }
   }
-
+  const backupRaw = await readRawFromStore(`${BACKUP_PREFIX}${slotId}`);
+  if (backupRaw) {
+    try {
+      return deserializeSnapshot(backupRaw);
+    } catch {
+      return null;
+    }
+  }
   return null;
+}
+
+export async function restoreBackupForSlot(slotId: SaveSlotId): Promise<SaveSnapshotV11 | null> {
+  const backupRaw = await readRawFromStore(`${BACKUP_PREFIX}${slotId}`);
+  if (!backupRaw) return null;
+  const snap = deserializeSnapshot(backupRaw);
+  await writeRawToStore(slotId, serializeSnapshot({ ...snap, slotId }));
+  return snap;
 }
 
 export async function deleteSaveSlot(slotId: string): Promise<void> {
@@ -111,6 +183,7 @@ export async function deleteSaveSlot(slotId: string): Promise<void> {
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readwrite');
       tx.objectStore(STORE_NAME).delete(slotId);
+      tx.objectStore(STORE_NAME).delete(`${BACKUP_PREFIX}${slotId}`);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error ?? new Error('IDB delete failed'));
     });
@@ -120,7 +193,13 @@ export async function deleteSaveSlot(slotId: string): Promise<void> {
   }
   if (typeof localStorage !== 'undefined') {
     localStorage.removeItem(`${FALLBACK_PREFIX}${slotId}`);
+    localStorage.removeItem(`${FALLBACK_PREFIX}${BACKUP_PREFIX}${slotId}`);
   }
+}
+
+export async function hasAnyLocalSave(): Promise<boolean> {
+  const slots = await listSaveSlots();
+  return slots.some((s) => s.exists);
 }
 
 export async function listSaveSlots(): Promise<SaveSlotSummary[]> {
@@ -128,16 +207,20 @@ export async function listSaveSlots(): Promise<SaveSlotSummary[]> {
   for (const slotId of SAVE_SLOT_IDS) {
     try {
       const snap = await loadGameFromLocalStore(slotId);
+      const hasBackup = Boolean(await readRawFromStore(`${BACKUP_PREFIX}${slotId}`));
       if (snap) {
         summaries.push({
           slotId,
           label: SLOT_LABELS[slotId],
           exists: true,
+          hasBackup,
           savedAtIso: snap.savedAtIso,
           day: snap.clock.day,
           cash: snap.company.finances.cash,
           fleetCount: snap.fleet.length,
           companyName: snap.company.name,
+          tierTitle: snap.company.tierTitle,
+          campaignMode: snap.company.campaignMode ?? 'classic_sandbox',
           schemaVersion: snap.schemaVersion,
         });
         continue;
@@ -149,6 +232,7 @@ export async function listSaveSlots(): Promise<SaveSlotSummary[]> {
       slotId,
       label: SLOT_LABELS[slotId],
       exists: false,
+      hasBackup: false,
     });
   }
   return summaries;

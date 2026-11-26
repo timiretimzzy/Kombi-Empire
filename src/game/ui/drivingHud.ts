@@ -146,11 +146,15 @@ export class DrivingHud {
 
       <div class="drv-drawer hidden" data-drv="drawer">
         <div class="drv-drawer-head">
-          <strong>HARARE DISPATCH &amp; 16-DISTRICT GPS</strong>
+          <strong>HARARE DISPATCH, MASTERY &amp; 16-DISTRICT GPS</strong>
           <button type="button" class="drv-btn" data-action="close-drawer">CLOSE</button>
         </div>
         <div class="drv-drawer-section">
-          <div class="drv-drawer-label">ACTIVE DRIVING MISSIONS</div>
+          <div class="drv-drawer-label">DRIVER MASTERY SKILLS (EARNED FROM REAL DRIVING)</div>
+          <div class="drv-mastery-strip" data-drv="drawer-mastery"></div>
+        </div>
+        <div class="drv-drawer-section">
+          <div class="drv-drawer-label">ACTIVE HARARE CONTRACTS</div>
           <div class="drv-drawer-list" data-drv="drawer-missions"></div>
         </div>
         <div class="drv-drawer-section">
@@ -453,14 +457,29 @@ export class DrivingHud {
     this.lastDrawerSignature = sig;
 
     const missions = session.getAvailableMissions();
+    const mastery = session.getSummary().mastery;
+    const elMastery = this.root.querySelector<HTMLElement>('[data-drv="drawer-mastery"]');
+    if (elMastery && mastery) {
+      elMastery.innerHTML = `
+        <div class="drv-mastery-rank">${mastery.overallRankTitle}</div>
+        <div class="drv-mastery-grid">
+          <span>Smooth <b>Lv.${mastery.smoothOperatorLevel}</b></span>
+          <span>Navigator <b>Lv.${mastery.harareNavigatorLevel}</b></span>
+          <span>Diesel Saver <b>Lv.${mastery.dieselSaverLevel}</b></span>
+          <span>Lawful Pro <b>Lv.${mastery.lawfulProLevel}</b></span>
+        </div>
+      `;
+    }
     this.elDrawerMissions.innerHTML = missions
       .map((m) => {
         const active = session.activeContract?.id === m.id;
+        const cdTag = m.onCooldownToday ? ' · DONE TODAY' : '';
         return `
-          <button type="button" class="drv-mission-item ${active ? 'active' : ''}" data-action="select-mission" data-mission-id="${m.id}">
+          <button type="button" class="drv-mission-item ${active ? 'active' : ''} ${m.onCooldownToday ? 'cooldown' : ''}" data-action="select-mission" data-mission-id="${m.id}">
             <div>
-              <strong>${m.title}</strong>
+              <strong>${m.title}${cdTag}</strong>
               <small>${m.description}</small>
+              <em class="drv-mission-rule">${m.ruleSummary}</em>
             </div>
             <span>+US$${m.rewardCash}</span>
           </button>

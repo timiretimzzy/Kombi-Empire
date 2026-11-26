@@ -55,6 +55,12 @@ export const MODEL_PATHS = {
   bldgHarareChurch: assetUrl('assets/models/buildings/bldg_harare_church.glb'),
   bldgCornerTuckshop: assetUrl('assets/models/buildings/bldg_corner_tuckshop.glb'),
 
+  // Iconic Harare Hero Landmarks (KE-BETA1 Blender 4.5)
+  landmarkReserveBank: assetUrl('assets/models/buildings/landmark_reserve_bank.glb'),
+  landmarkEastgateCentre: assetUrl('assets/models/buildings/landmark_eastgate_centre.glb'),
+  landmarkMbareWaterTower: assetUrl('assets/models/buildings/landmark_mbare_water_tower.glb'),
+  landmarkBorrowdaleArch: assetUrl('assets/models/buildings/landmark_borrowdale_arch.glb'),
+
   // Harare Streetscape Props, Traffic Robots, ZRP Checkpoints & Vegetation
   propJacarandaTree: assetUrl('assets/models/props/prop_jacaranda_tree.glb'),
   propAcaciaTree: assetUrl('assets/models/props/prop_acacia_tree.glb'),

@@ -130,3 +130,12 @@ Every runtime dependency, dev dependency, 3D model (31 `.glb` assets + editable 
 | `public/assets/models/buildings/bldg_corner_tuckshop.glb` | `assets/source/blender/buildings/bldg_corner_tuckshop.blend` | District Architecture | 252 | 7 | Passed (`qa_buildings_wave2.png`) |
 | `public/assets/models/props/prop_roadworks_barrier.glb` | `assets/source/blender/props/prop_roadworks_barrier.blend` | Streetscape Prop | 516 | 4 | Passed (`qa_road_props_wave2.png`) |
 | `public/assets/models/props/prop_utility_pole.glb` | `assets/source/blender/props/prop_utility_pole.blend` | Streetscape Prop | 168 | 3 | Passed (`qa_road_props_wave2.png`) |
+
+## KE-BETA1 Blender 4.5 Iconic Harare Hero Landmarks (Internal Project Authored)
+
+| Asset File | Source `.blend` | Category | GLB Size | Real 1:1 GPS Anchor | Visual QA Status |
+| --- | --- | --- | --- | --- | --- |
+| `public/assets/models/buildings/landmark_reserve_bank.glb` | `assets/source/blender/buildings/landmark_reserve_bank.blend` | Iconic Harare Landmark | 153.4 KB | Samora Machel Ave, CBD (`(-17.8266, 31.0496)`) | Passed (`qa_harare_landmarks_beta1.png`) |
+| `public/assets/models/buildings/landmark_eastgate_centre.glb` | `assets/source/blender/buildings/landmark_eastgate_centre.blend` | Iconic Harare Landmark | 91.7 KB | Robert Mugabe Rd / 2nd St, CBD (`(-17.8318, 31.0537)`) | Passed (`qa_harare_landmarks_beta1.png`) |
+| `public/assets/models/buildings/landmark_mbare_water_tower.glb` | `assets/source/blender/buildings/landmark_mbare_water_tower.blend` | Iconic Harare Landmark | 37.0 KB | Mbare Musika Hub (`(-17.8624, 31.0365)`) | Passed (`qa_harare_landmarks_beta1.png`) |
+| `public/assets/models/buildings/landmark_borrowdale_arch.glb` | `assets/source/blender/buildings/landmark_borrowdale_arch.blend` | Iconic Harare Landmark | 59.2 KB | Borrowdale Village Gateway (`(-17.7615, 31.0846)`) | Passed (`qa_harare_landmarks_beta1.png`) |

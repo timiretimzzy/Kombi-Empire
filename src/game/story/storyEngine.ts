@@ -31,6 +31,48 @@ export interface StoryEvaluationResult {
   decisionPending: boolean;
 }
 
+export interface StoryRelationshipPerks {
+  boardingSpeedBonusPct: number; // Mai Rudo >= 50 -> +6%
+  repairDiscountPct: number; // Tee Moyo >= 50 -> -10%
+  creditScoreBonus: number; // Chipo Dube >= 50 -> +35
+  fatigueReductionPct: number; // Big Sam >= 50 -> -8%
+  passengerPatienceBonusPct: number; // Tariro >= 50 -> +5%
+  inspectionReliefActive: boolean; // Inspector Makoni >= 50
+  activeAllyNames: string[];
+}
+
+/**
+ * KE-BETA1 Tangible Character Relationship Consequences:
+ * Earning Trusted Ally standing (>= 50) with Harare characters unlocks real operational perks.
+ */
+export function computeStoryRelationshipPerks(state: StoryState): StoryRelationshipPerks {
+  const score = (id: StoryCharacterId) => state.relationships[id]?.score ?? 0;
+  const activeAllyNames: string[] = [];
+  const maiAlly = score('mai_rudo') >= 50;
+  const teeAlly = score('tee_moyo') >= 50;
+  const chipoAlly = score('chipo_dube') >= 50;
+  const samAlly = score('big_sam') >= 50;
+  const tariroAlly = score('tariro') >= 50;
+  const makoniAlly = score('officer_makoni') >= 50;
+
+  if (maiAlly) activeAllyNames.push('Mai Rudo (+6% Boarding)');
+  if (teeAlly) activeAllyNames.push('Tee Moyo (-10% Repairs)');
+  if (chipoAlly) activeAllyNames.push('Chipo Dube (+35 Credit)');
+  if (samAlly) activeAllyNames.push('Big Sam (-8% Fatigue)');
+  if (tariroAlly) activeAllyNames.push('Tariro (+5% Patience)');
+  if (makoniAlly) activeAllyNames.push('Insp. Makoni (Fast VID)');
+
+  return {
+    boardingSpeedBonusPct: maiAlly ? 0.06 : 0,
+    repairDiscountPct: teeAlly ? 0.1 : 0,
+    creditScoreBonus: chipoAlly ? 35 : 0,
+    fatigueReductionPct: samAlly ? 0.08 : 0,
+    passengerPatienceBonusPct: tariroAlly ? 0.05 : 0,
+    inspectionReliefActive: makoniAlly,
+    activeAllyNames,
+  };
+}
+
 export function createInitialStoryState(): StoryState {
   const relationships = {} as Record<StoryCharacterId, CharacterRelationshipState>;
   for (const profile of HARARE_STORY_CAST) {
@@ -54,8 +96,9 @@ export function createInitialStoryState(): StoryState {
         day: 1,
         chapterNumber: 1,
         speakerId: 'mai_rudo',
-        title: 'Chapter 1: The First Load',
-        summary: 'Auntie Mai Rudo welcomed your starter fleet to Harare Central Rank.',
+        title: 'Chapter 1: One Key, One Bay',
+        summary:
+          '06:00 AM at Harare Central Rank. Auntie Mai Rudo hands you Uncle Tendai’s worn HiAce keys and points toward the Mbare morning queue.',
       },
     ],
   };

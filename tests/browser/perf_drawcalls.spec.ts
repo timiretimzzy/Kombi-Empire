@@ -60,9 +60,12 @@ test.describe('KE-D2 Draw-Call Budget & Cross-Browser Parity Verification', () =
       { timeout: 30_000 }
     );
 
-    // 1. Measure Initial Scene at canonical isometric overview
+    // 1. Measure Initial Scene at canonical isometric overview (dismiss first-launch modal for benchmark)
     await page.evaluate(async () => {
-      const app = (window as unknown as { __KOMBI_APP__: KombiAppDiagHandle }).__KOMBI_APP__;
+      const app = (window as unknown as {
+        __KOMBI_APP__: KombiAppDiagHandle & { dismissCampaignLaunchForBenchmark?: () => void };
+      }).__KOMBI_APP__;
+      app.dismissCampaignLaunchForBenchmark?.();
       app.engine.setPaused(true);
       app.setTimeMinutes(10 * 60 + 45);
       app.clearSelection();

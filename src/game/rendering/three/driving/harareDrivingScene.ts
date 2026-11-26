@@ -8,6 +8,7 @@ import {
   getHararePotholesInRect,
   getHarareRoadSegmentsInRect,
   getNeededHarareSectorDescriptors,
+  gpsToHarareMeters,
   HARARE_OPEN_WORLD,
   hydrateHarareOsmManifest,
   ingestHarareOsmSector,
@@ -292,6 +293,9 @@ export class HarareDrivingScene {
     this.scene.add(this.chunkRoot);
     this.scene.add(this.poiBeacons);
 
+    // Mount 4 iconic Blender 4.5 Harare Hero Landmarks at their real 1:1 GPS anchors!
+    this.mountIconicHarareLandmarks();
+
     // Build GPU-instanced pools for ALL 7 Blender 4.5 sculpted civilian vehicles (14 DC total!)
     for (const key of OPEN_WORLD_CIVILIAN_ASSET_KEYS) {
       const pool = createCivilianInstancedPool(assets, key, 16);
@@ -349,6 +353,30 @@ export class HarareDrivingScene {
 
     // Kick off real Geofabrik Harare OSM manifest hydration immediately!
     void ensureHarareOsmManifestLoaded();
+  }
+
+  /**
+   * Places Harare's 4 iconic Blender 4.5 Hero Landmarks at real 1:1 GPS coordinates
+   * so CBD, Mbare & Borrowdale each command an unmistakable Zimbabwean skyline!
+   */
+  private mountIconicHarareLandmarks(): void {
+    const landmarkGroup = new THREE.Group();
+    landmarkGroup.name = 'HarareIconicLandmarks3D';
+    const specs: { key: ModelAssetKey; lat: number; lon: number; rotY: number; scale: number }[] = [
+      // Reserve Bank of Zimbabwe (Samora Machel Ave, CBD)
+      { key: 'landmarkReserveBank', lat: -17.8261, lon: 31.0494, rotY: 0, scale: 1.0 },
+      // Eastgate Centre (Robert Mugabe / 2nd St, CBD)
+      { key: 'landmarkEastgateCentre', lat: -17.8322, lon: 31.0536, rotY: Math.PI / 2, scale: 1.0 },
+      // Mbare Musika Water Tower & Southern Gateway
+      { key: 'landmarkMbareWaterTower', lat: -17.8592, lon: 31.0428, rotY: 0, scale: 1.0 },
+      // Borrowdale Sam Levy's Village Clocktower Archway
+      { key: 'landmarkBorrowdaleArch', lat: -17.7564, lon: 31.1066, rotY: 0.35, scale: 1.0 },
+    ];
+    for (const sp of specs) {
+      const pos = gpsToHarareMeters(sp.lat, sp.lon);
+      this.placeAsset(landmarkGroup, sp.key, pos.x, pos.z, sp.rotY, sp.scale);
+    }
+    this.scene.add(landmarkGroup);
   }
 
   /**

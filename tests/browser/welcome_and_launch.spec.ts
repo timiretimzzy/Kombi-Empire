@@ -76,6 +76,12 @@ test.describe('Public Welcome Page & Game Launch Flow', () => {
         (window.__KOMBI_PERF__?.frameCount ?? 0) >= 6,
       { timeout: 30_000 }
     );
+    // Complete genuine fresh-device first launch so player enters Day 1 cleanly
+    const startFreshBtn = page.getByTestId('btn-start-fresh-campaign');
+    if (await startFreshBtn.isVisible()) {
+      await startFreshBtn.click();
+      await page.waitForTimeout(250);
+    }
 
     // Return to welcome page via header brand button (autosaves first!)
     await page.getByTestId('btn-return-welcome').click();

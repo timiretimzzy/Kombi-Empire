@@ -4,9 +4,13 @@ import type { RotationDeg } from './game/construction/manager';
 import { createSaveSnapshot } from './game/persistence/serializer';
 import {
   deleteSaveSlot,
+  getActiveSaveSlotId,
+  hasAnyLocalSave,
   listSaveSlots,
   loadGameFromLocalStore,
+  restoreBackupForSlot,
   saveGameToLocalStore,
+  setActiveSaveSlotId,
   type SaveSlotId,
 } from './game/persistence/storage';
 import { gridToWorld3D } from './game/rendering/three/coords';
@@ -33,6 +37,10 @@ import {
 } from './game/rendering/three/driving/harareDrivingScene';
 import { HARARE_OPEN_WORLD } from './game/world/harareOpenWorldMap';
 import { AccountModal } from './game/ui/accountModal';
+import {
+  CampaignLaunchModal,
+  type NewCampaignConfig,
+} from './game/ui/campaignLaunchModal';
 import { DrivingHud } from './game/ui/drivingHud';
 
 export interface KombiPerfMetrics {
@@ -104,6 +112,11 @@ declare global {
       ensureDrivingOsmReady: () => Promise<{ osmHydrated: boolean; loadedSegments: number; loadedSectors: number }>;
       jumpToDrivingDistrict: (districtId: MetropolitanDistrictId) => Promise<void>;
       selectDrivingMission: (missionId: string) => boolean;
+      // KE-BETA1 Fresh-Device & Campaign Launch hooks
+      isCampaignLaunchOpen: () => boolean;
+      openNewCampaignModal: () => Promise<void>;
+      startFreshCampaign: (config: Partial<NewCampaignConfig>) => Promise<void>;
+      dismissCampaignLaunchForBenchmark: () => void;
     };
   }
 }
@@ -115,7 +128,9 @@ class KombiEmpireApp {
   private readonly hud: GameHud;
   private readonly garageModal: GarageModal;
   private readonly accountModal: AccountModal;
+  private readonly campaignLaunchModal: CampaignLaunchModal;
   private readonly cloudSync: CloudSyncClient;
+  private activeSaveSlotId: SaveSlotId = getActiveSaveSlotId();
   private readonly audio: HarareAudioEngine;
   private readonly worldFeedback: WorldFeedbackOverlay;
 
@@ -528,6 +543,24 @@ class KombiEmpireApp {
         window.location.href = homeUrl;
       },
       onSaveGame: () => this.saveGame(true),
+      onOpenNewCampaign: () => {
+        void this.openNewCampaignModal(false);
+      },
+      onRestoreBackupSlot: async (slotId: SaveSlotId) => {
+        const restored = await restoreBackupForSlot(slotId);
+        if (restored) {
+          this.engine.restoreFromState(restored);
+          this.hud.showToast(`Restored backup for ${slotId} (Day ${restored.clock.day}).`);
+          await this.refreshSaveSlots();
+          this.forceHudUpdate();
+        } else {
+          this.hud.showToast(`No backup available for ${slotId}.`);
+        }
+      },
+      getAudioMix: () => this.audio.getMixSettings(),
+      onUpdateAudioMix: (patch) => {
+        this.audio.updateMixSettings(patch);
+      },
     });
 
     const apiBase = (import.meta.env?.BASE_URL ?? '/').replace(/\/+$/, '');
@@ -689,6 +722,23 @@ class KombiEmpireApp {
       },
     });
     const appRoot = document.getElementById('app') ?? document.body;
+    this.campaignLaunchModal = new CampaignLaunchModal(appRoot, {
+      onStartFreshCampaign: async (config) => {
+        await this.startFreshCampaign(config);
+      },
+      onLoadExistingSlot: async (slotId) => {
+        await this.loadGameFromSlot(slotId);
+        this.activeSaveSlotId = slotId;
+        setActiveSaveSlotId(slotId);
+        this.engine.setPaused(false);
+      },
+      onOpenCloudSignIn: () => {
+        this.accountModal.open('login');
+      },
+      onClose: () => {
+        this.engine.setPaused(false);
+      },
+    });
     this.drivingHud = new DrivingHud(appRoot, this.drivingInput, {
       onExitDriving: () => this.exitDrivingMode(),
       onCycleCamera: () => {
@@ -733,14 +783,72 @@ class KombiEmpireApp {
   }
 
   private async bootAsync(): Promise<void> {
-    await this.tryRestoreAutosave();
+    const anySaved = await hasAnyLocalSave();
+    const restored = anySaved ? await this.tryRestoreAutosave() : false;
     await this.refreshSaveSlots();
     await this.threeScene.initialize(this.engine.map, this.engine.getSnapshot());
     document.getElementById('loading-overlay')?.classList.add('done');
+
+    // Genuine Fresh-Device Flow: Zero local saves -> pause cleanly and open the Harare First-Launch Experience!
+    if (!restored && !anySaved) {
+      this.engine.setPaused(true);
+      const slots = await listSaveSlots();
+      this.campaignLaunchModal.open(slots, true);
+    }
+
     this.forceHudUpdate();
     this.lastFrameTime = performance.now();
     requestAnimationFrame(this.frameLoop);
     void this.initCloudAccountAsync();
+  }
+
+  private async openNewCampaignModal(isFreshDevice = false): Promise<void> {
+    this.engine.setPaused(true);
+    const slots = await listSaveSlots();
+    this.campaignLaunchModal.open(slots, isFreshDevice);
+  }
+
+  private syncLiveFeedbackTrackers(snapshot: ReturnType<SimulationEngine['getSnapshot']>): void {
+    this.lastTierIdSeen = snapshot.progression.currentTierId;
+    this.lastStoryChapterSeen = snapshot.storyState.currentChapterNumber;
+    this.lastVehicleRevById.clear();
+    this.lastVehicleTierById.clear();
+    for (const v of snapshot.fleet) {
+      this.lastVehicleRevById.set(v.id, v.revenueToday);
+      this.lastVehicleTierById.set(v.id, v.metropolitan?.simTier ?? 'local_3d');
+    }
+    this.hud.resetVisualDiffTrackers(snapshot);
+  }
+
+  private async startFreshCampaign(config: NewCampaignConfig): Promise<void> {
+    if (this.drivingSession) {
+      this.exitDrivingMode();
+    }
+    this.cancelBuildMode();
+    if (this.garageModal.getIsOpen()) this.garageModal.close();
+
+    this.engine.resetToFreshCampaign({
+      campaignMode: 'fresh_beta',
+      companyName: config.companyName,
+      operatorOriginId: config.originId,
+      seed: Date.now() % 1_000_000,
+    });
+    this.engine.setPaused(false);
+    this.activeSaveSlotId = config.slotId;
+    setActiveSaveSlotId(config.slotId);
+    this.selection = { kind: null, id: null };
+    this.followingVehicleId = null;
+    this.hud.setFollowingVehicle(null);
+    this.syncLiveFeedbackTrackers(this.engine.getSnapshot());
+
+    await this.saveGameToSlot(config.slotId, false);
+    await this.saveGameToSlot('autosave', false);
+    await this.refreshSaveSlots();
+    this.audio.playMilestone();
+    this.hud.showToast(
+      `Welcome to Harare, ${config.companyName}! "First Light" is loading at Bay 1.`
+    );
+    this.forceHudUpdate();
   }
 
   private async initCloudAccountAsync(): Promise<void> {
@@ -765,6 +873,11 @@ class KombiEmpireApp {
           if (downloaded.ok) {
             this.engine.restoreFromState(downloaded.snapshot);
             await saveGameToLocalStore(downloaded.snapshot);
+            this.syncLiveFeedbackTrackers(this.engine.getSnapshot());
+            if (this.campaignLaunchModal.isOpen()) {
+              this.campaignLaunchModal.close();
+              this.engine.setPaused(false);
+            }
             this.forceHudUpdate();
           }
         }
@@ -778,16 +891,20 @@ class KombiEmpireApp {
     this.forceHudUpdate();
   }
 
-  private async tryRestoreAutosave(): Promise<void> {
+  private async tryRestoreAutosave(): Promise<boolean> {
     try {
-      const saved = await loadGameFromLocalStore('autosave');
+      const preferred = await loadGameFromLocalStore(this.activeSaveSlotId);
+      const saved = preferred ?? (await loadGameFromLocalStore('autosave'));
       if (saved) {
         this.engine.restoreFromState(saved);
+        this.syncLiveFeedbackTrackers(this.engine.getSnapshot());
         this.forceHudUpdate();
+        return true;
       }
     } catch {
       // Fresh state remains active
     }
+    return false;
   }
 
   private async saveGameToSlot(slotId: SaveSlotId, showFeedback: boolean): Promise<void> {
@@ -836,6 +953,7 @@ class KombiEmpireApp {
       this.selection = { kind: null, id: null };
       this.followingVehicleId = null;
       this.hud.setFollowingVehicle(null);
+      this.syncLiveFeedbackTrackers(this.engine.getSnapshot());
       this.hud.showToast(`Loaded ${slotId} · Day ${saved.clock.day} (US$${saved.company.finances.cash.toFixed(0)})`);
       this.forceHudUpdate();
     } catch {
@@ -844,6 +962,9 @@ class KombiEmpireApp {
   }
 
   private async saveGame(showFeedback: boolean): Promise<void> {
+    if (this.activeSaveSlotId && this.activeSaveSlotId !== 'autosave') {
+      await this.saveGameToSlot(this.activeSaveSlotId, false);
+    }
     await this.saveGameToSlot('autosave', showFeedback);
   }
 
@@ -1386,6 +1507,21 @@ class KombiEmpireApp {
       selectDrivingMission: (missionId) => {
         return this.drivingSession ? this.drivingSession.selectMission(missionId) : false;
       },
+      isCampaignLaunchOpen: () => this.campaignLaunchModal.isOpen(),
+      openNewCampaignModal: () => this.openNewCampaignModal(false),
+      startFreshCampaign: async (cfg) => {
+        this.campaignLaunchModal.close();
+        await this.startFreshCampaign({
+          companyName: cfg.companyName ?? 'Sunbeam Commuters',
+          originId: cfg.originId ?? 'rank_protege',
+          slotId: cfg.slotId ?? 'slot-1',
+        });
+      },
+      dismissCampaignLaunchForBenchmark: () => {
+        this.campaignLaunchModal.close();
+        this.engine.setPaused(false);
+        this.forceHudUpdate();
+      },
     };
   }
 
@@ -1423,13 +1559,14 @@ class KombiEmpireApp {
     this.hud.setHidden(true);
     this.drivingHud.setVisible(true);
     this.drivingInput.setActive(true);
-    this.audio.playDispatchHorn();
+    this.audio.playEngineStart();
     return true;
   }
 
   private exitDrivingMode(): void {
     if (!this.drivingSession) return;
     this.audio.stopDrivingEngine();
+    this.audio.stopRainAmbience();
     this.drivingSession.dispose();
     this.drivingSession = null;
     this.drivingTestInputOverride = null;
@@ -1505,11 +1642,17 @@ class KombiEmpireApp {
         ? { ...polled, ...this.drivingTestInputOverride }
         : polled;
       this.drivingSession.step(mergedInput, dtSeconds);
+      const pulses = this.drivingSession.lastAudioPulses;
+      if (pulses.gearChanged) this.audio.playGearShift();
+      if (pulses.potholeHit) this.audio.playPotholeThump();
+      if (pulses.collisionHit) this.audio.playCollisionImpact();
+      if (pulses.wrongWayAlert) this.audio.playWrongWayBeep();
       this.audio.updateDrivingEngine(
         this.drivingSession.physics.rpm,
         mergedInput.throttle,
         this.drivingSession.physics.engineRunning
       );
+      this.audio.updateRainAmbience(Boolean(snapshot.zimbabweChaos?.season?.rainyWeather));
       this.drivingScene.setAspect(window.innerWidth, window.innerHeight);
       this.drivingScene.update(this.drivingSession, snapshot, dtSeconds);
       this.threeScene.renderer.render(this.drivingScene.scene, this.drivingScene.camera);

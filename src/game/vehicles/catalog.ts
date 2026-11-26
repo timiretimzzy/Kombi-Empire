@@ -460,3 +460,69 @@ export function createInitialFleet(): FleetVehicle[] {
   }
   return fleet;
 }
+
+/**
+ * KE-BETA1 Fresh-Device From-Zero Starter Fleet:
+ * ONE well-worn 1998 Toyota HiAce H100 ("First Light", Uncle Tendai's kombi),
+ * parked at Harare Central Rank Bay 1 on Mbare ↔ CBD with 0 trips and 0 onboard pax.
+ */
+export function createFreshBetaStarterFleet(initialCondition = 72): FleetVehicle[] {
+  const oldArchetype = VEHICLE_CATALOG.old_hiace;
+  const k1Comps = makeComponents({
+    roof: 'roof_rack_utility',
+    windows: 'win_clear',
+    wheels: 'wheel_steel',
+    interior: 'int_vinyl_bench',
+    sound: 'snd_street_bass',
+  });
+
+  const starter: FleetVehicle = {
+    id: 'kombi-1',
+    archetypeId: 'old_hiace',
+    name: 'First Light',
+    registrationPlate: 'AEK 4821',
+    capacity: oldArchetype.passengerCapacity,
+    passengersOnBoard: 0,
+    condition: Math.max(58, Math.min(84, Math.round(initialCondition))),
+    maxCondition: oldArchetype.maxCondition,
+    fuelLevelLitres: 38,
+    fuelCapacityLitres: oldArchetype.fuelCapacityLitres,
+    reliability: oldArchetype.reliability,
+    speedTilesPerSimMin: oldArchetype.speedTilesPerSimMin,
+    comfort: oldArchetype.comfort,
+    odometerKm: 184600,
+    assignedRouteId: 'mbare-cbd',
+    assignedBayNumber: 1,
+    driverId: 'emp-drv-1',
+    conductorId: 'emp-cnd-1',
+    status: 'boarding',
+    customization: {
+      primaryColor: '#F5EFE0',
+      stripeColor: '#D98A2B',
+      accentColor: '#2D6A4F',
+      rimStyle: 'steel',
+      headlightStyle: 'halogen',
+      hasRoofRack: true,
+      destinationBoardText: 'MBARE ↔ CBD',
+      soundSystemLevel: 2,
+    },
+    ...k1Comps,
+    position: { x: 7.2, y: 8.2 },
+    heading: 'SE',
+    headingAngleRad: 0,
+    routeDirection: 'outbound',
+    awaitingDispatch: false,
+    currentRoadName: 'Central Rank Apron',
+    waypointIndex: 0,
+    segmentProgress: 0,
+    dwellTimerSimMinutes: 6,
+    tripsCompletedToday: 0,
+    revenueToday: 0,
+    passengersToday: 0,
+    manifest: createEmptyManifest(),
+    ownership: createDefaultOwnershipHistory('old_hiace', 1),
+  };
+
+  syncVehicleDerivedStats(starter);
+  return [starter];
+}

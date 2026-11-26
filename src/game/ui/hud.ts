@@ -43,6 +43,7 @@ import {
   HCOA_TIER_SPECS,
   type AssociationActionId,
 } from '../politics/associationEngine';
+import type { AudioMixSettings } from '../audio/harareAudio';
 import type { SaveSlotId, SaveSlotSummary } from '../persistence/storage';
 import type { SelectionState3D as SelectionState } from '../rendering/three/selection/raycastSelector';
 import type { SimulationSnapshot } from '../simulation/engine';
@@ -165,6 +166,10 @@ export interface HudCallbacks {
   onEnterDrivingMode: (vehicleId?: string) => void;
   onReturnWelcome: () => Promise<void>;
   onSaveGame: () => Promise<void>;
+  onOpenNewCampaign?: () => void;
+  onRestoreBackupSlot?: (slotId: SaveSlotId) => Promise<void>;
+  getAudioMix?: () => AudioMixSettings;
+  onUpdateAudioMix?: (patch: Partial<AudioMixSettings>) => void;
 }
 
 export interface CelebrationPayload {
@@ -629,6 +634,19 @@ export class GameHud {
     return this.hudFocusMode;
   }
 
+  public resetVisualDiffTrackers(snapshot: SimulationSnapshot): void {
+    this.lastCashWhole = Math.round(snapshot.company.finances.cash);
+    this.cashDeltaSlotEl.innerHTML = '';
+    this.celebrationEl.classList.add('hidden');
+    if (this.celebrationTimer !== null) {
+      window.clearTimeout(this.celebrationTimer);
+      this.celebrationTimer = null;
+    }
+    this.lastDrawerKey = '';
+    this.lastInspectorKey = '';
+    this.lastStoryPillKey = '';
+  }
+
   public showCelebration(payload: CelebrationPayload): void {
     const toneClass = payload.tone === 'green' ? 'tone-green' : 'tone-amber';
     this.celebrationEl.className = `hud-celebration-banner ${toneClass}`;
@@ -719,7 +737,7 @@ export class GameHud {
 
     this.revEl.textContent = `+US$${fin.dailyRevenue.toFixed(2)}`;
     this.revEl.classList.toggle('is-flat', fin.dailyRevenue <= 0);
-    this.fleetCountEl.textContent = `${snapshot.fleet.length} Kombis`;
+    this.fleetCountEl.textContent = `${snapshot.fleet.length} ${snapshot.fleet.length === 1 ? 'Kombi' : 'Kombis'}`;
     this.repEl.textContent = `${Math.round(snapshot.company.reputation)}`;
 
     this.dayEl.textContent = `DAY ${snapshot.clock.day}`;
@@ -2696,24 +2714,41 @@ export class GameHud {
                   `
                   : `
                     <div class="drawer-list" data-testid="save-slots-list">
+                      <div class="staff-card">
+                        <div class="staff-card-head">
+                          <strong>${snapshot.company.name}</strong>
+                          <span class="staff-role-pill role-conductor">${snapshot.company.tierTitle}</span>
+                        </div>
+                        <p class="route-desc">
+                          Mode: ${snapshot.company.campaignMode === 'fresh_beta' ? 'Closed Beta Campaign' : 'Classic Sandbox'} · Driving Rank: ${snapshot.drivingMasterySummary.overallRankTitle}
+                        </p>
+                        <div class="staff-controls-row">
+                          <button class="mini-dispatch-btn" data-open-new-campaign="1" data-testid="btn-open-new-campaign">New Campaign / Switch Slot</button>
+                        </div>
+                      </div>
                       ${this.saveSlots
                         .map(
                           (slot) => `
                             <div class="staff-card" data-testid="save-slot-${slot.slotId}">
                               <div class="staff-card-head">
-                                <strong>${slot.label}</strong>
+                                <strong>${slot.label}${slot.companyName ? ` · ${slot.companyName}` : ''}</strong>
                                 <span class="staff-role-pill ${slot.exists ? 'role-conductor' : ''}">${slot.exists ? `Day ${slot.day ?? 1}` : 'Empty'}</span>
                               </div>
                               <p class="route-desc">
                                 ${
                                   slot.exists
-                                    ? `Cash US$${(slot.cash ?? 0).toLocaleString()} · ${slot.fleetCount ?? 0} Kombis · Schema V${slot.schemaVersion ?? 6}`
+                                    ? `Cash US$${Math.round(slot.cash ?? 0).toLocaleString()} · ${slot.fleetCount ?? 0} Kombi(s) · ${slot.tierTitle ?? 'Operator'} · V${slot.schemaVersion ?? 12}`
                                     : 'No saved empire in this slot yet.'
                                 }
                               </p>
                               <div class="staff-controls-row">
                                 <button class="mini-dispatch-btn" data-save-slot="${slot.slotId}" data-testid="btn-save-slot-${slot.slotId}">Save Here</button>
                                 <button class="mini-jump-btn" data-load-slot="${slot.slotId}" data-testid="btn-load-slot-${slot.slotId}" ${!slot.exists ? 'disabled' : ''}>Load</button>
+                                ${
+                                  slot.hasBackup
+                                    ? `<button class="mini-jump-btn" data-restore-backup="${slot.slotId}" data-testid="btn-backup-slot-${slot.slotId}">Restore Backup</button>`
+                                    : ''
+                                }
                                 ${
                                   slot.slotId !== 'autosave' && slot.exists
                                     ? `<button class="mini-jump-btn danger-outline" data-delete-slot="${slot.slotId}" data-testid="btn-delete-slot-${slot.slotId}">Clear</button>`
@@ -2724,6 +2759,21 @@ export class GameHud {
                           `
                         )
                         .join('')}
+                      ${(() => {
+                        const mix = this.callbacks.getAudioMix?.();
+                        if (!mix) return '';
+                        return `
+                          <div class="staff-card audio-mix-card" data-testid="audio-mix-controls">
+                            <div class="staff-card-head">
+                              <strong>Harare Soundscape &amp; Audio Mix</strong>
+                              <span class="staff-role-pill">${mix.muted ? 'Muted' : 'Active'}</span>
+                            </div>
+                            <label class="audio-slider-row"><span>Master</span><input type="range" min="0" max="100" value="${Math.round(mix.masterVolume * 100)}" data-audio-slider="masterVolume" /></label>
+                            <label class="audio-slider-row"><span>UI &amp; World SFX</span><input type="range" min="0" max="100" value="${Math.round(mix.sfxVolume * 100)}" data-audio-slider="sfxVolume" /></label>
+                            <label class="audio-slider-row"><span>Diesel Engine</span><input type="range" min="0" max="100" value="${Math.round(mix.engineVolume * 100)}" data-audio-slider="engineVolume" /></label>
+                          </div>
+                        `;
+                      })()}
                     </div>
                   `
           }
@@ -2743,6 +2793,27 @@ export class GameHud {
           });
         });
 
+      this.drawerEl
+        .querySelectorAll<HTMLButtonElement>('[data-open-new-campaign]')
+        .forEach((btn) => {
+          btn.addEventListener('click', () => this.callbacks.onOpenNewCampaign?.());
+        });
+      this.drawerEl
+        .querySelectorAll<HTMLButtonElement>('[data-restore-backup]')
+        .forEach((btn) => {
+          btn.addEventListener('click', () => {
+            void this.callbacks.onRestoreBackupSlot?.(btn.dataset.restoreBackup as SaveSlotId);
+          });
+        });
+      this.drawerEl
+        .querySelectorAll<HTMLInputElement>('[data-audio-slider]')
+        .forEach((slider) => {
+          slider.addEventListener('input', () => {
+            const key = slider.dataset.audioSlider as 'masterVolume' | 'sfxVolume' | 'engineVolume';
+            const val = Number(slider.value) / 100;
+            this.callbacks.onUpdateAudioMix?.({ [key]: val });
+          });
+        });
       this.drawerEl
         .querySelectorAll<HTMLButtonElement>('[data-take-loan]')
         .forEach((btn) => {

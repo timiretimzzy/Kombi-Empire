@@ -79,7 +79,17 @@ import {
   type LoanActionResult,
   type LoanOfferId,
 } from '../economy/loans';
-import { createInitialEmployees } from '../employees/roster';
+import {
+  cloneDrivingMasteryState,
+  createInitialDrivingMasteryState,
+  evaluateDrivingMastery,
+  type DrivingMasteryLevels,
+  type DrivingMasteryState,
+} from '../driving/drivingMastery';
+import {
+  createFreshBetaStarterEmployees,
+  createInitialEmployees,
+} from '../employees/roster';
 import {
   assignStaffToVehicle,
   calculateCompanyDailyPayroll,
@@ -149,12 +159,14 @@ import {
 } from '../politics/associationEngine';
 import {
   cloneStoryState,
+  computeStoryRelationshipPerks,
   createInitialStoryState,
   evaluateStoryProgress,
   resolveStoryDecision,
   type StoryChoiceActionResult,
+  type StoryRelationshipPerks,
 } from '../story/storyEngine';
-import type { StoryObjectiveStatus, StoryState } from '../story/types';
+import type { StoryCharacterId, StoryObjectiveStatus, StoryState } from '../story/types';
 import {
   cloneMetropolitanWorldState,
   computeOffscreenLegDistanceKm,
@@ -187,6 +199,7 @@ import {
 } from '../routes/routeManager';
 import {
   createDefaultOwnershipHistory,
+  createFreshBetaStarterFleet,
   createInitialFleet,
   getVehicleArchetype,
 } from '../vehicles/catalog';
@@ -236,8 +249,10 @@ import {
 } from './passengerSystem';
 import { TRANSPORT_SIM_CONFIG } from './transportConfig';
 import type {
+  CampaignMode,
   CommuterRankState,
   CompanyProfile,
+  OperatorOriginId,
   PedestrianAgent,
   SimNotification,
   SimSpeed,
@@ -319,8 +334,10 @@ export interface SimulationSnapshot {
   complianceSummaries: Record<string, ComplianceSummaryForVehicle>;
   /** KE-D24 Zimbabwean operating chaos, seasonality, road conditions, fuel & USD/ZiG float */
   zimbabweChaos: ZimbabweChaosState;
-  /** ADR-013 Open-World Driving career stats & active driven vehicle ID */
+  /** ADR-013 / KE-BETA1 Open-World Driving career stats, mastery & active driven vehicle ID */
   drivingStats: DrivingCareerStats;
+  drivingMasterySummary: DrivingMasteryLevels;
+  storyRelationshipPerks: StoryRelationshipPerks;
   playerDrivenVehicleId: string | null;
   placedStructures: PlacedStructure[];
   constructionBonuses: ConstructionAggregateBonuses;
@@ -339,6 +356,7 @@ export interface DrivingCareerStats {
   totalDrivingPassengers: number;
   completedDrivingContractIds: string[];
   discoveredDistrictIds: string[];
+  mastery?: DrivingMasteryState;
 }
 
 export function createInitialDrivingCareerStats(): DrivingCareerStats {
@@ -348,6 +366,7 @@ export function createInitialDrivingCareerStats(): DrivingCareerStats {
     totalDrivingPassengers: 0,
     completedDrivingContractIds: [],
     discoveredDistrictIds: ['cbd'],
+    mastery: createInitialDrivingMasteryState(),
   };
 }
 
@@ -358,6 +377,7 @@ export function cloneDrivingCareerStats(s: DrivingCareerStats): DrivingCareerSta
     totalDrivingPassengers: s.totalDrivingPassengers,
     completedDrivingContractIds: [...(s.completedDrivingContractIds ?? [])],
     discoveredDistrictIds: [...(s.discoveredDistrictIds ?? ['cbd'])],
+    mastery: cloneDrivingMasteryState(s.mastery),
   };
 }
 
@@ -365,6 +385,10 @@ export interface SimulationEngineOptions {
   starterOwnedRouteIds?: readonly string[];
   seed?: number;
   seedInitialStarterQueues?: boolean;
+  /** KE-BETA1: 'fresh_beta' starts from zero (1 battered H100, 1 route, $1,250-$1,950 cash, Tier 1 Hustler) */
+  campaignMode?: CampaignMode;
+  companyName?: string;
+  operatorOriginId?: OperatorOriginId;
 }
 
 export class SimulationEngine {
@@ -402,19 +426,46 @@ export class SimulationEngine {
   constructor(options?: SimulationEngineOptions) {
     this.map = createHarareMap();
     this.roadGraph = HARARE_ROAD_GRAPH;
+    const isFreshBeta = options?.campaignMode === 'fresh_beta';
+    const originId: OperatorOriginId = options?.operatorOriginId ?? 'rank_protege';
+    const cleanCompanyName =
+      options?.companyName && options.companyName.trim().length >= 2
+        ? options.companyName.trim().slice(0, 32)
+        : isFreshBeta
+          ? 'Sunbeam Commuters'
+          : 'Harare Sun Transport';
+
+    const startingCash = isFreshBeta
+      ? originId === 'savings_hustler'
+        ? 1950
+        : originId === 'mechanic_protege'
+          ? 1250
+          : 1450
+      : 11200;
+    const startingRep = isFreshBeta
+      ? originId === 'rank_protege'
+        ? 42
+        : originId === 'mechanic_protege'
+          ? 40
+          : 36
+      : 64;
+
     this.clock = new GameClock({
       day: 1,
-      minuteOfDay: 7 * 60 + 15,
+      minuteOfDay: isFreshBeta ? 6 * 60 : 7 * 60 + 15,
       paused: false,
       speed: 1,
     });
 
-    this.employees = createInitialEmployees();
+    this.employees = isFreshBeta ? createFreshBetaStarterEmployees() : createInitialEmployees();
     this.staffState = createInitialStaffSystemState(
       options?.seed ? options.seed + 404 : 20260404,
-      64
+      startingRep
     );
-    this.financeLedger = createInitialFinanceLedgerState(11200);
+    if (isFreshBeta) {
+      this.staffState.lastDailyPayrollTotal = 36;
+    }
+    this.financeLedger = createInitialFinanceLedgerState(startingCash);
     this.creditFacility = createInitialCreditFacilityState();
     this.competitorState = createInitialCompetitorMarketState(
       options?.seed ? options.seed + 606 : 20260606
@@ -422,11 +473,35 @@ export class SimulationEngine {
     this.eventState = createInitialEventSystemState(
       options?.seed ? options.seed + 707 : 20260707
     );
-    this.progression = createInitialProgressionState();
+    this.progression = createInitialProgressionState(isFreshBeta);
     this.metropolitanWorld = createInitialMetropolitanWorldState();
     this.storyState = createInitialStoryState();
-    this.routeStates = createInitialRouteStates(options?.starterOwnedRouteIds);
-    this.fleet = createInitialFleet();
+    if (isFreshBeta) {
+      if (originId === 'rank_protege') {
+        this.storyState.relationships.mai_rudo.score += 8;
+        this.storyState.relationships.mai_rudo.rememberedNotes.push(
+          'Started as Auntie Mai Rudo’s mentored Bay 1 protégé.'
+        );
+      } else if (originId === 'mechanic_protege') {
+        this.storyState.relationships.tee_moyo.score += 14;
+        this.storyState.relationships.tee_moyo.rememberedNotes.push(
+          'Trained beside Tee Moyo in his Southerton grease pit.'
+        );
+      } else {
+        this.storyState.relationships.chipo_dube.score += 12;
+        this.storyState.relationships.chipo_dube.rememberedNotes.push(
+          'Built disciplined startup savings with Chipo Dube’s ledger guidance.'
+        );
+      }
+    }
+    this.routeStates = createInitialRouteStates(
+      options?.starterOwnedRouteIds ?? (isFreshBeta ? ['mbare-cbd'] : undefined)
+    );
+    this.fleet = isFreshBeta
+      ? createFreshBetaStarterFleet(
+          originId === 'mechanic_protege' ? 80 : originId === 'savings_hustler' ? 66 : 72
+        )
+      : createInitialFleet();
     this.dailyOpsState = createInitialDailyOperationsState(
       1,
       this.fleet.length,
@@ -446,19 +521,22 @@ export class SimulationEngine {
     this.placedStructures = [];
 
     this.company = {
-      name: 'Harare Sun Transport',
-      tierTitle: 'The Operator',
-      reputation: 64,
+      name: cleanCompanyName,
+      tierTitle: isFreshBeta ? 'Hustler' : 'The Operator',
+      reputation: startingRep,
+      campaignId: `camp_${Date.now().toString(36)}_${Math.floor(Math.abs(options?.seed ?? 101))}`,
+      campaignMode: isFreshBeta ? 'fresh_beta' : 'classic_sandbox',
+      operatorOriginId: originId,
       finances: {
-        cash: 11200,
-        dailyRevenue: 82,
-        dailyFuelCost: 19.4,
+        cash: startingCash,
+        dailyRevenue: isFreshBeta ? 0 : 82,
+        dailyFuelCost: isFreshBeta ? 0 : 19.4,
         dailyWageCost: 0,
-        dailyRankFees: 42,
+        dailyRankFees: isFreshBeta ? 14 : 42,
         dailyMaintenanceCost: 0,
-        totalTripsToday: 4,
-        totalPassengersToday: 59,
-        lifetimeRevenue: 82,
+        totalTripsToday: isFreshBeta ? 0 : 4,
+        totalPassengersToday: isFreshBeta ? 0 : 59,
+        lifetimeRevenue: isFreshBeta ? 0 : 82,
         fuelPricePerLitre: DEFAULT_FUEL_PRICE_PER_LITRE,
       },
     };
@@ -473,7 +551,7 @@ export class SimulationEngine {
       boardingSpeedMultiplier: lvl1.boardingSpeedMultiplier,
       centerTile: { x: 8.8, y: 7.0 },
       footprint: { minX: 5.2, minY: 6.0, maxX: 11.6, maxY: 8.3 },
-      dailyDepartures: 4,
+      dailyDepartures: isFreshBeta ? 0 : 4,
       marshalStatus: 'Level 1 — Basic Informal Dispatch',
       bays: [
         {
@@ -482,7 +560,7 @@ export class SimulationEngine {
           routeId: 'mbare-cbd',
           tile: { x: 7.2, y: 7.95 },
           waitingPassengers: 0,
-          occupiedByVehicleId: null,
+          occupiedByVehicleId: isFreshBeta ? 'kombi-1' : null,
         },
         {
           bayNumber: 2,
@@ -490,7 +568,7 @@ export class SimulationEngine {
           routeId: 'glen-view-cbd',
           tile: { x: 8.8, y: 7.95 },
           waitingPassengers: 0,
-          occupiedByVehicleId: 'kombi-2',
+          occupiedByVehicleId: isFreshBeta ? null : 'kombi-2',
         },
         {
           bayNumber: 3,
@@ -514,16 +592,27 @@ export class SimulationEngine {
     this.hydrateStarterVehicleManifests();
 
     this.pedestrians = createInitialPedestrians();
-    this.notifications = [
-      this.makeNotification(
-        'rank',
-        'Harare Central Rank (Level 1) active. Morning commuters are queuing across CBD bays.'
-      ),
-      this.makeNotification(
-        'operations',
-        'Mbare Express (AEK 4821) en route along Simon Mazorodze Rd.'
-      ),
-    ];
+    this.notifications = isFreshBeta
+      ? [
+          this.makeNotification(
+            'rank',
+            `06:00 AM at Bay 1 — ${cleanCompanyName} is open! "First Light" is loading Mbare commuters.`
+          ),
+          this.makeNotification(
+            'operations',
+            'Tip: Click "Drive" anytime to take the wheel on real Harare streets, or manage fares & expansion from Central Rank.'
+          ),
+        ]
+      : [
+          this.makeNotification(
+            'rank',
+            'Harare Central Rank (Level 1) active. Morning commuters are queuing across CBD bays.'
+          ),
+          this.makeNotification(
+            'operations',
+            'Mbare Express (AEK 4821) en route along Simon Mazorodze Rd.'
+          ),
+        ];
 
     this.syncFleetInitialPositions();
     this.syncRankBayCountersFromQueues();
@@ -1634,7 +1723,11 @@ export class SimulationEngine {
       period: this.clock.getTimePeriod(),
     });
     const baseRepairCost = computeRepairCost(vehicle, bonuses.hasMaintenanceWorkshop);
-    const mechanicMultiplier = Math.max(0.75, 1 - crewEffects.depotRepairDiscountBonus);
+    const storyPerks = computeStoryRelationshipPerks(this.storyState);
+    const mechanicMultiplier = Math.max(
+      0.68,
+      1 - crewEffects.depotRepairDiscountBonus - storyPerks.repairDiscountPct
+    );
     const cost = roundCurrency(baseRepairCost * mechanicMultiplier);
     if (cost <= 0) {
       return { ok: false, error: `${vehicle.name} is already at maximum condition.` };
@@ -1971,6 +2064,8 @@ export class SimulationEngine {
       })(),
       zimbabweChaos: cloneZimbabweChaosState(this.zimbabweChaosState),
       drivingStats: cloneDrivingCareerStats(this.drivingStats),
+      drivingMasterySummary: this.getDrivingMasterySummary(),
+      storyRelationshipPerks: computeStoryRelationshipPerks(this.storyState),
       playerDrivenVehicleId: this.playerDrivenVehicleId,
       ...(() => {
         const preview = evaluateStoryProgress(
@@ -1991,6 +2086,15 @@ export class SimulationEngine {
       congestion: this.congestion,
       cityTransportStats: this.computeCityTransportStats(queueSummaries),
     };
+  }
+
+  /**
+   * KE-BETA1: Cleanly resets this engine instance to a brand-new campaign (fresh_beta or classic_sandbox)
+   * without breaking any external references to `SimulationEngine`.
+   */
+  public resetToFreshCampaign(options: SimulationEngineOptions): void {
+    const fresh = new SimulationEngine(options);
+    this.restoreFromState(fresh.getSnapshot());
   }
 
   /**
@@ -3460,30 +3564,73 @@ export class SimulationEngine {
         : 1.0;
   }
 
+  public getCurrentDay(): number {
+    return this.clock.getDay();
+  }
+
+  public getCompanyCash(): number {
+    return this.company.finances.cash;
+  }
+
+  public getDrivingMasterySummary(): DrivingMasteryLevels {
+    if (!this.drivingStats.mastery) {
+      this.drivingStats.mastery = createInitialDrivingMasteryState();
+    }
+    return evaluateDrivingMastery(
+      this.drivingStats.mastery,
+      this.drivingStats.discoveredDistrictIds?.length ?? 1
+    );
+  }
+
+  public isDrivingContractOnCooldown(contractId: string): boolean {
+    const lastDay = this.drivingStats.mastery?.contractCooldownByDay?.[contractId];
+    return typeof lastDay === 'number' && lastDay >= this.clock.getDay();
+  }
+
   public applyDrivingTelemetry(params: {
     vehicleId: string;
     distanceKmDelta: number;
     fuelLitersBurnedDelta: number;
     conditionDamageDelta: number;
+    wasCleanStep?: boolean;
+    wasWrongWay?: boolean;
   }): void {
     const vehicle = this.getVehicleById(params.vehicleId);
     if (!vehicle) return;
+    if (!this.drivingStats.mastery) {
+      this.drivingStats.mastery = createInitialDrivingMasteryState();
+    }
+    const mastery = this.getDrivingMasterySummary();
+
     if (params.distanceKmDelta > 0) {
       vehicle.odometerKm = Number((vehicle.odometerKm + params.distanceKmDelta).toFixed(2));
       this.drivingStats.totalPlayerDrivenKm = Number(
         (this.drivingStats.totalPlayerDrivenKm + params.distanceKmDelta).toFixed(3)
       );
+      if (params.wasCleanStep) {
+        this.drivingStats.mastery.cleanKmDriven = Number(
+          (this.drivingStats.mastery.cleanKmDriven + params.distanceKmDelta).toFixed(3)
+        );
+        this.drivingStats.mastery.potholesAvoidedStreakKm = Number(
+          (this.drivingStats.mastery.potholesAvoidedStreakKm + params.distanceKmDelta).toFixed(3)
+        );
+      }
+    }
+    if (params.wasWrongWay) {
+      this.drivingStats.mastery.wrongWayViolations += 1;
     }
     if (params.fuelLitersBurnedDelta > 0) {
+      const effectiveFuel = params.fuelLitersBurnedDelta * (1 - mastery.drivingFuelSavingPct);
       vehicle.fuelLevelLitres = Math.max(
         0,
-        Number((vehicle.fuelLevelLitres - params.fuelLitersBurnedDelta).toFixed(5))
+        Number((vehicle.fuelLevelLitres - effectiveFuel).toFixed(5))
       );
     }
     if (params.conditionDamageDelta > 0) {
+      const effectiveDmg = params.conditionDamageDelta * (1 - mastery.drivingWearReductionPct);
       vehicle.condition = Math.max(
         5,
-        Number((vehicle.condition - params.conditionDamageDelta).toFixed(2))
+        Number((vehicle.condition - effectiveDmg).toFixed(2))
       );
     }
   }
@@ -3646,10 +3793,16 @@ export class SimulationEngine {
     const isCompliant = summary.violations.length === 0;
     const speeding = params.speedKmh > params.speedLimitKmh + 12;
     if (!speeding && isCompliant) {
-      this.company.reputation = Math.min(100, roundCurrency(this.company.reputation + 0.5));
-      const msg = `${params.checkpointName}: VID & ZINARA papers valid — waved through (+0.5 Rep)!`;
+      if (!this.drivingStats.mastery) {
+        this.drivingStats.mastery = createInitialDrivingMasteryState();
+      }
+      this.drivingStats.mastery.cleanZrpCheckpointsPassed += 1;
+      const mastery = this.getDrivingMasterySummary();
+      const repGain = roundCurrency(0.5 + mastery.cleanZrpRepBonus);
+      this.company.reputation = Math.min(100, roundCurrency(this.company.reputation + repGain));
+      const msg = `${params.checkpointName}: VID & ZINARA papers valid — waved through (+${repGain} Rep)!`;
       this.pushNotification('operations', msg);
-      return { passed: true, fineUsd: 0, reputationDelta: 0.5, message: msg };
+      return { passed: true, fineUsd: 0, reputationDelta: repGain, message: msg };
     }
 
     const fineUsd = roundCurrency((speeding ? 35 : 0) + (!isCompliant ? 45 : 0));
@@ -3678,11 +3831,31 @@ export class SimulationEngine {
     title: string;
     rewardCash: number;
     rewardReputation: number;
-  }): void {
-    if (this.drivingStats.completedDrivingContractIds.includes(params.contractId)) return;
-    this.drivingStats.completedDrivingContractIds.push(params.contractId);
-    if (params.rewardCash > 0) {
-      this.applyCashChange('progression_reward', params.rewardCash, `Driving Contract: ${params.title}`);
+    zeroDamage?: boolean;
+    characterTrustId?: StoryCharacterId;
+    characterTrustDelta?: number;
+  }): boolean {
+    if (!this.drivingStats.mastery) {
+      this.drivingStats.mastery = createInitialDrivingMasteryState();
+    }
+    const today = this.clock.getDay();
+    // Anti-farming guard: each contract pays at most once per game day (and story/recon contracts track lifetime IDs)
+    if (this.isDrivingContractOnCooldown(params.contractId)) {
+      return false;
+    }
+    this.drivingStats.mastery.contractCooldownByDay[params.contractId] = today;
+    this.drivingStats.mastery.totalContractsCompleted += 1;
+    if (params.zeroDamage) {
+      this.drivingStats.mastery.zeroDamageMissionsCompleted += 1;
+    }
+    if (!this.drivingStats.completedDrivingContractIds.includes(params.contractId)) {
+      this.drivingStats.completedDrivingContractIds.push(params.contractId);
+    }
+
+    const mastery = this.getDrivingMasterySummary();
+    const finalCash = roundCurrency(params.rewardCash * (1 + mastery.contractPayBonusPct));
+    if (finalCash > 0) {
+      this.applyCashChange('progression_reward', finalCash, `Driving Contract: ${params.title}`);
     }
     if (params.rewardReputation > 0) {
       this.company.reputation = Math.min(
@@ -3690,10 +3863,19 @@ export class SimulationEngine {
         roundCurrency(this.company.reputation + params.rewardReputation)
       );
     }
+    if (params.characterTrustId && params.characterTrustDelta) {
+      const rel = this.storyState.relationships[params.characterTrustId];
+      if (rel) {
+        rel.score = Math.max(-100, Math.min(100, rel.score + params.characterTrustDelta));
+        rel.rememberedNotes.unshift(`Day ${today}: Completed "${params.title}" personally.`);
+        if (rel.rememberedNotes.length > 8) rel.rememberedNotes.length = 8;
+      }
+    }
     this.pushNotification(
       'progression',
-      `Driving Contract Completed: ${params.title} (+US$${params.rewardCash}, +${params.rewardReputation} Rep)!`
+      `Driving Contract Completed: ${params.title} (+US$${finalCash}, +${params.rewardReputation} Rep)!`
     );
+    return true;
   }
 
   public recordDiscoveredDistrict(districtId: string): boolean {

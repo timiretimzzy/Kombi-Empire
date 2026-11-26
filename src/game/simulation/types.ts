@@ -91,9 +91,16 @@ export interface CompanyFinances {
   fuelPricePerLitre: number;
 }
 
+export type CampaignMode = 'fresh_beta' | 'classic_sandbox';
+export type OperatorOriginId = 'rank_protege' | 'mechanic_protege' | 'savings_hustler';
+
 export interface CompanyProfile {
   name: string;
   tierTitle: string;
   reputation: number; // 0..100
   finances: CompanyFinances;
+  /** KE-BETA1 campaign metadata persisted losslessly across local & cloud saves */
+  campaignId?: string;
+  campaignMode?: CampaignMode;
+  operatorOriginId?: OperatorOriginId;
 }

@@ -72,6 +72,7 @@ import {
   type RouteRuntimeState,
 } from '../routes/routeManager';
 import type { ClockState } from '../simulation/clock';
+import { cloneDrivingMasteryState } from '../driving/drivingMastery';
 import {
   cloneDrivingCareerStats,
   createInitialDrivingCareerStats,
@@ -639,6 +640,7 @@ export function deserializeSnapshot(rawJson: string): SaveSnapshotV11 {
           discoveredDistrictIds: Array.isArray(rawDriving.discoveredDistrictIds)
             ? rawDriving.discoveredDistrictIds
             : ['cbd'],
+          mastery: cloneDrivingMasteryState(rawDriving.mastery),
         })
       : createInitialDrivingCareerStats();
 

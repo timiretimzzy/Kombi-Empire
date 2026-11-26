@@ -119,13 +119,35 @@ export function getTierSpecById(id: EntrepreneurTierId): EntrepreneurTierSpec {
   return ENTREPRENEUR_TIERS.find((t) => t.id === id) ?? ENTREPRENEUR_TIERS[0];
 }
 
-export function createInitialProgressionState(): ProgressionState {
+export function createInitialProgressionState(startAsHustler = false): ProgressionState {
   return {
-    currentTierId: 'the_operator',
-    highestTierReachedIndex: 2,
-    claimedTierIds: ['hustler', 'the_operator'],
+    currentTierId: startAsHustler ? 'hustler' : 'the_operator',
+    highestTierReachedIndex: startAsHustler ? 1 : 2,
+    claimedTierIds: startAsHustler ? ['hustler'] : ['hustler', 'the_operator'],
     totalRewardsEarned: 0,
     milestones: [
+      ...(startAsHustler
+        ? [
+            {
+              id: 'ms_first_second_route',
+              title: 'Breaking Out of Bay 1',
+              description: 'License your 2nd Harare commuter corridor (Glen View, Warren Park, or Avondale).',
+              rewardCash: 250,
+              rewardReputation: 2,
+              completed: false,
+              completedOnDay: null,
+            },
+            {
+              id: 'ms_second_kombi',
+              title: 'Two Keys on the Board',
+              description: 'Purchase and deploy your 2nd company kombi.',
+              rewardCash: 350,
+              rewardReputation: 3,
+              completed: false,
+              completedOnDay: null,
+            },
+          ]
+        : []),
       {
         id: 'ms_expand_corridor',
         title: 'Corridor Expansion',
@@ -270,6 +292,8 @@ export function evaluateProgression(params: {
 
   // 2. Evaluate Empire Milestones & Goals
   const checks: Record<string, boolean> = {
+    ms_first_second_route: ownedRoutes >= 2,
+    ms_second_kombi: fleet.length >= 2,
     ms_expand_corridor: ownedRoutes >= 4,
     ms_rank_l2: rankLevel >= 2,
     ms_build_facility: operationalStructuresCount >= 1,

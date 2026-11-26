@@ -149,6 +149,59 @@ export function createInitialEmployees(): Employee[] {
   ];
 }
 
+export function createFreshBetaStarterEmployees(): Employee[] {
+  return [
+    {
+      id: 'emp-drv-1',
+      fullName: 'Tendai Moyo',
+      role: 'driver',
+      personality: 'loyal',
+      traits: ['careful_driver', 'punctual'],
+      dailyWage: 22,
+      assignedVehicleId: 'kombi-1',
+      shift: 'full_day',
+      status: 'working',
+      fatigue: 8,
+      morale: 82,
+      hoursWorkedToday: 0,
+      overtimeHoursToday: 0,
+      hiredOnDay: 1,
+      attributes: {
+        experience: 68,
+        reliability: 82,
+        drivingSkill: 74,
+        discipline: 78,
+        customerService: 72,
+        loyalty: 86,
+      },
+    },
+    {
+      id: 'emp-cnd-1',
+      fullName: 'Farai Chikwanda',
+      role: 'conductor',
+      personality: 'hustler',
+      traits: ['hustler', 'peak_performer'],
+      dailyWage: 14,
+      assignedVehicleId: 'kombi-1',
+      shift: 'full_day',
+      status: 'working',
+      fatigue: 8,
+      morale: 78,
+      hoursWorkedToday: 0,
+      overtimeHoursToday: 0,
+      hiredOnDay: 1,
+      attributes: {
+        experience: 56,
+        reliability: 74,
+        drivingSkill: 18,
+        discipline: 64,
+        customerService: 82,
+        loyalty: 74,
+      },
+    },
+  ];
+}
+
 export function getStaffDailyWages(
   employees: readonly Employee[],
   vehicleId: string
