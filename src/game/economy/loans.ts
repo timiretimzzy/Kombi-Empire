@@ -46,6 +46,9 @@ export interface CreditFacilityState {
   missedPaymentCount: number;
   consecutiveNegativeDays: number;
   distressStatus: FinancialDistressStatus;
+  /** Anti-exploit cooldown tracking for Emergency Continuity Bridge (KE-D9 hardening) */
+  lastEmergencyBridgeDay?: number | null;
+  emergencyBridgeUsesLifetime?: number;
 }
 
 export interface LoanActionResult<T = undefined> {
@@ -110,6 +113,8 @@ export const CREDIT_CONFIG = {
   earlyPayoffInterestDiscountRatio: 0.12,
   distressCashThreshold: 500,
   tightCashThreshold: 1800,
+  emergencyBridgeCooldownDays: 7,
+  emergencyBridgeCreditPenalty: 18,
 } as const;
 
 export function createInitialCreditFacilityState(): CreditFacilityState {
@@ -122,6 +127,8 @@ export function createInitialCreditFacilityState(): CreditFacilityState {
     missedPaymentCount: 0,
     consecutiveNegativeDays: 0,
     distressStatus: 'healthy',
+    lastEmergencyBridgeDay: null,
+    emergencyBridgeUsesLifetime: 0,
   };
 }
 
@@ -211,6 +218,19 @@ export function takeLoanOffer(params: {
         error: 'An Emergency Continuity Bridge is already active.',
       };
     }
+    const lastDay = state.lastEmergencyBridgeDay ?? null;
+    if (
+      lastDay !== null &&
+      currentDay - lastDay < CREDIT_CONFIG.emergencyBridgeCooldownDays
+    ) {
+      const waitDays = CREDIT_CONFIG.emergencyBridgeCooldownDays - (currentDay - lastDay);
+      return {
+        ok: false,
+        cashDelta: 0,
+        message: '',
+        error: `Emergency Bridge is on regulatory cooldown (${waitDays} day(s) remaining) to prevent credit abuse.`,
+      };
+    }
   } else {
     if (active.length >= CREDIT_CONFIG.maxConcurrentLoans) {
       return {
@@ -258,6 +278,11 @@ export function takeLoanOffer(params: {
 
   state.activeLoans.unshift(loan);
   state.totalBorrowedLifetime = roundCurrency(state.totalBorrowedLifetime + offer.principal);
+  if (offer.isEmergencyBridge) {
+    state.lastEmergencyBridgeDay = currentDay;
+    state.emergencyBridgeUsesLifetime = (state.emergencyBridgeUsesLifetime ?? 0) + 1;
+    state.creditScore = Math.max(300, state.creditScore - CREDIT_CONFIG.emergencyBridgeCreditPenalty);
+  }
   state.distressStatus = evaluateDistressStatus(currentCash + offer.principal, state);
 
   return {
