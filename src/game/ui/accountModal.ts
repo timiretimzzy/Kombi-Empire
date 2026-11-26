@@ -1,12 +1,12 @@
 import type { CloudAccountSnapshot, CloudSyncClient } from '../cloud/cloudSyncClient';
-import type { SaveSnapshotV10 } from '../persistence/serializer';
+import type { SaveSnapshotV11 } from '../persistence/serializer';
 
 export type AccountModalTab = 'auth' | 'account' | 'sessions' | 'feedback';
 
 export interface AccountModalCallbacks {
-  getLocalSnapshot: () => SaveSnapshotV10;
+  getLocalSnapshot: () => SaveSnapshotV11;
   hasMeaningfulLocalProgress: () => boolean;
-  onApplyCloudSnapshot: (snapshot: SaveSnapshotV10) => Promise<void>;
+  onApplyCloudSnapshot: (snapshot: SaveSnapshotV11) => Promise<void>;
   onSyncNow: (forceTakeover?: boolean) => Promise<void>;
   onShowToast: (message: string) => void;
   getFeedbackContext: () => Record<string, unknown>;

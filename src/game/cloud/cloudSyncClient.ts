@@ -1,4 +1,4 @@
-import { deserializeSnapshot, type SaveSnapshotV10 } from '../persistence/serializer';
+import { deserializeSnapshot, type SaveSnapshotV11 } from '../persistence/serializer';
 
 export type CloudSyncState =
   | 'guest_local'
@@ -49,9 +49,9 @@ export interface CloudConflictInfo {
   slotId: string;
   reason: 'revision_mismatch' | 'writer_lock';
   message: string;
-  localSnapshot: SaveSnapshotV10;
+  localSnapshot: SaveSnapshotV11;
   serverSave: CloudSaveMeta;
-  serverSnapshot: SaveSnapshotV10;
+  serverSnapshot: SaveSnapshotV11;
 }
 
 export interface CloudAccountSnapshot {
@@ -422,7 +422,7 @@ export class CloudSyncClient {
 
   async downloadCloudSave(
     slotId: string
-  ): Promise<CloudActionResponse<{ save: CloudSaveMeta; snapshot: SaveSnapshotV10 }>> {
+  ): Promise<CloudActionResponse<{ save: CloudSaveMeta; snapshot: SaveSnapshotV11 }>> {
     if (!this.state.authenticated) {
       return { ok: false, error: 'Sign in to load cloud saves.' };
     }
@@ -442,7 +442,7 @@ export class CloudSyncClient {
   }
 
   async uploadCloudSave(
-    snapshot: SaveSnapshotV10,
+    snapshot: SaveSnapshotV11,
     options: { forceTakeover?: boolean; saveName?: string } = {}
   ): Promise<
     | { ok: true; save: CloudSaveMeta }

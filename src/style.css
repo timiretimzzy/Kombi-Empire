@@ -3732,3 +3732,22 @@ body,
 @media (max-width: 600px) {
   .ke-acct-compare { grid-template-columns: 1fr; }
 }
+
+/* --- KE-D22 / KE-D23 / KE-D24 MARKET SUBTABS & TACTICAL GRIDS --- */
+.drawer-subtabs.subtabs-wrap {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.comp-actions-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.mini-jump-btn.active-pill {
+  background: var(--ke-charcoal);
+  color: var(--ke-ivory);
+  border-color: var(--ke-amber);
+}

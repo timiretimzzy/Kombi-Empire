@@ -28,6 +28,17 @@ import {
 } from '../progression/progressionEngine';
 import { PLAYSTYLE_BADGES } from '../progression/playstylePerks';
 import {
+  COMPETITIVE_ACTION_SPECS,
+  type CompetitiveActionId,
+} from '../competitors/competitorEngine';
+import {
+  COMPLIANCE_COSTS,
+  DRIVER_COMPLIANCE_COSTS,
+  type ComplianceItemKey,
+  type DriverComplianceItemKey,
+} from '../compliance/complianceEngine';
+import type { FuelMarketSnapshot } from '../operations/zimbabweChaosEngine';
+import {
   getAssociationModifiers,
   HCOA_TIER_SPECS,
   type AssociationActionId,
@@ -77,7 +88,13 @@ export type NavTab =
   | 'build';
 export type StaffSubTab = 'roster' | 'recruit' | 'incidents';
 export type FinanceSubTab = 'overview' | 'ledger' | 'loans' | 'saves';
-export type MarketSubTab = 'rivals' | 'events' | 'association' | 'reputation';
+export type MarketSubTab =
+  | 'rivals'
+  | 'compliance'
+  | 'ops'
+  | 'events'
+  | 'association'
+  | 'reputation';
 export type RoutesSubTab = 'corridors' | 'map';
 export type FleetFilter = 'all' | 'local' | 'offscreen' | 'alerts';
 export type StorySubTab = 'chapter' | 'cast' | 'chronicle';
@@ -135,6 +152,15 @@ export interface HudCallbacks {
   onRepairVehicle: (vehicleId: string) => void;
   onRefuelVehicle: (vehicleId: string) => void;
   onAssociationAction: (actionId: AssociationActionId) => void;
+  onRenewVehicleCompliance: (vehicleId: string, item: ComplianceItemKey) => void;
+  onRenewDriverCompliance: (employeeId: string, item: DriverComplianceItemKey) => void;
+  onReleaseImpoundedVehicle: (vehicleId: string) => void;
+  onReleaseDetainedDriver: (employeeId: string) => void;
+  onResolveRoadsideEncounter: (choiceId: string) => void;
+  onCompetitiveAction: (routeId: string, actionId: CompetitiveActionId) => void;
+  onRestockChangeFloat: () => void;
+  onSetFuelSource: (source: FuelMarketSnapshot['selectedSource']) => void;
+  onResolveZimbabweIncident: (choiceId: string) => void;
   onOpenAccount: (tab?: 'account' | 'feedback') => void;
   onSaveGame: () => Promise<void>;
 }
@@ -715,7 +741,9 @@ export class GameHud {
     const marketBadgeEl = this.root.querySelector('#nav-market-badge');
     if (marketBadgeEl) {
       const hasUnansweredEvent = Boolean(
-        snapshot.eventState.activeEvent && !snapshot.eventState.activeEvent.chosenOptionId
+        (snapshot.eventState.activeEvent && !snapshot.eventState.activeEvent.chosenOptionId) ||
+          (snapshot.compliance.activeEncounter && !snapshot.compliance.activeEncounter.resolved) ||
+          (snapshot.zimbabweChaos.activeIncident && !snapshot.zimbabweChaos.activeIncident.resolved)
       );
       marketBadgeEl.classList.toggle('hidden', !hasUnansweredEvent);
     }
@@ -881,11 +909,15 @@ export class GameHud {
         snapshot.staffState.incidents.map((i) => `${i.id}:${i.status}`).join(',');
     } else if (this.activeTab === 'market') {
       const ev = snapshot.eventState.activeEvent;
+      const enc = snapshot.compliance.activeEncounter;
+      const zim = snapshot.zimbabweChaos.activeIncident;
       key +=
         `${this.activeMarketSubTab}|${Math.floor(snapshot.company.finances.cash / 20)}|` +
         `${ev?.instanceId ?? 'none'}:${ev?.chosenOptionId ?? ''}:${Math.floor((ev?.remainingSimMinutes ?? 0) / 10)}:` +
+        `${enc?.id ?? 'none'}:${enc?.resolved ? 1 : 0}:${snapshot.compliance.totalInspections}:${snapshot.compliance.totalFinesPaid}|` +
+        `${zim?.id ?? 'none'}:${zim?.resolved ? 1 : 0}:${snapshot.zimbabweChaos.currency.changeFloatRemaining}:${snapshot.zimbabweChaos.fuelMarket.selectedSource}:${snapshot.zimbabweChaos.season.id}|` +
         `${snapshot.eventState.history.length}|${snapshot.association.tier}:${Math.round(snapshot.association.standing)}:${snapshot.association.actionsTakenCount}|` +
-        `${snapshot.reputationBreakdown.overallScore}:${snapshot.reputationBreakdown.marketShareAvgPct}:${snapshot.competitorState.lastEvaluatedDay}`;
+        `${snapshot.reputationBreakdown.overallScore}:${snapshot.reputationBreakdown.marketShareAvgPct}:${snapshot.competitorState.lastEvaluatedDay}:${snapshot.competitorState.disputes.length}`;
     } else if (this.activeTab === 'empire') {
       const ownedCount = snapshot.routeStates.filter((r) => r.owned).length;
       const doneMs = snapshot.progression.milestones.filter((m) => m.completed).length;
@@ -1855,20 +1887,27 @@ export class GameHud {
       const comp = snapshot.competitorState;
       const evt = snapshot.eventState;
       const rep = snapshot.reputationBreakdown;
+      const compliance = snapshot.compliance;
+      const zim = snapshot.zimbabweChaos;
       const activeEv = evt.activeEvent;
+      const activeEnc = compliance.activeEncounter && !compliance.activeEncounter.resolved ? compliance.activeEncounter : null;
+      const activeZim = zim.activeIncident && !zim.activeIncident.resolved ? zim.activeIncident : null;
       const cash = snapshot.company.finances.cash;
+      const ownedRoutes = snapshot.routeStates.filter((r) => r.owned);
 
       this.drawerEl.innerHTML = `
         <div class="panel-header">
           <div>
-            <h3>Harare Market &amp; Events</h3>
-            <span class="panel-sub">3 AI Rivals · Live Disruptions · Rep ${rep.overallScore}/100</span>
+            <h3>Harare Market, VID &amp; Ops</h3>
+            <span class="panel-sub">${comp.operators.length} Rivals · ${zim.season.label} · Rep ${rep.overallScore}/100</span>
           </div>
           <button class="close-btn" data-close-drawer aria-label="Close">×</button>
         </div>
         <div class="panel-body">
-          <div class="drawer-subtabs subtabs-4" role="tablist">
+          <div class="drawer-subtabs subtabs-wrap" role="tablist">
             <button class="subtab-btn ${this.activeMarketSubTab === 'rivals' ? 'active' : ''}" data-mkt-subtab="rivals" data-testid="mkt-subtab-rivals">Rivals</button>
+            <button class="subtab-btn ${this.activeMarketSubTab === 'compliance' ? 'active' : ''}" data-mkt-subtab="compliance" data-testid="mkt-subtab-compliance">VID/ZRP${activeEnc ? ' (!)' : ''}</button>
+            <button class="subtab-btn ${this.activeMarketSubTab === 'ops' ? 'active' : ''}" data-mkt-subtab="ops" data-testid="mkt-subtab-ops">Harare${activeZim ? ' (!)' : ''}</button>
             <button class="subtab-btn ${this.activeMarketSubTab === 'events' ? 'active' : ''}" data-mkt-subtab="events" data-testid="mkt-subtab-events">Events${activeEv ? ' (!)' : ''}</button>
             <button class="subtab-btn ${this.activeMarketSubTab === 'association' ? 'active' : ''}" data-mkt-subtab="association" data-testid="mkt-subtab-association">HCOA</button>
             <button class="subtab-btn ${this.activeMarketSubTab === 'reputation' ? 'active' : ''}" data-mkt-subtab="reputation" data-testid="mkt-subtab-reputation">Rep</button>
@@ -1877,6 +1916,23 @@ export class GameHud {
           ${
             this.activeMarketSubTab === 'rivals'
               ? `
+                ${
+                  comp.disputes.some((d) => !d.resolved)
+                    ? `
+                      <div class="staff-card incident-open" data-testid="active-route-disputes">
+                        <div class="staff-card-head">
+                          <strong>Active Route Territory Dispute</strong>
+                          <span class="status-pill status-staff-fatigued">LIVE</span>
+                        </div>
+                        ${comp.disputes
+                          .filter((d) => !d.resolved)
+                          .slice(0, 2)
+                          .map((d) => `<p class="route-desc" style="margin:4px 0"><b>${d.routeName}:</b> ${d.summary}</p>`)
+                          .join('')}
+                      </div>
+                    `
+                    : ''
+                }
                 <div class="drawer-list" data-testid="market-rivals-list">
                   ${comp.operators
                     .map(
@@ -1885,13 +1941,15 @@ export class GameHud {
                           <div class="staff-card-head">
                             <div>
                               <strong>${op.name}</strong>
-                              <span class="staff-role-pill">${op.strategy}</span>
+                              <span class="staff-role-pill">${op.insolvent ? 'insolvent' : op.strategy}</span>
                             </div>
                             <span class="staff-wage-tag">${op.fleetCount} Kombis</span>
                           </div>
                           <div class="staff-status-line">
                             <span>Rep <b>${Math.round(op.reputation)}</b></span>
-                            <span>Est. Rev <b>$${op.dailyRevenueEstimate}/d</b></span>
+                            <span>Quality <b>${Math.round(op.fleetQuality ?? 70)}%</b></span>
+                            <span>Strength <b>${Math.round(op.financialStrength ?? 70)}</b></span>
+                            <span>Rel <b>${op.relationship ?? 'neutral'}</b></span>
                           </div>
                           <p class="route-desc">${op.lastActionNote}</p>
                         </div>
@@ -1900,23 +1958,198 @@ export class GameHud {
                     .join('')}
                 </div>
                 <div class="staff-resolved-section" data-testid="corridor-market-shares">
-                  <h4>Corridor Market Share</h4>
-                  ${snapshot.routes
-                    .map((r) => {
+                  <h4>Corridor Competition &amp; Tactical Actions</h4>
+                  ${ownedRoutes
+                    .map((rs) => {
+                      const r = snapshot.routes.find((rt) => rt.id === rs.routeId);
+                      if (!r) return '';
                       const m = comp.corridorMarkets[r.id];
                       const share = m?.playerSharePct ?? 0;
                       const pressPct = Math.round((m?.demandPressureMultiplier ?? 1) * 100);
                       return `
-                        <div class="fin-row">
-                          <span>${r.name} <small>(${pressPct}% demand)</small></span>
-                          <strong class="${share >= 50 ? 'pos' : ''}">${share}% Share</strong>
+                        <div class="staff-card" style="margin-bottom:8px" data-testid="corridor-comp-${r.id}">
+                          <div class="staff-card-head">
+                            <strong>${r.name}</strong>
+                            <span class="status-pill ${share >= 50 ? 'status-boarding' : ''}">${share}% Share · ${pressPct}% Dem</span>
+                          </div>
+                          <p class="route-desc" style="margin:2px 0 6px">Rivals: ${m?.activeRivalNames.length ? m.activeRivalNames.join(', ') : 'Uncontested'} ${m?.lowestRivalFare ? `· Lowest $${m.lowestRivalFare.toFixed(2)}` : ''}</p>
+                          <div class="comp-actions-grid">
+                            <button class="mini-jump-btn" data-comp-route="${r.id}" data-comp-action="service_blitz" data-testid="btn-comp-service-${r.id}" ${cash < COMPETITIVE_ACTION_SPECS.service_blitz.cost ? 'disabled' : ''}>Service Push ($110)</button>
+                            <button class="mini-jump-btn" data-comp-route="${r.id}" data-comp-action="rank_access_invest" ${cash < COMPETITIVE_ACTION_SPECS.rank_access_invest.cost ? 'disabled' : ''}>Prime Bay ($160)</button>
+                            <button class="mini-jump-btn" data-comp-route="${r.id}" data-comp-action="fare_match" ${m?.lowestRivalFare === null ? 'disabled' : ''}>Match Fare</button>
+                            <button class="mini-jump-btn" data-comp-route="${r.id}" data-comp-action="negotiate_truce" data-testid="btn-comp-truce-${r.id}" ${cash < COMPETITIVE_ACTION_SPECS.negotiate_truce.cost || !m?.activeRivalNames.length ? 'disabled' : ''}>Truce ($95)</button>
+                            <button class="mini-jump-btn" data-comp-route="${r.id}" data-comp-action="invade_rival_corridor" ${cash < COMPETITIVE_ACTION_SPECS.invade_rival_corridor.cost ? 'disabled' : ''}>Blitz ($140)</button>
+                            <button class="mini-jump-btn" data-comp-route="${r.id}" data-comp-action="hcoa_territory_petition" ${snapshot.association.tier === 'independent' || cash < COMPETITIVE_ACTION_SPECS.hcoa_territory_petition.cost || !m?.activeRivalNames.length ? 'disabled' : ''}>HCOA Petition ($120)</button>
+                          </div>
                         </div>
                       `;
                     })
                     .join('')}
                 </div>
               `
-              : this.activeMarketSubTab === 'events'
+              : this.activeMarketSubTab === 'compliance'
+                ? `
+                  <div class="ledger-summary-banner ${compliance.enforcementLevel === 'blitz' ? 'is-loss' : 'is-profit'}" data-testid="compliance-overview-card">
+                    <div>
+                      <span class="ledger-banner-label">ZRP &amp; VID Enforcement Activity</span>
+                      <strong class="ledger-banner-val">${compliance.enforcementLevel === 'blitz' ? 'Harare Blitz Active' : compliance.enforcementLevel === 'low' ? 'Light Patrols' : 'Standard Checks'}</strong>
+                    </div>
+                    <span class="status-pill status-boarding">${compliance.totalCleanPasses}/${compliance.totalInspections} Clean</span>
+                  </div>
+                  ${
+                    activeEnc
+                      ? `
+                        <div class="staff-card incident-open" data-testid="active-encounter-card">
+                          <div class="staff-card-head">
+                            <strong>ZRP/VID: ${activeEnc.vehicleName}</strong>
+                            <span class="status-pill status-staff-fatigued">${activeEnc.outcome.replace(/_/g, ' ')}</span>
+                          </div>
+                          <p class="route-desc">${activeEnc.summary}</p>
+                          <div class="inspector-actions-stack">
+                            ${activeEnc.choices
+                              .map(
+                                (c) => `
+                                  <button class="mini-dispatch-btn" data-enc-choice="${c.id}" data-testid="btn-enc-choice-${c.id}" ${cash < c.cashCost ? 'disabled' : ''}>
+                                    ${c.label}
+                                  </button>
+                                `
+                              )
+                              .join('')}
+                          </div>
+                        </div>
+                      `
+                      : `<p class="route-empty-note">Compliant kombis &amp; licensed drivers pass routine ZRP/VID roadblocks cleanly (+0.5 Rep). Keep discs, tyres &amp; brakes healthy.</p>`
+                  }
+                  <div class="staff-resolved-section" data-testid="fleet-compliance-list">
+                    <h4>Fleet Compliance Profiles (${snapshot.fleet.length})</h4>
+                    ${snapshot.fleet
+                      .map((v) => {
+                        const sum = snapshot.complianceSummaries[v.id];
+                        const vp = compliance.vehicles[v.id];
+                        if (!sum || !vp) return '';
+                        return `
+                          <div class="staff-card" style="border-left-color:${sum.status === 'compliant' ? 'var(--ke-green)' : sum.status === 'due_soon' ? 'var(--ke-amber)' : '#c74638'}" data-testid="comp-veh-${v.id}">
+                            <div class="staff-card-head">
+                              <strong>${v.name}</strong>
+                              <span class="status-pill ${sum.status === 'compliant' ? 'status-boarding' : 'status-staff-fatigued'}">${sum.score}% · ${sum.estimatedTripRiskPct}% stop</span>
+                            </div>
+                            <div class="staff-status-line">
+                              <span>VID <b>D${vp.vidCofExpiryDay}</b></span>
+                              <span>ZINARA <b>D${vp.zinaraExpiryDay}</b></span>
+                              <span>PSV Ins <b>D${vp.psvInsuranceExpiryDay}</b></span>
+                              <span>Tyres <b>${Math.round(vp.tyresCondition)}%</b></span>
+                              <span>Brakes <b>${Math.round(vp.brakesCondition)}%</b></span>
+                            </div>
+                            ${
+                              vp.impounded
+                                ? `<button class="primary-btn" style="margin-top:6px" data-release-impound="${v.id}" data-testid="btn-release-impound-${v.id}">Release From VID Yard ($${Math.max(95, vp.impoundReleaseFee)})</button>`
+                                : `
+                                  <div class="comp-actions-grid" style="margin-top:6px">
+                                    <button class="mini-jump-btn" data-renew-veh="${v.id}" data-renew-item="zinara" data-testid="btn-renew-zinara-${v.id}" ${cash < COMPLIANCE_COSTS.zinara.cost ? 'disabled' : ''}>ZINARA ($${COMPLIANCE_COSTS.zinara.cost})</button>
+                                    <button class="mini-jump-btn" data-renew-veh="${v.id}" data-renew-item="vid_cof" ${cash < COMPLIANCE_COSTS.vid_cof.cost ? 'disabled' : ''}>VID CoF ($${COMPLIANCE_COSTS.vid_cof.cost})</button>
+                                    <button class="mini-jump-btn" data-renew-veh="${v.id}" data-renew-item="psv_insurance" ${cash < COMPLIANCE_COSTS.psv_insurance.cost ? 'disabled' : ''}>PSV Ins ($${COMPLIANCE_COSTS.psv_insurance.cost})</button>
+                                    <button class="mini-jump-btn" data-renew-veh="${v.id}" data-renew-item="tyres" ${cash < COMPLIANCE_COSTS.tyres.cost ? 'disabled' : ''}>Tyres ($${COMPLIANCE_COSTS.tyres.cost})</button>
+                                    <button class="mini-jump-btn" data-renew-veh="${v.id}" data-renew-item="brakes" ${cash < COMPLIANCE_COSTS.brakes.cost ? 'disabled' : ''}>Brakes ($${COMPLIANCE_COSTS.brakes.cost})</button>
+                                    <button class="mini-jump-btn" data-renew-veh="${v.id}" data-renew-item="lights" ${cash < COMPLIANCE_COSTS.lights.cost ? 'disabled' : ''}>Lights ($${COMPLIANCE_COSTS.lights.cost})</button>
+                                  </div>
+                                `
+                            }
+                          </div>
+                        `;
+                      })
+                      .join('')}
+                  </div>
+                  <div class="staff-resolved-section" data-testid="driver-compliance-list">
+                    <h4>Driver PSV Credentials</h4>
+                    ${snapshot.employees
+                      .filter((e) => e.role === 'driver')
+                      .map((drv) => {
+                        const dp = compliance.drivers[drv.id];
+                        if (!dp) return '';
+                        return `
+                          <div class="staff-card" style="margin-bottom:6px">
+                            <div class="staff-card-head">
+                              <strong>${drv.fullName}</strong>
+                              <span class="status-pill ${dp.detained ? 'status-staff-fatigued' : 'status-boarding'}">${dp.detained ? 'DETAINED' : dp.psvLicenceValid ? 'Class 1/2 OK' : 'Licence Due'}</span>
+                            </div>
+                            <div class="staff-status-line">
+                              <span>TSCZ DDC <b>D${dp.ddcExpiryDay}</b></span>
+                              <span>Medical <b>D${dp.medicalExpiryDay}</b></span>
+                              <span>Violations <b>${dp.violationsCount}</b></span>
+                            </div>
+                            ${
+                              dp.detained
+                                ? `<button class="primary-btn" style="margin-top:6px" data-release-driver="${drv.id}" data-testid="btn-release-driver-${drv.id}">Pay Fine &amp; Release Driver ($${Math.max(85, dp.detentionFine)})</button>`
+                                : `<div class="comp-actions-grid" style="margin-top:6px">
+                                     <button class="mini-jump-btn" data-renew-drv="${drv.id}" data-renew-ditem="tscz_ddc" ${cash < DRIVER_COMPLIANCE_COSTS.tscz_ddc.cost ? 'disabled' : ''}>TSCZ DDC ($${DRIVER_COMPLIANCE_COSTS.tscz_ddc.cost})</button>
+                                     <button class="mini-jump-btn" data-renew-drv="${drv.id}" data-renew-ditem="medical" ${cash < DRIVER_COMPLIANCE_COSTS.medical.cost ? 'disabled' : ''}>Medical ($${DRIVER_COMPLIANCE_COSTS.medical.cost})</button>
+                                   </div>`
+                            }
+                          </div>
+                        `;
+                      })
+                      .join('')}
+                  </div>
+                `
+                : this.activeMarketSubTab === 'ops'
+                  ? `
+                    <div class="ledger-summary-banner is-profit" data-testid="harare-season-card">
+                      <div>
+                        <span class="ledger-banner-label">Harare Seasonal Calendar · Day ${snapshot.clock.day}</span>
+                        <strong class="ledger-banner-val">${zim.season.label}</strong>
+                      </div>
+                      <span class="status-pill status-boarding">${Math.round(zim.season.demandMultiplier * 100)}% Demand</span>
+                    </div>
+                    <p class="route-desc">${zim.season.description}</p>
+                    ${
+                      activeZim
+                        ? `
+                          <div class="staff-card ${activeZim.isPositive ? '' : 'incident-open'}" style="${activeZim.isPositive ? 'border-left-color:var(--ke-green)' : ''}" data-testid="active-zim-incident-card">
+                            <div class="staff-card-head">
+                              <strong>${activeZim.title}</strong>
+                              <span class="status-pill ${activeZim.isPositive ? 'status-boarding' : 'status-staff-fatigued'}">${activeZim.isPositive ? 'Opportunity' : 'Harare Decision'}</span>
+                            </div>
+                            <p class="route-desc">${activeZim.description}</p>
+                            <div class="inspector-actions-stack">
+                              ${activeZim.choices
+                                .map(
+                                  (c) => `
+                                    <button class="mini-dispatch-btn" data-zim-choice="${c.id}" data-testid="btn-zim-choice-${c.id}" ${c.cashDelta < 0 && cash < Math.abs(c.cashDelta) ? 'disabled' : ''}>
+                                      ${c.label}
+                                    </button>
+                                  `
+                                )
+                                .join('')}
+                            </div>
+                          </div>
+                        `
+                        : `<p class="route-empty-note">Day-to-day Harare rank, road, mechanic, crew &amp; charter decisions appear here live.</p>`
+                    }
+                    <div class="staff-resolved-section" data-testid="currency-and-fuel-panel">
+                      <h4>USD / ZiG Small-Change Float &amp; Fuel Source</h4>
+                      <div class="fin-row"><span>Conductor Change Float (${zim.currency.usdMixPct}% USD)</span><strong>${zim.currency.changeFloatRemaining}%</strong></div>
+                      <p class="route-desc" style="margin:2px 0 8px">${zim.currency.note}</p>
+                      <button class="secondary-btn" data-action="restock-change-float" data-testid="btn-restock-change-float" ${cash < 35 ? 'disabled' : ''}>Issue Fresh USD/ZiG Change Float ($35)</button>
+                      <div class="fin-row" style="margin-top:10px"><span>Fuel Pump Index</span><strong>${Math.round(zim.fuelMarket.retailPriceMultiplier * 100)}% ${zim.fuelMarket.shortageActive ? '(Queue!)' : '(Steady)'}</strong></div>
+                      <div class="comp-actions-grid" style="margin-top:6px">
+                        <button class="mini-jump-btn ${zim.fuelMarket.selectedSource === 'formal_forecourt' ? 'active-pill' : ''}" data-fuel-source="formal_forecourt">Forecourt</button>
+                        <button class="mini-jump-btn ${zim.fuelMarket.selectedSource === 'depot_bowser' ? 'active-pill' : ''}" data-fuel-source="depot_bowser">Depot Bowser</button>
+                        <button class="mini-jump-btn ${zim.fuelMarket.selectedSource === 'express_vendor' ? 'active-pill' : ''}" data-fuel-source="express_vendor" data-testid="btn-fuel-express">Express (+12%)</button>
+                      </div>
+                    </div>
+                    <div class="staff-resolved-section" data-testid="harare-roads-report">
+                      <h4>Corridor Road Surfaces &amp; Potholes</h4>
+                      ${ownedRoutes
+                        .map((rs) => {
+                          const r = snapshot.routes.find((rt) => rt.id === rs.routeId);
+                          const rc = zim.roadConditions[rs.routeId];
+                          if (!r || !rc) return '';
+                          return `<div class="fin-row"><span>${r.name}</span><strong>${rc.surface.replace(/_/g, ' ')} (${Math.round(rc.wearMultiplier * 100)}% wear)</strong></div>`;
+                        })
+                        .join('')}
+                    </div>
+                  `
+                  : this.activeMarketSubTab === 'events'
                 ? `
                   <div class="drawer-list" data-testid="market-events-list">
                     ${
@@ -2059,6 +2292,76 @@ export class GameHud {
         .forEach((btn) => {
           btn.addEventListener('click', () =>
             this.callbacks.onAssociationAction(btn.dataset.assocAction as AssociationActionId)
+          );
+        });
+      this.drawerEl
+        .querySelectorAll<HTMLButtonElement>('[data-comp-action]')
+        .forEach((btn) => {
+          btn.addEventListener('click', () =>
+            this.callbacks.onCompetitiveAction(
+              btn.dataset.compRoute!,
+              btn.dataset.compAction as CompetitiveActionId
+            )
+          );
+        });
+      this.drawerEl
+        .querySelectorAll<HTMLButtonElement>('[data-enc-choice]')
+        .forEach((btn) => {
+          btn.addEventListener('click', () =>
+            this.callbacks.onResolveRoadsideEncounter(btn.dataset.encChoice!)
+          );
+        });
+      this.drawerEl
+        .querySelectorAll<HTMLButtonElement>('[data-renew-veh]')
+        .forEach((btn) => {
+          btn.addEventListener('click', () =>
+            this.callbacks.onRenewVehicleCompliance(
+              btn.dataset.renewVeh!,
+              btn.dataset.renewItem as ComplianceItemKey
+            )
+          );
+        });
+      this.drawerEl
+        .querySelectorAll<HTMLButtonElement>('[data-release-impound]')
+        .forEach((btn) => {
+          btn.addEventListener('click', () =>
+            this.callbacks.onReleaseImpoundedVehicle(btn.dataset.releaseImpound!)
+          );
+        });
+      this.drawerEl
+        .querySelectorAll<HTMLButtonElement>('[data-renew-drv]')
+        .forEach((btn) => {
+          btn.addEventListener('click', () =>
+            this.callbacks.onRenewDriverCompliance(
+              btn.dataset.renewDrv!,
+              btn.dataset.renewDitem as DriverComplianceItemKey
+            )
+          );
+        });
+      this.drawerEl
+        .querySelectorAll<HTMLButtonElement>('[data-release-driver]')
+        .forEach((btn) => {
+          btn.addEventListener('click', () =>
+            this.callbacks.onReleaseDetainedDriver(btn.dataset.releaseDriver!)
+          );
+        });
+      this.drawerEl
+        .querySelectorAll<HTMLButtonElement>('[data-zim-choice]')
+        .forEach((btn) => {
+          btn.addEventListener('click', () =>
+            this.callbacks.onResolveZimbabweIncident(btn.dataset.zimChoice!)
+          );
+        });
+      this.drawerEl
+        .querySelector('[data-action="restock-change-float"]')
+        ?.addEventListener('click', () => this.callbacks.onRestockChangeFloat());
+      this.drawerEl
+        .querySelectorAll<HTMLButtonElement>('[data-fuel-source]')
+        .forEach((btn) => {
+          btn.addEventListener('click', () =>
+            this.callbacks.onSetFuelSource(
+              btn.dataset.fuelSource as FuelMarketSnapshot['selectedSource']
+            )
           );
         });
     } else if (this.activeTab === 'empire') {
@@ -2622,6 +2925,21 @@ export class GameHud {
             <div class="stat-cell"><span>Current Leg Fare</span><strong class="pos">+US$${vehicle.manifest.tripRevenueEarned.toFixed(2)}</strong></div>
             <div class="stat-cell"><span>Left Behind</span><strong>${vehicle.manifest.leftBehindLastDeparture} pax</strong></div>
           </div>
+
+          ${(() => {
+            const compSum = snapshot.complianceSummaries[vehicle.id];
+            if (!compSum) return '';
+            return `
+              <div class="crew-card" data-testid="vehicle-compliance-box">
+                <div class="crew-row">
+                  <span class="crew-role">VID/ZRP</span>
+                  <strong>${compSum.score}% · ${compSum.status.replace(/_/g, ' ').toUpperCase()}</strong>
+                  <span class="trait-tag">${compSum.estimatedTripRiskPct}% stop</span>
+                </div>
+                <div class="crew-effect-note">${compSum.violations.length > 0 ? compSum.violations.map((v) => v.label).join(' · ') : 'All Zimbabwe PSV discs, tyres, brakes & lights legal.'}</div>
+              </div>
+            `;
+          })()}
 
           <div class="inspector-actions-stack">
             ${

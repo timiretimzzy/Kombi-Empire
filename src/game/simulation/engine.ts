@@ -1,10 +1,42 @@
 import {
+  applyCompetitiveAction,
   cloneCompetitorMarketState,
   createInitialCompetitorMarketState,
   evaluateCorridorMarkets,
   runDailyCompetitorAdaptation,
+  type CompetitiveActionId,
   type CompetitorMarketState,
 } from '../competitors/competitorEngine';
+import {
+  applyDriverItemRenewal,
+  applyTripComplianceWear,
+  applyVehicleItemRenewal,
+  cloneComplianceState,
+  COMPLIANCE_COSTS,
+  createInitialComplianceState,
+  DRIVER_COMPLIANCE_COSTS,
+  ensureDriverComplianceProfile,
+  ensureVehicleComplianceProfile,
+  evaluateRoadsideEncounterForTrip,
+  rollDailyEnforcementLevel,
+  summarizeVehicleCompliance,
+  type ComplianceItemKey,
+  type ComplianceSummaryForVehicle,
+  type ComplianceSystemState,
+  type DriverComplianceItemKey,
+  type RoadsideEncounterRecord,
+} from '../compliance/complianceEngine';
+import {
+  advanceDailyZimbabweChaos,
+  cloneZimbabweChaosState,
+  createInitialZimbabweChaosState,
+  maybeTriggerZimbabweIncident,
+  resolveZimbabweIncident as resolveZimIncidentDomain,
+  restockSmallChangeFloat,
+  setFuelPurchasingSource,
+  type FuelMarketSnapshot,
+  type ZimbabweChaosState,
+} from '../operations/zimbabweChaosEngine';
 import {
   getStructureDefinition,
   RANK_LEVEL_SPECS,
@@ -282,6 +314,11 @@ export interface SimulationSnapshot {
   /** KE-D19 Playstyle mastery badges & active philosophy perks */
   playstyle: PlaystyleState;
   playstylePerks: PlaystyleAggregatePerks;
+  /** KE-D22 Zimbabwean vehicle & driver compliance + ZRP/VID roadside encounters */
+  compliance: ComplianceSystemState;
+  complianceSummaries: Record<string, ComplianceSummaryForVehicle>;
+  /** KE-D24 Zimbabwean operating chaos, seasonality, road conditions, fuel & USD/ZiG float */
+  zimbabweChaos: ZimbabweChaosState;
   placedStructures: PlacedStructure[];
   constructionBonuses: ConstructionAggregateBonuses;
   pedestrians: PedestrianAgent[];
@@ -319,6 +356,8 @@ export class SimulationEngine {
   private dailyOpsState: DailyOperationsState;
   private associationState: AssociationState;
   private playstyleState: PlaystyleState;
+  private complianceState: ComplianceSystemState;
+  private zimbabweChaosState: ZimbabweChaosState;
   private placedStructures: PlacedStructure[];
   private pedestrians: PedestrianAgent[];
   private notifications: SimNotification[];
@@ -362,6 +401,14 @@ export class SimulationEngine {
     );
     this.associationState = createInitialAssociationState();
     this.playstyleState = createInitialPlaystyleState();
+    this.complianceState = createInitialComplianceState(
+      this.fleet,
+      this.employees,
+      options?.seed ? options.seed + 2222 : 20262222
+    );
+    this.zimbabweChaosState = createInitialZimbabweChaosState(
+      options?.seed ? options.seed + 2424 : 20262424
+    );
     this.placedStructures = [];
 
     this.company = {
@@ -1865,6 +1912,30 @@ export class SimulationEngine {
         this.storyState.companyPhilosophy,
         this.playstyleState
       ),
+      compliance: cloneComplianceState(this.complianceState),
+      complianceSummaries: (() => {
+        const summaries: Record<string, ComplianceSummaryForVehicle> = {};
+        const day = this.clock.getDay();
+        const period = this.clock.getTimePeriod();
+        const auditActive =
+          this.associationState.lastSafetyAuditDay > 0 &&
+          day - this.associationState.lastSafetyAuditDay <= 4;
+        for (const v of this.fleet) {
+          const drv = v.driverId
+            ? this.employees.find((e) => e.id === v.driverId) ?? null
+            : null;
+          summaries[v.id] = summarizeVehicleCompliance({
+            state: this.complianceState,
+            vehicle: v,
+            driver: drv,
+            currentDay: day,
+            timePeriod: period,
+            safetyAuditActive: auditActive,
+          });
+        }
+        return summaries;
+      })(),
+      zimbabweChaos: cloneZimbabweChaosState(this.zimbabweChaosState),
       ...(() => {
         const preview = evaluateStoryProgress(
           cloneStoryState(this.storyState),
@@ -1907,6 +1978,8 @@ export class SimulationEngine {
     dailyOps?: DailyOperationsState;
     association?: AssociationState;
     playstyle?: PlaystyleState;
+    compliance?: ComplianceSystemState;
+    zimbabweChaos?: ZimbabweChaosState;
     placedStructures: PlacedStructure[];
     notifications: SimNotification[];
     passengerState?: PassengerSimulationState;
@@ -1992,6 +2065,12 @@ export class SimulationEngine {
     this.playstyleState = payload.playstyle
       ? clonePlaystyleState(payload.playstyle)
       : createInitialPlaystyleState();
+    this.complianceState = payload.compliance
+      ? cloneComplianceState(payload.compliance)
+      : createInitialComplianceState(this.fleet, this.employees);
+    this.zimbabweChaosState = payload.zimbabweChaos
+      ? cloneZimbabweChaosState(payload.zimbabweChaos)
+      : createInitialZimbabweChaosState();
     this.company.tierTitle = getTierSpecById(this.progression.currentTierId).title;
     evaluateCorridorMarkets({
       state: this.competitorState,
@@ -2093,8 +2172,17 @@ export class SimulationEngine {
       this.pushNotification('event', `Event ended: ${evTick.endedEvent.title}.`);
     }
     const eventMods = getActiveEventModifiers(this.eventState);
+    const fuelSourceMult =
+      this.zimbabweChaosState.fuelMarket.selectedSource === 'express_vendor'
+        ? 1.12
+        : this.zimbabweChaosState.fuelMarket.selectedSource === 'depot_bowser'
+          ? 0.94
+          : 1.0;
     this.company.finances.fuelPricePerLitre = roundCurrency(
-      DEFAULT_FUEL_PRICE_PER_LITRE * eventMods.fuelPriceMultiplier
+      DEFAULT_FUEL_PRICE_PER_LITRE *
+        eventMods.fuelPriceMultiplier *
+        this.zimbabweChaosState.fuelMarket.retailPriceMultiplier *
+        fuelSourceMult
     );
 
     const competitorDemandMults = evaluateCorridorMarkets({
@@ -2103,13 +2191,36 @@ export class SimulationEngine {
       fleet: this.fleet,
       companyReputation: this.company.reputation,
       companyName: this.company.name,
+      currentDay: this.clock.getDay(),
+      rankLevel: this.rank.level,
       priceCutEventActive: eventMods.priceCutActive,
     });
 
     const assocMods = getAssociationModifiers(this.associationState, this.clock.getDay());
     const psPerks = computePlaystylePerks(this.storyState.companyPhilosophy, this.playstyleState);
     const effectiveGlobalDemandMult =
-      eventMods.demandMultiplier * (1 + assocMods.demandStabilityBonus + psPerks.demandBonusRatio);
+      eventMods.demandMultiplier *
+      this.zimbabweChaosState.season.demandMultiplier *
+      (1 + assocMods.demandStabilityBonus + psPerks.demandBonusRatio);
+
+    // KE-D24: Contextual Zimbabwean operating decisions
+    const newZimIncident = maybeTriggerZimbabweIncident({
+      state: this.zimbabweChaosState,
+      dtSimMinutes: dtSim,
+      currentDay: this.clock.getDay(),
+      timeText: this.clock.getFormattedTime(),
+      hasSecurityGate: this.placedStructures.some(
+        (s) => s.structureId === 'security_gate' && s.state === 'operational'
+      ),
+      hasWorkshop: bonuses.hasMaintenanceWorkshop,
+      hasBulkFuelBowser: bonuses.fuelDiscountRatio > 0,
+    });
+    if (newZimIncident) {
+      this.pushNotification(
+        'event',
+        `Harare Ops: ${newZimIncident.title} — open Market → Harare Ops to decide.`
+      );
+    }
 
     // 1. Update deterministic passenger demand, cohorts, station queues, smoothed elasticity & abandonment
     const demandTick = tickPassengerDemandAndQueues({
@@ -2165,7 +2276,8 @@ export class SimulationEngine {
       (this.rank.boardingSpeedMultiplier +
         bonuses.extraBoardingSpeed +
         psPerks.boardingSpeedBonus) *
-      eventMods.boardingSpeedMultiplier;
+      eventMods.boardingSpeedMultiplier *
+      this.zimbabweChaosState.currency.boardingEfficiencyMult;
     for (const vehicle of this.fleet) {
       this.tickVehicle(
         vehicle,
@@ -2254,8 +2366,27 @@ export class SimulationEngine {
 
       vehicle.dwellTimerSimMinutes = Math.max(0, vehicle.dwellTimerSimMinutes - dtSimMinutes);
 
-      // NEVER depart while passengers are actively mid-boarding transfer or when no active driver is assigned!
-      if (boardRes.stillBoarding || !crew.hasActiveDriver) {
+      // NEVER depart while passengers are actively mid-boarding transfer, without an active driver,
+      // or when the kombi/driver is impounded, restricted, or detained by ZRP/VID!
+      const vpComp = ensureVehicleComplianceProfile(
+        this.complianceState,
+        vehicle.id,
+        this.clock.getDay()
+      );
+      const dpComp = vehicle.driverId
+        ? ensureDriverComplianceProfile(
+            this.complianceState,
+            vehicle.driverId,
+            this.clock.getDay()
+          )
+        : null;
+      if (
+        boardRes.stillBoarding ||
+        !crew.hasActiveDriver ||
+        vpComp.impounded ||
+        vpComp.restricted ||
+        dpComp?.detained
+      ) {
         return;
       }
 
@@ -2396,6 +2527,40 @@ export class SimulationEngine {
           'revenue',
           `${vehicle.name} completed ${route.name} round-trip (+US$${vehicle.manifest.tripRevenueEarned.toFixed(2)} leg fare).`
         );
+
+        // KE-D22: Apply real trip compliance wear (tyres/brakes/lights) & calibrated ZRP/VID roadside check
+        const roadCond = this.zimbabweChaosState.roadConditions[route.id];
+        applyTripComplianceWear(
+          this.complianceState,
+          vehicle.id,
+          this.clock.getDay(),
+          roadCond?.wearMultiplier ?? 1.0,
+          vehicle.condition
+        );
+        const assignedDriver = vehicle.driverId
+          ? (employeeById?.get(vehicle.driverId) ??
+            this.employees.find((e) => e.id === vehicle.driverId) ??
+            null)
+          : null;
+        const enc = evaluateRoadsideEncounterForTrip({
+          state: this.complianceState,
+          vehicle,
+          driver: assignedDriver,
+          routeName: route.name,
+          currentDay: this.clock.getDay(),
+          timeText: this.clock.getFormattedTime(),
+          timePeriod: period,
+          safetyAuditActive:
+            this.associationState.lastSafetyAuditDay > 0 &&
+            this.clock.getDay() - this.associationState.lastSafetyAuditDay <= 4,
+        });
+        if (enc) {
+          if (enc.outcome === 'routine_pass') {
+            this.company.reputation = Math.min(100, roundCurrency(this.company.reputation + 0.5));
+          } else {
+            this.pushNotification('event', `ZRP / VID Checkpoint: ${enc.summary}`);
+          }
+        }
       }
       return;
     }
@@ -2493,12 +2658,14 @@ export class SimulationEngine {
       vehicle.segmentProgress = 0;
     }
 
+    const roadSpeedMult = this.zimbabweChaosState.roadConditions[route.id]?.speedMultiplier ?? 1.0;
     const effectiveSpeed =
       vehicle.speedTilesPerSimMin *
       TRANSPORT_SIM_CONFIG.roadSpeedScale *
       combinedSpeedMult *
       crew.speedMultiplier *
-      eventSpeedMult;
+      eventSpeedMult *
+      roadSpeedMult;
 
     const step = advanceAlongRoadPolyline(
       activePath.polyline,
@@ -2785,6 +2952,18 @@ export class SimulationEngine {
       ownedRouteCount: this.routeStates.filter((r) => r.owned).length,
     });
 
+    // KE-D22 & KE-D24 Daily Rollover: ZRP enforcement level, Harare seasonality, roads, fuel & USD/ZiG float
+    rollDailyEnforcementLevel(this.complianceState, this.clock.getDay());
+    const chaosNotes = advanceDailyZimbabweChaos({
+      state: this.zimbabweChaosState,
+      currentDay: this.clock.getDay(),
+      hasBulkFuelBowser: bonuses.fuelDiscountRatio > 0,
+      fleetCount: this.fleet.length,
+    });
+    for (const note of chaosNotes) {
+      this.pushNotification('event', note);
+    }
+
     const dailyFixedCostsCheck = dailyFixedCosts;
     void dailyFixedCostsCheck;
     if (this.company.finances.cash < 0) {
@@ -2929,6 +3108,290 @@ export class SimulationEngine {
       infrastructureScore,
       marketShareAvgPct,
     };
+  }
+
+  // =========================================================================
+  // KE-D22 COMPLIANCE & ENFORCEMENT, KE-D23 RIVAL ACTIONS, KE-D24 HARARE CHAOS
+  // =========================================================================
+
+  public renewVehicleCompliance(
+    vehicleId: string,
+    item: ComplianceItemKey
+  ): { ok: boolean; cost: number; message: string; error?: string } {
+    const vehicle = this.getVehicleById(vehicleId);
+    if (!vehicle) return { ok: false, cost: 0, message: '', error: 'Vehicle not found.' };
+    const spec = COMPLIANCE_COSTS[item];
+    const bonuses = this.getConstructionBonuses();
+    const isMechanical = item === 'tyres' || item === 'brakes' || item === 'lights';
+    const cost = roundCurrency(
+      isMechanical && bonuses.hasMaintenanceWorkshop ? spec.cost * 0.8 : spec.cost
+    );
+    if (this.company.finances.cash < cost) {
+      return {
+        ok: false,
+        cost: 0,
+        message: '',
+        error: `Need US$${cost.toFixed(0)} to service ${spec.label}.`,
+      };
+    }
+    const vp = ensureVehicleComplianceProfile(this.complianceState, vehicleId, this.clock.getDay());
+    applyVehicleItemRenewal(vp, item, this.clock.getDay());
+    this.applyCashChange('compliance', -cost, `${vehicle.name}: ${spec.label}`, vehicleId);
+    const msg = `${vehicle.name}: ${spec.label} renewed/serviced (-US$${cost.toFixed(0)}).`;
+    this.pushNotification('operations', msg);
+    return { ok: true, cost, message: msg };
+  }
+
+  public renewDriverCompliance(
+    employeeId: string,
+    item: DriverComplianceItemKey
+  ): { ok: boolean; cost: number; message: string; error?: string } {
+    const emp = this.employees.find((e) => e.id === employeeId && e.role === 'driver');
+    if (!emp) return { ok: false, cost: 0, message: '', error: 'Driver not found.' };
+    const spec = DRIVER_COMPLIANCE_COSTS[item];
+    if (this.company.finances.cash < spec.cost) {
+      return { ok: false, cost: 0, message: '', error: `Need US$${spec.cost} for ${spec.label}.` };
+    }
+    const dp = ensureDriverComplianceProfile(this.complianceState, employeeId, this.clock.getDay());
+    applyDriverItemRenewal(dp, item, this.clock.getDay());
+    this.applyCashChange('compliance', -spec.cost, `${emp.fullName}: ${spec.label}`, employeeId);
+    const msg = `${emp.fullName}: ${spec.label} renewed (-US$${spec.cost}).`;
+    this.pushNotification('staff', msg);
+    return { ok: true, cost: spec.cost, message: msg };
+  }
+
+  public releaseImpoundedVehicle(
+    vehicleId: string
+  ): { ok: boolean; cost: number; message: string; error?: string } {
+    const vehicle = this.getVehicleById(vehicleId);
+    if (!vehicle) return { ok: false, cost: 0, message: '', error: 'Vehicle not found.' };
+    const vp = ensureVehicleComplianceProfile(this.complianceState, vehicleId, this.clock.getDay());
+    if (!vp.impounded) return { ok: false, cost: 0, message: '', error: 'Vehicle is not impounded.' };
+    const fee = Math.max(95, vp.impoundReleaseFee);
+    if (this.company.finances.cash < fee) {
+      return { ok: false, cost: 0, message: '', error: `Need US$${fee} to release ${vehicle.name} from VID yard.` };
+    }
+    vp.impounded = false;
+    vp.impoundReleaseFee = 0;
+    vp.impoundReason = null;
+    vp.restricted = false;
+    vp.restrictionReason = null;
+    this.complianceState.totalFinesPaid = roundCurrency(this.complianceState.totalFinesPaid + fee);
+    this.applyCashChange('compliance', -fee, `VID impound release for ${vehicle.name}`, vehicleId);
+    const msg = `Released ${vehicle.name} from Harare VID yard (-US$${fee}).`;
+    this.pushNotification('operations', msg);
+    return { ok: true, cost: fee, message: msg };
+  }
+
+  public releaseDetainedDriver(
+    employeeId: string
+  ): { ok: boolean; cost: number; message: string; error?: string } {
+    const emp = this.employees.find((e) => e.id === employeeId);
+    if (!emp) return { ok: false, cost: 0, message: '', error: 'Driver not found.' };
+    const dp = ensureDriverComplianceProfile(this.complianceState, employeeId, this.clock.getDay());
+    if (!dp.detained) return { ok: false, cost: 0, message: '', error: 'Driver is not detained.' };
+    const fine = Math.max(85, dp.detentionFine);
+    if (this.company.finances.cash < fine) {
+      return { ok: false, cost: 0, message: '', error: `Need US$${fine} to settle fine and release ${emp.fullName}.` };
+    }
+    dp.detained = false;
+    dp.detentionFine = 0;
+    dp.detentionReason = null;
+    this.complianceState.totalFinesPaid = roundCurrency(this.complianceState.totalFinesPaid + fine);
+    this.applyCashChange('compliance', -fine, `Traffic court fine & release for ${emp.fullName}`, employeeId);
+    const msg = `Paid US$${fine} fine — ${emp.fullName} released and returned to Harare duty.`;
+    this.pushNotification('staff', msg);
+    return { ok: true, cost: fine, message: msg };
+  }
+
+  public resolveRoadsideEncounter(
+    choiceId: string
+  ): { ok: boolean; message: string; error?: string; encounter?: RoadsideEncounterRecord } {
+    const enc = this.complianceState.activeEncounter;
+    if (!enc || enc.resolved) {
+      return { ok: false, message: '', error: 'No pending roadside enforcement encounter.' };
+    }
+    const choice = enc.choices.find((c) => c.id === choiceId);
+    if (!choice) return { ok: false, message: '', error: 'Invalid resolution choice.' };
+    if (choice.cashCost > 0 && this.company.finances.cash < choice.cashCost) {
+      return { ok: false, message: '', error: `Need US$${choice.cashCost} to settle this compliance option.` };
+    }
+
+    if (choice.cashCost > 0) {
+      this.complianceState.totalFinesPaid = roundCurrency(
+        this.complianceState.totalFinesPaid + choice.cashCost
+      );
+      this.applyCashChange('compliance', -choice.cashCost, `ZRP/VID: ${enc.vehicleName} (${choice.id})`, enc.vehicleId);
+    }
+    if (choice.reputationDelta !== 0) {
+      this.company.reputation = Math.max(
+        10,
+        Math.min(100, roundCurrency(this.company.reputation + choice.reputationDelta))
+      );
+    }
+
+    const vp = ensureVehicleComplianceProfile(this.complianceState, enc.vehicleId, this.clock.getDay());
+    const dp = enc.driverId
+      ? ensureDriverComplianceProfile(this.complianceState, enc.driverId, this.clock.getDay())
+      : null;
+
+    if (choice.fixesViolations) {
+      for (const v of enc.violations) {
+        if (v.target === 'vehicle') {
+          applyVehicleItemRenewal(vp, v.itemKey as ComplianceItemKey, this.clock.getDay());
+        } else if (dp) {
+          applyDriverItemRenewal(dp, v.itemKey as DriverComplianceItemKey, this.clock.getDay());
+        }
+      }
+    }
+    if (choice.clearsRestriction) {
+      vp.restricted = false;
+      vp.restrictionReason = null;
+    }
+    if (choice.releasesImpound) {
+      vp.impounded = false;
+      vp.impoundReleaseFee = 0;
+      vp.impoundReason = null;
+    }
+    if (choice.releasesDriver && dp) {
+      dp.detained = false;
+      dp.detentionFine = 0;
+      dp.detentionReason = null;
+    }
+
+    enc.resolved = true;
+    enc.resolutionNote = choice.outcomeNote;
+    this.pushNotification('operations', `ZRP/VID Resolved: ${choice.outcomeNote}`);
+    return { ok: true, message: choice.outcomeNote, encounter: enc };
+  }
+
+  public triggerRoadsideCheckForTesting(vehicleId: string): RoadsideEncounterRecord | null {
+    const vehicle = this.getVehicleById(vehicleId);
+    if (!vehicle) return null;
+    const route = getRouteById(vehicle.assignedRouteId);
+    const driver = vehicle.driverId
+      ? this.employees.find((e) => e.id === vehicle.driverId) ?? null
+      : null;
+    return evaluateRoadsideEncounterForTrip({
+      state: this.complianceState,
+      vehicle,
+      driver,
+      routeName: route?.name ?? vehicle.assignedRouteId,
+      currentDay: this.clock.getDay(),
+      timeText: this.clock.getFormattedTime(),
+      timePeriod: this.clock.getTimePeriod(),
+      safetyAuditActive:
+        this.associationState.lastSafetyAuditDay > 0 &&
+        this.clock.getDay() - this.associationState.lastSafetyAuditDay <= 4,
+      forceEncounter: true,
+    });
+  }
+
+  public performCompetitiveAction(
+    routeId: string,
+    actionId: CompetitiveActionId
+  ): { ok: boolean; message: string; error?: string } {
+    const rs = this.routeStates.find((r) => r.routeId === routeId && r.owned);
+    if (!rs) return { ok: false, message: '', error: 'Acquire this corridor first before competing on it.' };
+
+    const res = applyCompetitiveAction({
+      state: this.competitorState,
+      routeId,
+      actionId,
+      currentDay: this.clock.getDay(),
+      hcoaMember: this.associationState.tier !== 'independent',
+    });
+    if (!res.ok) return { ok: false, message: '', error: res.error };
+    if (res.cost > this.company.finances.cash) {
+      return { ok: false, message: '', error: `Need US$${res.cost} for this competitive push.` };
+    }
+    if (res.cost > 0) {
+      this.applyCashChange('event', -res.cost, `Route Competition: ${actionId} (${routeId})`, routeId);
+    }
+    if (res.reputationDelta !== 0) {
+      this.company.reputation = Math.min(
+        100,
+        roundCurrency(this.company.reputation + res.reputationDelta)
+      );
+    }
+    if (typeof res.targetFare === 'number') {
+      this.setRouteFare(routeId, res.targetFare);
+    }
+    evaluateCorridorMarkets({
+      state: this.competitorState,
+      routeStates: this.routeStates,
+      fleet: this.fleet,
+      companyReputation: this.company.reputation,
+      companyName: this.company.name,
+      currentDay: this.clock.getDay(),
+      rankLevel: this.rank.level,
+      priceCutEventActive: getActiveEventModifiers(this.eventState).priceCutActive,
+    });
+    this.pushNotification('operations', res.message);
+    return { ok: true, message: res.message };
+  }
+
+  public restockCurrencyChangeFloat(): { ok: boolean; message: string; error?: string } {
+    if (this.company.finances.cash < 35) {
+      return { ok: false, message: '', error: 'Need US$35 to restock USD/ZiG small-change float.' };
+    }
+    const res = restockSmallChangeFloat(this.zimbabweChaosState);
+    this.applyCashChange('event', -res.cost, 'USD/ZiG conductor small-change float restock');
+    this.pushNotification('operations', res.message);
+    return { ok: true, message: res.message };
+  }
+
+  public setFuelSource(
+    source: FuelMarketSnapshot['selectedSource']
+  ): { ok: boolean; message: string; error?: string } {
+    const bonuses = this.getConstructionBonuses();
+    const res = setFuelPurchasingSource(
+      this.zimbabweChaosState,
+      source,
+      bonuses.fuelDiscountRatio > 0
+    );
+    if (res.ok) this.pushNotification('operations', res.message);
+    return res;
+  }
+
+  public resolveZimbabweIncident(
+    choiceId: string
+  ): { ok: boolean; message: string; error?: string } {
+    const preview = this.zimbabweChaosState.activeIncident?.choices.find((c) => c.id === choiceId);
+    if (preview && preview.cashDelta < 0 && this.company.finances.cash < Math.abs(preview.cashDelta)) {
+      return { ok: false, message: '', error: `Need US$${Math.abs(preview.cashDelta)} for this option.` };
+    }
+    const res = resolveZimIncidentDomain(this.zimbabweChaosState, choiceId);
+    if (!res.ok || !res.choice) {
+      return { ok: false, message: '', error: res.error ?? 'Unable to resolve incident.' };
+    }
+    if (res.choice.cashDelta !== 0) {
+      this.applyCashChange(
+        'event',
+        res.choice.cashDelta,
+        `Harare Ops: ${res.incident?.title ?? 'Decision'}`
+      );
+    }
+    if (res.choice.reputationDelta !== 0) {
+      this.company.reputation = Math.max(
+        10,
+        Math.min(100, roundCurrency(this.company.reputation + res.choice.reputationDelta))
+      );
+    }
+    if (res.choice.moraleDelta) {
+      for (const emp of this.employees) {
+        emp.morale = Math.max(15, Math.min(100, roundCurrency(emp.morale + res.choice.moraleDelta)));
+      }
+    }
+    if (res.choice.conditionDelta && this.fleet.length > 0) {
+      const target = this.fleet[0];
+      target.condition = Math.max(
+        15,
+        Math.min(target.maxCondition, roundCurrency(target.condition + res.choice.conditionDelta))
+      );
+    }
+    this.pushNotification('event', res.choice.outcomeText);
+    return { ok: true, message: res.choice.outcomeText };
   }
 
   private pushNotification(

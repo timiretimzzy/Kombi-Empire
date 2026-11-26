@@ -37,10 +37,20 @@ import {
   type PlaystyleState,
 } from '../progression/playstylePerks';
 import {
+  cloneComplianceState,
+  createInitialComplianceState,
+  type ComplianceSystemState,
+} from '../compliance/complianceEngine';
+import {
   cloneDailyOperationsState,
   createInitialDailyOperationsState,
   type DailyOperationsState,
 } from '../operations/dailyChallengeEngine';
+import {
+  cloneZimbabweChaosState,
+  createInitialZimbabweChaosState,
+  type ZimbabweChaosState,
+} from '../operations/zimbabweChaosEngine';
 import {
   cloneAssociationState,
   createInitialAssociationState,
@@ -85,9 +95,9 @@ import { syncVehicleDerivedStats } from '../vehicles/catalog';
 import { DEFAULT_INSTALLED_COMPONENTS } from '../vehicles/components';
 import type { FleetVehicle } from '../vehicles/types';
 
-export const SAVE_SCHEMA_VERSION = 10 as const;
+export const SAVE_SCHEMA_VERSION = 11 as const;
 
-export interface SaveSnapshotV10 {
+export interface SaveSnapshotV11 {
   schemaVersion: typeof SAVE_SCHEMA_VERSION;
   savedAtIso: string;
   slotId: string;
@@ -108,10 +118,19 @@ export interface SaveSnapshotV10 {
   dailyOps: DailyOperationsState;
   association: AssociationState;
   playstyle: PlaystyleState;
+  compliance: ComplianceSystemState;
+  zimbabweChaos: ZimbabweChaosState;
   placedStructures: PlacedStructure[];
   notifications: SimNotification[];
   passengerState: PassengerSimulationState;
 }
+
+export type SaveSnapshotV10 = Omit<
+  SaveSnapshotV11,
+  'schemaVersion' | 'compliance' | 'zimbabweChaos'
+> & {
+  schemaVersion: 10;
+};
 
 export type SaveSnapshotV9 = Omit<
   SaveSnapshotV10,
@@ -182,7 +201,7 @@ export type SaveSnapshotV1 = Omit<
 export function createSaveSnapshot(
   engine: SimulationEngine,
   slotId: string = 'autosave'
-): SaveSnapshotV10 {
+): SaveSnapshotV11 {
   const snap = engine.getSnapshot();
   return {
     schemaVersion: SAVE_SCHEMA_VERSION,
@@ -205,21 +224,23 @@ export function createSaveSnapshot(
     dailyOps: snap.dailyOps,
     association: snap.association,
     playstyle: snap.playstyle,
+    compliance: snap.compliance,
+    zimbabweChaos: snap.zimbabweChaos,
     placedStructures: snap.placedStructures,
     notifications: snap.notifications,
     passengerState: snap.passengerState,
   };
 }
 
-export function serializeSnapshot(snapshot: SaveSnapshotV10): string {
+export function serializeSnapshot(snapshot: SaveSnapshotV11): string {
   return JSON.stringify(snapshot);
 }
 
 /**
- * Deserializes SaveSnapshotV10 OR seamlessly migrates legacy V1..V9 saves
+ * Deserializes SaveSnapshotV11 OR seamlessly migrates legacy V1..V10 saves
  * without discarding player progress.
  */
-export function deserializeSnapshot(rawJson: string): SaveSnapshotV10 {
+export function deserializeSnapshot(rawJson: string): SaveSnapshotV11 {
   let parsed: unknown;
   try {
     parsed = JSON.parse(rawJson);
@@ -244,6 +265,7 @@ export function deserializeSnapshot(rawJson: string): SaveSnapshotV10 {
     version !== 7 &&
     version !== 8 &&
     version !== 9 &&
+    version !== 10 &&
     version !== SAVE_SCHEMA_VERSION
   ) {
     throw new Error(`Unsupported save schema version: ${String(version)}`);
@@ -579,6 +601,19 @@ export function deserializeSnapshot(rawJson: string): SaveSnapshotV10 {
       ? clonePlaystyleState(rawPlaystyle as PlaystyleState)
       : createInitialPlaystyleState();
 
+  // 11. Migrate KE-D22 Compliance & KE-D24 Zimbabwe Chaos (V1..V10 -> V11)
+  const rawCompliance = candidate.compliance as Partial<ComplianceSystemState> | undefined;
+  const migratedCompliance: ComplianceSystemState =
+    rawCompliance && typeof rawCompliance === 'object' && rawCompliance.vehicles && rawCompliance.drivers
+      ? cloneComplianceState(rawCompliance as ComplianceSystemState)
+      : createInitialComplianceState(migratedFleet, migratedEmployees);
+
+  const rawZimChaos = candidate.zimbabweChaos as Partial<ZimbabweChaosState> | undefined;
+  const migratedZimChaos: ZimbabweChaosState =
+    rawZimChaos && typeof rawZimChaos === 'object' && rawZimChaos.season && rawZimChaos.roadConditions
+      ? cloneZimbabweChaosState(rawZimChaos as ZimbabweChaosState)
+      : createInitialZimbabweChaosState();
+
   const placedStructures: PlacedStructure[] = Array.isArray(candidate.placedStructures)
     ? (candidate.placedStructures as PlacedStructure[])
     : [];
@@ -607,6 +642,8 @@ export function deserializeSnapshot(rawJson: string): SaveSnapshotV10 {
     dailyOps: migratedDailyOps,
     association: migratedAssociation,
     playstyle: migratedPlaystyle,
+    compliance: migratedCompliance,
+    zimbabweChaos: migratedZimChaos,
     placedStructures,
     notifications: Array.isArray(candidate.notifications)
       ? (candidate.notifications as SimNotification[])

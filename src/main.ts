@@ -433,6 +433,60 @@ class KombiEmpireApp {
         this.hud.showToast(res.ok ? res.message : (res.error ?? 'Action unavailable'));
         this.forceHudUpdate();
       },
+      onRenewVehicleCompliance: (vehicleId, item) => {
+        const res = this.engine.renewVehicleCompliance(vehicleId, item);
+        if (res.ok) this.audio.playConstruction();
+        this.hud.showToast(res.ok ? res.message : (res.error ?? 'Renewal unavailable'));
+        this.forceHudUpdate();
+      },
+      onRenewDriverCompliance: (employeeId, item) => {
+        const res = this.engine.renewDriverCompliance(employeeId, item);
+        if (res.ok) this.audio.playClick();
+        this.hud.showToast(res.ok ? res.message : (res.error ?? 'Renewal unavailable'));
+        this.forceHudUpdate();
+      },
+      onReleaseImpoundedVehicle: (vehicleId) => {
+        const res = this.engine.releaseImpoundedVehicle(vehicleId);
+        if (res.ok) this.audio.playMilestone();
+        this.hud.showToast(res.ok ? res.message : (res.error ?? 'Unable to release'));
+        this.forceHudUpdate();
+      },
+      onReleaseDetainedDriver: (employeeId) => {
+        const res = this.engine.releaseDetainedDriver(employeeId);
+        if (res.ok) this.audio.playMilestone();
+        this.hud.showToast(res.ok ? res.message : (res.error ?? 'Unable to release driver'));
+        this.forceHudUpdate();
+      },
+      onResolveRoadsideEncounter: (choiceId) => {
+        const res = this.engine.resolveRoadsideEncounter(choiceId);
+        if (res.ok) this.audio.playClick();
+        this.hud.showToast(res.ok ? res.message : (res.error ?? 'Unable to resolve encounter'));
+        this.forceHudUpdate();
+      },
+      onCompetitiveAction: (routeId, actionId) => {
+        const res = this.engine.performCompetitiveAction(routeId, actionId);
+        if (res.ok) this.audio.playMilestone();
+        this.hud.showToast(res.ok ? res.message : (res.error ?? 'Action unavailable'));
+        this.forceHudUpdate();
+      },
+      onRestockChangeFloat: () => {
+        const res = this.engine.restockCurrencyChangeFloat();
+        if (res.ok) this.audio.playCoin();
+        this.hud.showToast(res.ok ? res.message : (res.error ?? 'Unable to restock float'));
+        this.forceHudUpdate();
+      },
+      onSetFuelSource: (source) => {
+        const res = this.engine.setFuelSource(source);
+        if (res.ok) this.audio.playClick();
+        this.hud.showToast(res.ok ? res.message : (res.error ?? 'Fuel source unavailable'));
+        this.forceHudUpdate();
+      },
+      onResolveZimbabweIncident: (choiceId) => {
+        const res = this.engine.resolveZimbabweIncident(choiceId);
+        if (res.ok) this.audio.playMilestone();
+        this.hud.showToast(res.ok ? res.message : (res.error ?? 'Decision unavailable'));
+        this.forceHudUpdate();
+      },
       onOpenAccount: (tab) => {
         this.accountModal.open(tab ?? 'account');
       },

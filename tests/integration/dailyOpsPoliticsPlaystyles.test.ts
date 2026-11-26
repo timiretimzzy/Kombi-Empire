@@ -65,10 +65,9 @@ describe('KE-D17 Daily Operating Loop, KE-D18 HCOA Politics, KE-D19 Playstyles &
     expect(engine.verifyPassengerConservation().diff).toBe(0);
     expect(engine.verifyLedgerReconciliation().diff).toBe(0);
 
-    // 4. Verify Save Schema V10 round-trip & V9 -> V10 lossless migration
+    // 4. Verify Save Schema round-trip & V9 -> current lossless migration
     const v10 = createSaveSnapshot(engine, 'rc-v10');
     expect(v10.schemaVersion).toBe(SAVE_SCHEMA_VERSION);
-    expect(v10.schemaVersion).toBe(10);
     const restored = deserializeSnapshot(serializeSnapshot(v10));
     expect(restored.association.tier).toBe('council_seat');
     expect(restored.playstyle.unlockedBadgeIds).toContain('hcoa_statesman');
@@ -79,7 +78,7 @@ describe('KE-D17 Daily Operating Loop, KE-D18 HCOA Politics, KE-D19 Playstyles &
     delete legacyV9.association;
     delete legacyV9.playstyle;
     const migratedV9 = deserializeSnapshot(JSON.stringify(legacyV9));
-    expect(migratedV9.schemaVersion).toBe(10);
+    expect(migratedV9.schemaVersion).toBe(SAVE_SCHEMA_VERSION);
     expect(migratedV9.association.tier).toBe('independent');
     expect(migratedV9.dailyOps.challenges).toHaveLength(2);
   }, 20000);

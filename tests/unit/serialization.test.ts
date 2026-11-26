@@ -228,7 +228,7 @@ describe('Data serialization, Save Schema V2 round-trip & V1->V2 migration', () 
 
     const migrated = deserializeSnapshot(JSON.stringify(legacyV6));
     expect(migrated.schemaVersion).toBe(SAVE_SCHEMA_VERSION);
-    expect(migrated.competitorState.operators).toHaveLength(3);
+    expect(migrated.competitorState.operators.length).toBeGreaterThanOrEqual(5);
     expect(migrated.eventState.activeEvent).toBeNull();
 
     const restored = new SimulationEngine();

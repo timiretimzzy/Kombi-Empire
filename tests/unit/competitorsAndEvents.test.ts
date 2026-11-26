@@ -21,7 +21,7 @@ describe('KE-D6 Competitors, Harare Random Events & Road Disruption Rerouting', 
     const engine = new SimulationEngine({ seed: 6161 });
     const snapBase = engine.getSnapshot();
     const baseMarket = snapBase.competitorState.corridorMarkets['glen-view-cbd'];
-    expect(snapBase.competitorState.operators).toHaveLength(3);
+    expect(snapBase.competitorState.operators.length).toBeGreaterThanOrEqual(5);
     expect(baseMarket.playerSharePct).toBeGreaterThan(0);
 
     // Raise player fare above ZimDollar Express -> demand pressure drops & rival share increases

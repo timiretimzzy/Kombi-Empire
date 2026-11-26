@@ -48,7 +48,7 @@ describe('KE-D11 Track C Story-Driven Metropolitan Expansion & Save V8->V9 Migra
     // Verify Save Schema V10 persistence & exact restoration
     const v10 = createSaveSnapshot(engine, 'story-ch2-slot');
     expect(v10.schemaVersion).toBe(SAVE_SCHEMA_VERSION);
-    expect(v10.schemaVersion).toBe(10);
+    expect(v10.schemaVersion).toBeGreaterThanOrEqual(11);
     const json = serializeSnapshot(v10);
     const loaded = deserializeSnapshot(json);
     expect(loaded.storyState.currentChapterNumber).toBe(2);
@@ -63,7 +63,7 @@ describe('KE-D11 Track C Story-Driven Metropolitan Expansion & Save V8->V9 Migra
     delete legacyV8.association;
     delete legacyV8.playstyle;
     const migratedV8 = deserializeSnapshot(JSON.stringify(legacyV8));
-    expect(migratedV8.schemaVersion).toBe(10);
+    expect(migratedV8.schemaVersion).toBe(SAVE_SCHEMA_VERSION);
     expect(migratedV8.metropolitanWorld.unlockedDistrictIds).toContain('cbd');
     expect(migratedV8.metropolitanWorld.unlockedDistrictIds).toContain('southerton'); // preserved from owned route!
     expect(migratedV8.storyState.currentChapterNumber).toBe(1);
