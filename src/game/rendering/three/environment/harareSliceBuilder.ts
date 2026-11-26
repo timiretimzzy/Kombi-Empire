@@ -84,6 +84,10 @@ export function buildHarareSliceEnvironment(
     [7.0, 10.0, 0],
     [5.1, 11.9, 180],
     [7.0, 11.9, 180],
+    // KE-D14 Mbare Musika extended bustling roadside vendor stalls (0 extra DC via batching)
+    [4.9, 15.65, 180],
+    [12.75, 15.65, 180],
+    [15.45, 9.2, -90],
   ];
   for (const [gx, gy, rot] of stalls) {
     queueModel('propMarketStall', gx, gy, { elev: 0.16, rotYDeg: rot, scale: 1.05 });
@@ -94,6 +98,11 @@ export function buildHarareSliceEnvironment(
     [7.95, 10.95, 45],
     [4.8, 12.9, 25],
     [8.2, 9.6, 60],
+    // KE-D14 Colorful Mbare & terminal commuter shade umbrellas
+    [6.1, 12.9, 80],
+    [7.4, 15.2, 35],
+    [9.8, 15.2, 110],
+    [2.35, 14.9, 20],
   ];
   for (const [gx, gy, rot] of umbrellas) {
     queueModel('propVendorUmbrella', gx, gy, { elev: 0.16, rotYDeg: rot, scale: 1.0 });
@@ -108,6 +117,11 @@ export function buildHarareSliceEnvironment(
     [10.2, 2.4, 140, 0.90],
     [13.2, 2.4, 210, 0.90],
     [17.3, 5.2, 95, 0.92],
+    // KE-D14 Iconic Harare Jacaranda Boulevard along Avondale North & Civic Green edges
+    [4.2, 1.9, 25, 0.94],
+    [6.9, 2.3, 170, 0.92],
+    [14.9, 2.35, 55, 0.90],
+    [13.1, 11.1, 125, 0.95],
   ];
   for (const [gx, gy, rot, sc] of jacarandas) {
     queueModel('propJacarandaTree', gx, gy, { elev: 0.16, rotYDeg: rot, scale: sc });
@@ -119,6 +133,8 @@ export function buildHarareSliceEnvironment(
     [0.5, 15.6, 185, 0.92],
     [9.0, 16.5, 45, 0.92],
     [17.4, 16.2, 125, 0.92],
+    [2.45, 9.2, 30, 0.86],
+    [15.45, 14.7, 140, 0.88],
   ];
   for (const [gx, gy, rot, sc] of acacias) {
     queueModel('propAcaciaTree', gx, gy, { elev: 0.16, rotYDeg: rot, scale: sc });
@@ -132,6 +148,8 @@ export function buildHarareSliceEnvironment(
     [13.3, 4.1, 180],
     [4.1, 13.3, 0],
     [13.3, 13.3, 0],
+    [8.8, 7.5, 0],
+    [8.8, 13.3, 0],
   ];
   for (const [gx, gy, rot] of lamps) {
     queueModel('propStreetLamp', gx, gy, { elev: 0.16, rotYDeg: rot, scale: 0.92 });
@@ -139,13 +157,16 @@ export function buildHarareSliceEnvironment(
     lighting.addStreetLampPool(scene, lp.x, lp.y, lp.z);
   }
 
-  // --- 9. HARARE BILLBOARD & CORRIDOR ROADSIDE SIGNAGE ---
+  // --- 9. HARARE BILLBOARD & CORRIDOR ROADSIDE SIGNAGE (Arterial Highway Gateways) ---
   queueModel('propBillboardHarare', 13.1, 9.6, { elev: 0.16, rotYDeg: -28, scale: 0.9 });
+  queueModel('propBillboardHarare', 4.4, 2.35, { elev: 0.16, rotYDeg: 22, scale: 0.84 });
+  queueModel('propBillboardHarare', 15.55, 14.55, { elev: 0.16, rotYDeg: -45, scale: 0.86 });
   queueModel('propRoadSign', 5.0, 9.15, { elev: 0.16, rotYDeg: 0, scale: 0.95 });
   queueModel('propRoadSign', 12.8, 9.15, { elev: 0.16, rotYDeg: 0, scale: 0.95 });
-  queueModel('propRoadSign', 8.5, 2.65, { elev: 0.16, rotYDeg: 0, scale: 0.85 }); // Avondale turnoff
-  queueModel('propRoadSign', 2.4, 7.55, { elev: 0.16, rotYDeg: 90, scale: 0.85 }); // Warren Park turnoff
-  queueModel('propRoadSign', 15.5, 7.55, { elev: 0.16, rotYDeg: -90, scale: 0.85 }); // Seke / Chitungwiza turnoff
+  queueModel('propRoadSign', 8.5, 2.65, { elev: 0.16, rotYDeg: 0, scale: 0.85 }); // Avondale / Borrowdale gateway
+  queueModel('propRoadSign', 2.4, 7.55, { elev: 0.16, rotYDeg: 90, scale: 0.85 }); // Warren Park / Bulawayo Rd gateway
+  queueModel('propRoadSign', 15.5, 7.55, { elev: 0.16, rotYDeg: -90, scale: 0.85 }); // Seke / Chitungwiza gateway
+  queueModel('propRoadSign', 2.4, 14.6, { elev: 0.16, rotYDeg: 90, scale: 0.85 }); // Glen View / Budiriro gateway
 
   const group = buildBatchedStaticEnvironment(placements, 'HarareSliceEnvironment3D');
   scene.add(group);

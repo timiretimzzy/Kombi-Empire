@@ -3,6 +3,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import type { SimulationSnapshot } from '../../../simulation/engine';
 import type { HarareMapData } from '../../../simulation/harareMap';
 import type { FleetVehicle } from '../../../vehicles/types';
+import { AmbientTraffic3D } from '../animation/ambientTraffic3d';
 import { PedestrianSystem3D } from '../animation/pedestrianSystem3d';
 import { IsoOrthoCameraController } from '../camera/isoOrthoCamera';
 import { gridToWorld3D } from '../coords';
@@ -52,6 +53,7 @@ export class HarareThreeScene {
 
   private assets: LoadedAssetBundle | null = null;
   private pedestrians3d: PedestrianSystem3D | null = null;
+  private ambientTraffic3d: AmbientTraffic3D | null = null;
   private construction3d: ConstructionRenderer3D | null = null;
   private readonly kombis = new Map<string, CityKombiInstance>();
   private pickables: THREE.Object3D[] = [];
@@ -149,6 +151,9 @@ export class HarareThreeScene {
       initialSnapshot.pedestrians,
       initialSnapshot.rank
     );
+
+    // 6. Instantiate 2-draw-call GPU-instanced Living Harare civilian traffic (KE-D14)
+    this.ambientTraffic3d = new AmbientTraffic3D(this.scene);
 
     this.isReady = true;
   }
@@ -336,8 +341,9 @@ export class HarareThreeScene {
       }
     }
 
-    // 4. Update skeletal-animated 3D pedestrians & live KE-D3 queue/boarding/alighting commuter crowds
+    // 4. Update skeletal-animated 3D pedestrians & KE-D14 2-DC ambient Harare civilian traffic
     this.pedestrians3d?.update(snapshot, dtSeconds);
+    this.ambientTraffic3d?.update(snapshot, dtSeconds);
 
     // 5. Update 3D selection ring & toggleable KE-D2 bidirectional route corridor overlay
     const selectedVehicle =
