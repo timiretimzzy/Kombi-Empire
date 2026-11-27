@@ -3,6 +3,14 @@
 All notable changes to **Kombi Empire** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased] — `KE-OPS1`: Kombi Empire Multi-Agent Engineering Operating System (`v0.9.0-rc.3` Baseline Preserved)
+
+### Process & Governance Infrastructure (Zero Application Source Code Changes · Not Deployed)
+- Reconciled root `AGENTS.md` (`10,222` bytes) to the actual `v0.9.0-rc.3` dual-mode architecture (Harare Transport Tycoon × 1:1 Open-World 3D Driving Simulator, 21 `src/game/` domains, `server/` backend, Save V12, `< 120` Management DC, GPU instancing Driving baseline, 5-state lifecycle discipline).
+- Added 7 native Antigravity specialist agent definitions under `.agents/agents/` (`project-orchestrator`, `gameplay-designer`, `driving-engineer`, `world-integrity-auditor`, `ui-ux-auditor`, `technical-qa-verifier`, `release-auditor`) and runbook skill `.agents/skills/kombi-engineering-os/SKILL.md`.
+- Established `docs/ops/` policies: `01_ORCHESTRATION_POLICY.md`, `02_INDEPENDENT_VERIFICATION_PROTOCOL.md`, `03_PRODUCT_QUALITY_GATES.md` (11 gates), `04_MILESTONE_REPORT_TEMPLATES.md` (5 templates & 5 distinct lifecycle states), `05_BETA_FEEDBACK_LOOP.md`, `BETA_FEEDBACK_REGISTER.md` (`FB-001`–`FB-007`), and `06_DOC_RECONCILIATION_AUDIT.md` (`R1`–`R9`).
+- Demonstrated the operating system live via a 3-lane read-only specialist audit of outstanding `KE-PLAY1` RC3 defects (`docs/reports/KE-PLAY1_INVESTIGATION_REPORT.md`) and a two-pass independent read-only `pro`-model verification review (`Pass 1: FAIL` catching 3 defects → remediated → `Pass 2: PASS`, logged in `docs/reports/KE-OPS1_VERIFICATION_REPORT.md` and `docs/reports/KE-OPS1_ENGINEERING_OPERATING_SYSTEM_REPORT.md`).
+
 ## [0.9.0-rc.3] — `KE-WEB1`: Public Landing Page Rewrite, Build Identity Reconciliation & `/play/` Route Hardening
 
 ### Changed & Deployed Live (`https://timire.co.zw/kombi-empire/`)

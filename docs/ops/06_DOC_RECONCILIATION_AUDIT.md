@@ -1,0 +1,26 @@
+# 06 — Repository Documentation & Instruction Reconciliation Audit (`KE-OPS1`)
+
+**Date:** 2026-11-27  
+**Baseline Audited:** `v0.9.0-rc.3` (`30a1172` on `main`)  
+**Scope:** Section 1 of `KE-OPS1` — identify duplicated, outdated, or contradictory instructions across repository documentation **without** rewriting product architecture or application source code.
+
+---
+
+## 1. Findings Summary
+
+| # | Document / File | Issue Type | Exact Discrepancy Observed | Authoritative Source / Resolution |
+| --- | --- | --- | --- | --- |
+| **R1** | `AGENTS.md` (pre-KE-OPS1) | **Outdated & Incomplete** | Described game as `"Isometric 2.5D Transport Tycoon"` only; listed only `docs/00..15`, `KE-D0..D9`, and 8 of 21 `src/game/` folders; omitted `server/`, Driving Mode, Save V12, specialist roles, orchestration rules, independent verification, quality gates, and beta feedback loop. | **Reconciled in `KE-OPS1`:** Replaced with concise, current root `AGENTS.md` linking to `.agents/agents/*` and `docs/ops/*`. |
+| **R2** | `docs/08_ARCHITECTURE_DECISIONS.md` (lines 98, 103, 130, 142) | **Duplicated ADR IDs** | `ADR-013` is assigned to **two** different records (`Greater Harare 16-District World` at L98 AND `Open-World Driving Transformation` at L130). `ADR-014` is assigned to **two** different records (`Six-Month Story Engine` at L103 AND `KE-VD2 1:1 Real Harare OSM Streaming` at L142). | **Documented (Not Retroactively Renumbered):** Preserved existing IDs to avoid breaking cross-links in `docs/architecture/ADR-013_*.md` and `docs/25_OPEN_WORLD_DRIVING_ARCHITECTURE.md`. Future ADRs must start at **`ADR-023`** with strict uniqueness check by `release-auditor`. |
+| **R3** | `docs/00_PRODUCT_VISION.md` (lines 7, 22) vs `docs/25_OPEN_WORLD_DRIVING_ARCHITECTURE.md` | **Contradictory Product Scope** | `00_PRODUCT_VISION.md` still states `"Business First, Driving Never"` and `"Explicitly Out of Scope: geographically 1:1 Harare map"`, directly contradicting ADR-013/014 and the shipped dual-mode `v0.9.0-rc.3` game. | **Clarified in `AGENTS.md` Section 1:** Historical `KE-01` scope note is superseded by `docs/25_OPEN_WORLD_DRIVING_ARCHITECTURE.md` and ADR-013/014; `00_PRODUCT_VISION.md` preserved as historical origin doc. |
+| **R4** | `README.md` (lines 7–64) | **Severely Outdated** | Still claims `"Current Milestone: KE-D0-VR (Gate A)"`, `Blender 4.2 LTS`, `24 passing Vitest tests`, and lists only `docs/00..11`. Actual RC3 baseline is `v0.9.0-rc.3`, Blender `4.5`, 150+ Vitest tests, Express/PostgreSQL backend, 12-chapter story, and 1:1 Harare Driving Mode. | **Logged for Post-KE-OPS1 Cleanup:** Kept unchanged during `KE-OPS1` to keep scope strictly focused on Engineering OS artifacts; recommend updating in next docs/release pass. |
+| **R5** | `docs/05_TECHNICAL_ARCHITECTURE.md` (lines 1–75) | **Outdated Snapshot** | Reflects `KE-D1` (`SaveSnapshotV2`, `5 Harare Corridors`, `31 GLBs`); omits `src/game/driving/`, `src/game/world/`, `src/game/story/`, `server/` backend, OSM streaming, GPU instancing (`ADR-022`), and Save V12. | **Superseded incrementally by `docs/08_ARCHITECTURE_DECISIONS.md` (ADR-006..ADR-022), `docs/23_KE_D21_BACKEND_AND_CLOUD_SAVES_ARCHITECTURE.md`, and `docs/25_OPEN_WORLD_DRIVING_ARCHITECTURE.md`.** `AGENTS.md` Section 2 now provides the accurate high-level RC3 map. |
+| **R6** | `package.json` (line 5) | **Minor Stale Description** | `"description"` field still reads `"Browser-first 2.5D isometric African transport tycoon simulation"` (omitting Open-World Driving). | **Untouched in `KE-OPS1`** per strict rule not to alter build/package files during KE-OPS1; track for next release bump. |
+| **R7** | `docs/release/KE-BETA4_*` & `KE-BETA5_HUMAN_PLAYTEST_KIT.md` | **Partial Feedback Loop** | Covered external tester playtest guides, but lacked a formal internal defect/triage register linking player observations → verified `path:line` root causes → mandatory regression tests. | **Resolved in `KE-OPS1`:** Established `docs/ops/05_BETA_FEEDBACK_LOOP.md` and `docs/ops/BETA_FEEDBACK_REGISTER.md`. |
+| **R8** | `CHANGELOG.md` vs `docs/reports/` | **Consistent** | Release progression (`v0.9.0-rc.1` → `rc.2` → `rc.3 @ b768c83`) is cleanly tracked in `KE-WEB1_PUBLIC_WEBSITE_AND_PLAY_ROUTE_REPORT.md` and Git history. | Verified `v0.9.0-rc.3` (`30a1172` on `main`) remains intact and live deployment untouched. |
+| **R9** | `docs/06_ASSET_REGISTER.md` (lines 9–11) vs `package.json` (lines 29–31) | **Minor Stale Versions** | `06_ASSET_REGISTER.md` lists earlier backend package versions (`pg ^8.16.0`, `nodemailer ^7.0.0`, `@node-rs/argon2 ^2.0.2`) than `package.json` (`^8.23.1`, `^10.6.1`, `^2.2.2`). *(Surfaced by independent `KE-OPS1` verifier.)* | **Logged for Next Release Pass:** Kept untouched during `KE-OPS1`; update version numbers during the next release-auditor pass. |
+
+---
+
+## 2. Preserved Prior Work-In-Progress Notice
+Before executing `KE-OPS1`, uncommitted `KE-PLAY1` application code work-in-progress was preserved cleanly on local Git branch **`wip/ke-play1-pre-ops1`** (commit `3f71322`) and `main` was restored cleanly to **`30a1172`** (`v0.9.0-rc.3`) so zero work was silently discarded and zero application source code was modified during `KE-OPS1`.
