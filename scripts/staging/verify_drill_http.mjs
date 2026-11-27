@@ -194,19 +194,23 @@ async function runVerify(baseUrl, stateFile) {
   const getSave = await client.req('GET', '/api/saves/slot-1');
   assert(getSave.status === 200, `Restored save GET failed (${getSave.status}): ${JSON.stringify(getSave.json)}`);
   const save = getSave.json.save;
+  const payload = getSave.json.payload;
   assert(save?.revision === state.expectedRevision, `Expected revision ${state.expectedRevision}, got ${save?.revision}`);
-  assert(save?.payload?.schemaVersion === 12, `Expected schemaVersion 12, got ${save?.payload?.schemaVersion}`);
   assert(
-    save?.payload?.company?.finances?.cash === state.expectedCash,
-    `Expected cash ${state.expectedCash}, got ${save?.payload?.company?.finances?.cash}`
+    payload?.schemaVersion === 12 || save?.schemaVersion === 12,
+    `Expected schemaVersion 12, got payload=${payload?.schemaVersion} save=${save?.schemaVersion}`
   );
   assert(
-    save?.payload?.clock?.day === state.expectedDay,
-    `Expected day ${state.expectedDay}, got ${save?.payload?.clock?.day}`
+    payload?.company?.finances?.cash === state.expectedCash,
+    `Expected cash ${state.expectedCash}, got ${payload?.company?.finances?.cash}`
   );
   assert(
-    save?.payload?.storyState?.currentChapterNumber === state.expectedStoryChapter,
-    `Expected chapter ${state.expectedStoryChapter}, got ${save?.payload?.storyState?.currentChapterNumber}`
+    payload?.clock?.day === state.expectedDay,
+    `Expected day ${state.expectedDay}, got ${payload?.clock?.day}`
+  );
+  assert(
+    payload?.storyState?.currentChapterNumber === state.expectedStoryChapter,
+    `Expected chapter ${state.expectedStoryChapter}, got ${payload?.storyState?.currentChapterNumber}`
   );
 
   const hist = await client.req('GET', '/api/saves/slot-1/history');
@@ -229,7 +233,7 @@ async function runVerify(baseUrl, stateFile) {
   assert(isoRead.status === 404, `ISOLATION VIOLATION: second user received ${isoRead.status} on slot-1`);
 
   console.log(
-    `[drill-http:verify] OK login=200 revision=${save.revision} cash=${save.payload.company.finances.cash} day=${save.payload.clock.day} history=${hist.json.history.length} isolation=404`
+    `[drill-http:verify] OK login=200 revision=${save.revision} cash=${payload.company.finances.cash} day=${payload.clock.day} chapter=${payload.storyState.currentChapterNumber} history=${hist.json.history.length} isolation=404`
   );
 }
 

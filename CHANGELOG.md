@@ -3,6 +3,15 @@
 All notable changes to **Kombi Empire** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased] — `KE-DEPLOY2`: Authorized Controlled-Beta Cutover to `https://timire.co.zw/kombi-empire/` (`v0.9.0-rc.2` Frozen @ `eb36dca`)
+
+### Deployed & Verified Live (Zero Changes to Frozen `v0.9.0-rc.2` Application Code)
+- Deployed frozen `kombi-empire@0.9.0-rc.2` (`VITE_BASE_PATH=/kombi-empire/`, `clientBuildSha256=ec4177f9afab...`, `backendBuildSha256=1f9970ab1dfe...`) to `timire.co.zw` (`161.97.115.59`, `vmi3038632`) via atomic release `/opt/kombi-empire/releases/0.9.0-rc.2/` (`current` symlink).
+- Backed up prior `/var/www/kombi-empire*`, `/etc/nginx/sites-available/timire`, `kombi-empire-api.service`, and native `pg_dump --format=custom` of existing `kombi_empire` (preserved untouched) to `/var/backups/kombi-empire-beta/pre-cutover-20261127T131909Z/`.
+- Provisioned dedicated `kombi_empire_beta` PostgreSQL 16.15 database (`kombi_empire_beta_app`, `8` tables, `21` indexes), daily `03:35 UTC` custom-format backup cron (`/etc/cron.d/kombi-empire-beta-backup`), and passed the 14-step native `pg_dump` (`324 ms`) / `pg_restore` (`538 ms`) drill (`exit code 0`).
+- Enabled scoped Nginx Closed-Beta Basic Auth gate (`/etc/nginx/htpasswd-kombi-beta`, `401` unauthenticated, `200` authenticated), `X-Robots-Tag: noindex`, and explicit `Strict-Transport-Security` on all `/kombi-empire*` blocks while keeping `timire.co.zw/` and all sibling routes (`200 OK`) intact.
+- Verified live HTTPS API E2E (register `201` with `smtpConfigured=false` & `devVerificationTokenExposed=false`, `HttpOnly; Secure; Path=/kombi-empire` cookie, Save V12 upload, `409` stale conflict, logout/login restore, `404` cross-user isolation, `DELETE /api/auth/account` cleanup) and `102/102` live HTTPS asset sweep (`62/62` GLBs, `24/24` PNGs, OSM manifest & sectors). Recorded full evidence in `docs/reports/KE-DEPLOY2_TIMIRE_BETA_CUTOVER_REPORT.md`.
+
 ## [Unreleased] — `KE-BETA6`: Desktop Closed-Beta Staging Templates, Native PostgreSQL Drill Automation & Operations Pack (`v0.9.0-rc.2` Frozen @ `eb36dca`)
 
 ### Operational Readiness (Zero Changes to Frozen `v0.9.0-rc.2` Application Code)
