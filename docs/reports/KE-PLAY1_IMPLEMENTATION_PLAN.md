@@ -4,6 +4,7 @@
 - **Product Release Baseline:** `v0.9.0-rc.3` (App commit `b768c83`; `KE-OPS1` governance commit `d2e4770` on `main`)
 - **Preserved Prior WIP Branch:** `wip/ke-play1-pre-ops1` (`3f71322`)
 - **Orchestration Mode:** 4 Disjoint Specialist Implementation Lanes (isolated git worktrees `workspace: "share"` for concurrent writers) → Single Integration Owner (`src/main.ts` + E2E + Phase 5 docs) → Independent Read-Only `pro`-Model Verification (`technical-qa-verifier`) → Uncoached Human Beta Validation (`G10`)
+- **Plan Review:** Independent read-only `technical-qa-verifier` review completed 2026-11-27; see [KE-PLAY1_PLAN_VERIFICATION_REPORT.md](./KE-PLAY1_PLAN_VERIFICATION_REPORT.md). Content/ownership/contracts passed for remaining work. The required pre-implementation chronology gate was missed for already-landed Lanes A and C and is recorded as a governance deviation; this review does not retroactively certify their ordering. A subsequent UI audit and verifier follow-up identified contract attribution and exact browser assertion gaps for Lane D; the plan was corrected and requires final follow-up review before Lane D implementation.
 - **Applicable Product Quality Gates (`docs/ops/03_PRODUCT_QUALITY_GATES.md`):**
   - **REQUIRED:** `G1` Functional Correctness, `G2` Gameplay Usability, `G3` Visual Quality, `G5` Performance (`< 120` Mgmt DC & `KE-BETA5` Driving FPS/DC parity), `G6` Map & World Integrity, `G8` Data & Save Compatibility (`V1..V12`), `G9` Accessibility, `G10` Human Player Validation (4/5 uncoached testers — reported `PENDING` until real testers run).
   - **CHECK:** `G7` Security (verify zero regressions to auth/CSRF/cloud saves; backend untouched).
@@ -275,7 +276,7 @@ All 4 lanes code strictly against the contracts below. **No lane may break or si
 
 ### Lane D Brief — `@ui-ux-auditor` (`ui-ux-auditor`)
 - **Objective:** Implement the clean 3-tier Driving HUD (turn-by-turn GPS, passenger destination pill, Heading-Up minimap using Lane C's `minimapMath.ts`, Controls & Driving Assist drawer, auto-fading toast, non-overlapping stop prompt), compact Management onboarding strip, mobile layout improvements, and complete player-facing copy scrub.
-- **Scope:** `FB-002` (UI strip), `FB-003` (Controls/Assist drawer), `FB-005` (Heading-Up minimap + `N` compass + toggle), `FB-006` (3-tier HUD & mobile layout), `FB-007` (all UI modal/HUD copy).
+- **Scope:** `FB-001` (passenger destination, passenger count, and correct arrival/stop status bound to `DrivingSessionSummary.activePassengerTrip`), `FB-002` (UI strip), `FB-003` (Controls/Assist drawer), `FB-005` (Heading-Up minimap + `N` compass + toggle), `FB-006` (3-tier HUD & mobile layout), `FB-007` (all UI modal/HUD copy).
 - **Dependencies:** Phase 1 contracts frozen; runs in Wave 2 after Lanes A, B, and C merge so it compiles directly against Lane A `onboardingGuide.ts`, Lane B `DrivingSessionSummary` + `DrivingAssistSettings`, and Lane C `minimapMath.ts`.
 - **Worker Ownership:** `ui-ux-auditor` (Lane D sole owner).
 - **Files Allowed to Change:**
@@ -289,8 +290,9 @@ All 4 lanes code strictly against the contracts below. **No lane may break or si
 - **Files Prohibited from Changing:** `src/main.ts`, `src/game/simulation/**`, `src/game/driving/**`, `src/game/world/**`, `src/game/rendering/**`, `src/game/story/**`, `server/**`, `tests/**`.
 - **Definition of Done:**
   1. 3-tier Driving HUD hierarchy implemented with auto-fading toast (`~3.6 s`), docked prompt clear of kombi center, Heading-Up minimap (`280 m`) with rotating `N` badge & `HDG UP / NORTH UP` toggle powered by `minimapMath.ts`, on-demand Controls & Assist drawer (`Assisted/Standard`, Sensitivity slider, Lights, Recover, Restart Guide, accurate bindings), and zero `backdrop-filter` stalls.
-  2. All 28+ audited dev/meta strings in UI files (`REAL HARARE OSM`, `TERTIARY`, `Local 3D`, `Off-Screen`, `Sim Tier`, `Schema V12`, `Rev`, `zero PII`, `Closed Beta Campaign`, `Classic Sandbox`, `Acts I–IV Playable`, `NO HANDOUTS`, `self-hosted`) replaced with natural player copy while preserving all existing Playwright `data-testid` hooks.
-  3. Zero horizontal overflow on desktop (`1366×820`) and mobile (`390×844`) with readable typography and `>= 44px` touch controls.
+  2. When a passenger trip is active, the HUD presents destination name and passenger count from `DrivingSessionSummary.activePassengerTrip`, next-turn and arrival guidance from `DrivingSessionSummary.guidance`, and valid-stop/wrong-stop status from `DrivingSessionSummary.nearbyPrompt`; the mobile layout retains an accessible destination and next-turn/mission cue even when the map is collapsed or hidden. UI must not mutate simulation calculations.
+  3. All 28+ audited dev/meta strings in UI files (`REAL HARARE OSM`, `TERTIARY`, `Local 3D`, `Off-Screen`, `Sim Tier`, `Schema V12`, `Rev`, `zero PII`, `Closed Beta Campaign`, `Classic Sandbox`, `Acts I–IV Playable`, `NO HANDOUTS`, `self-hosted`) replaced with natural player copy while preserving all existing Playwright `data-testid` hooks.
+  4. Zero horizontal overflow on desktop (`1366×820`) and mobile (`390×844`) with readable typography and `>= 44px` touch controls.
 - **Required Evidence:** Session report (`docs/reports/KE-PLAY1_LANE_D_SESSION_REPORT.md`) with verbatim before/after copy closure table and list of preserved `data-testid` hooks.
 
 ### Phase 3 & Phase 5 Integration Brief — `@integration-owner` (Coordinator / Designated Single Integrator)
@@ -311,8 +313,9 @@ All 4 lanes code strictly against the contracts below. **No lane may break or si
 - **Files Prohibited from Changing:** `server/**`, `src/game/audio/**` (`KE-SOUND1` suspended), historical `docs/reports/screenshots/ke-beta1/**` and `ke-vd2/**`, existing test assertions in `tests/unit/*.test.ts` and `tests/browser/*.spec.ts`, and any live deployment files/configs on `timire.co.zw`.
 - **Definition of Done:**
   1. `npm run typecheck`, `npm run build`, pure-TS isolation check (`0` leaks), full Vitest suite (plus standalone `keBeta2LongTermEconomy.test.ts` if needed), `ke_play1_usability_qa.spec.ts`, `open_world_driving_qa.spec.ts`, `fresh_device_beta_qa.spec.ts`, `perf_drawcalls.spec.ts` (`< 120` Mgmt DC), and `ke_beta5_perf_and_soak.spec.ts` (Balanced CBD Driving DC/FPS parity vs `98 DC / 52 FPS` baseline) all executed with raw logs recorded.
-  2. All `after_*.png` screenshots (desktop + mobile, Chase + Cockpit, multi-heading road markings) inspected via `read_file` with zero clipping, zero text overlap, and zero shimmer artifacts.
-  3. Phase 4 independent verifier certifies `PASS` before final Phase 5 reports and local commits are finalized.
+  2. `tests/browser/ke_play1_usability_qa.spec.ts` asserts active-trip destination name, passenger count, next-turn guidance, correct-stop versus wrong-stop state, and mobile destination/next-turn visibility with the map collapsed or hidden.
+  3. All `after_*.png` screenshots (desktop + mobile, Chase + Cockpit, multi-heading road markings) inspected via `read_file` with zero clipping, zero text overlap, and zero shimmer artifacts.
+  4. Phase 4 independent verifier certifies `PASS` before final Phase 5 reports and local commits are finalized.
 - **Required Evidence:** Raw command logs, before/after screenshot evidence, `KE-PLAY1_HUMAN_VALIDATION_REPORT.md` (`PENDING` honestly stated), updated `BETA_FEEDBACK_REGISTER.md` (`FIXED — AWAITING HUMAN RETEST`), and `KE-PLAY1_GAMEPLAY_USABILITY_AND_WORLD_CONSISTENCY_REPORT.md`.
 
 ### Phase 4 Verification Brief — `@technical-qa-verifier` (Fresh Read-Only `pro`-Model Verifier)
@@ -333,7 +336,7 @@ All 4 lanes code strictly against the contracts below. **No lane may break or si
 ---
 
 ## 4. Execution Sequence & Dependency Guardrails
-1. **Plan Gate (Phase 0):** Independent read-only verifier (`pro` model) reviews and passes this plan BEFORE any code edits begin.
+1. **Plan Gate (Phase 0):** Independent read-only verifier (`pro` model) reviewed this plan after Lane A/C commits had already landed. The review passed the plan content for remaining Lane B/D and integration work; the pre-implementation chronology failure for A/C is retained as a deviation in the verification report and final acceptance report.
 2. **Parallel Implementation (Phase 2):**
    - **Wave 1 (Parallel, `workspace: "share"`):** Spawn **Lane A (`gameplay-designer`)**, **Lane B (`driving-engineer`)**, and **Lane C (`world-integrity-auditor`)** concurrently in isolated git worktrees — zero shared files!
    - Merge Waves 1A, 1B, and 1C cleanly into `main` integration workspace and run a quick compile check.
