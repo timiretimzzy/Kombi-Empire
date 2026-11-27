@@ -297,14 +297,15 @@ export function computeTurnByTurnGuidance(params: {
   let foundTurn: TurnManeuverKind | null = null;
   let turnDistance = Math.round(totalRemainingMeters);
 
-  // Sample smoothed chords every ~14 m so tiny OSM curve vertices don't trigger fake turns
+  // Sample smoothed chords every ~8 m: short enough to keep a real 90-degree
+  // Harare junction as "Turn left/right", long enough to ignore tiny OSM curve noise.
   const sampled: { x: number; z: number; dist: number }[] = [{ x: forwardPts[0].x, z: forwardPts[0].z, dist: 0 }];
   for (let i = 0; i < forwardPts.length - 1; i += 1) {
     const a = forwardPts[i];
     const b = forwardPts[i + 1];
     const d = Math.hypot(b.x - a.x, b.z - a.z);
     accum += d;
-    if (accum - sampled[sampled.length - 1].dist >= 16 || i === forwardPts.length - 2) {
+    if (accum - sampled[sampled.length - 1].dist >= 8 || i === forwardPts.length - 2) {
       sampled.push({ x: b.x, z: b.z, dist: accum });
     }
   }

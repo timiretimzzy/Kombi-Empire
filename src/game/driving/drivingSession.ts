@@ -512,16 +512,16 @@ export class HarareDrivingSession {
         makeContract({
           id: 'drv_story_tariro_clinic',
           kind: 'commuter_express',
-          title: 'Story Contract · Tariro’s 05:30 Clinic Express',
+          title: 'Tariro’s 05:30 Clinic Express',
           description: 'Deliver Harare night-shift nurses to Mbare safely within a 4-minute driving window.',
-          ruleSummary: 'STORY UNLOCK · 240s Limit · +10 Tariro Trust',
+          ruleSummary: 'Opened by your clinic pledge · 4-minute run · +10 Tariro trust',
           targetPoiId: 'poi_mbare_stop',
           targetName: 'Mbare Musika Terminus',
           rewardCash: 140,
           rewardReputation: 3,
           constraints: {
             timeLimitSeconds: 240,
-            unlockedByFlagLabel: 'Ch.1 Clinic Pledge',
+            unlockedByFlagLabel: 'Your clinic pledge',
             characterTrustId: 'tariro',
             characterTrustDelta: 10,
           },
@@ -534,9 +534,9 @@ export class HarareDrivingSession {
         makeContract({
           id: 'drv_story_hcoa_escort',
           kind: 'charter_vip',
-          title: 'Story Contract · HCOA Delegate Transfer',
+          title: 'HCOA Delegate Transfer',
           description: 'Chairman Gondo requests a spotless, smooth transfer to Avondale for visiting association elders.',
-          ruleSummary: 'STORY UNLOCK · 0 Damage · Max 70 km/h',
+          ruleSummary: 'Opened by your association charter · No damage · Under 70 km/h',
           targetPoiId: 'poi_avondale_stop',
           targetName: 'Avondale Plaza Stop',
           rewardCash: 190,
@@ -544,7 +544,7 @@ export class HarareDrivingSession {
           constraints: {
             zeroDamageRequired: true,
             maxSpeedKmh: 70,
-            unlockedByFlagLabel: 'Ch.3 HCOA Charter',
+            unlockedByFlagLabel: 'Your HCOA charter',
           },
         })
       );
@@ -555,16 +555,16 @@ export class HarareDrivingSession {
         makeContract({
           id: 'drv_story_kuda_duel',
           kind: 'commuter_express',
-          title: 'Story Contract · Kuda’s Highfield Turnaround Duel',
+          title: 'Kuda’s Highfield Turnaround Duel',
           description: 'Beat Kuda Chari’s independent pace to Highfield Machipisa within 260s without reckless wrecks.',
-          ruleSummary: 'STORY UNLOCK · 260s Limit · +4 Rep',
+          ruleSummary: 'Opened by your independent path · 260-second run · +4 standing',
           targetPoiId: 'poi_highfield_stop',
           targetName: 'Highfield Machipisa Rank',
           rewardCash: 210,
           rewardReputation: 4,
           constraints: {
             timeLimitSeconds: 260,
-            unlockedByFlagLabel: 'Ch.3 Independent Path',
+            unlockedByFlagLabel: 'Your independent path',
           },
         })
       );
@@ -575,9 +575,9 @@ export class HarareDrivingSession {
         makeContract({
           id: 'drv_story_makoni_audit',
           kind: 'charter_vip',
-          title: 'Story Contract · VID Gold Safety Showcase',
+          title: 'VID Gold Safety Showcase',
           description: 'Inspector Makoni rides along to Southerton — keep vehicle 75%+ condition with zero impacts.',
-          ruleSummary: 'STORY UNLOCK · 0 Damage · Cond 75%+',
+          ruleSummary: 'Opened by your VID gold rating · No damage · 75%+ condition',
           targetPoiId: 'poi_workshop_southerton',
           targetName: 'Southerton Heavy Diesel Workshop',
           rewardCash: 230,
@@ -585,7 +585,7 @@ export class HarareDrivingSession {
           constraints: {
             zeroDamageRequired: true,
             minConditionPct: 75,
-            unlockedByFlagLabel: 'Ch.4 VID Gold Audit',
+            unlockedByFlagLabel: 'Your VID gold rating',
           },
         })
       );
@@ -596,16 +596,16 @@ export class HarareDrivingSession {
         makeContract({
           id: 'drv_story_seke_relief',
           kind: 'commuter_express',
-          title: 'Story Contract · Seke Peak Commuter Relief',
+          title: 'Seke Peak Commuter Relief',
           description: 'Carry 10+ peak commuters down Seke Road to Chitungwiza Makoni Rank safely.',
-          ruleSummary: 'STORY UNLOCK · 10+ Pax · +8 Big Sam Trust',
+          ruleSummary: 'Opened by your Seke relief charter · 10+ passengers · +8 Big Sam trust',
           targetPoiId: 'poi_chitungwiza_stop',
           targetName: 'Chitungwiza Makoni Rank',
           rewardCash: 260,
           rewardReputation: 3,
           constraints: {
             minPassengersOnboard: 10,
-            unlockedByFlagLabel: 'Ch.6 Seke Relief',
+            unlockedByFlagLabel: 'Your Seke relief charter',
             characterTrustId: 'big_sam',
             characterTrustDelta: 8,
           },
@@ -618,9 +618,9 @@ export class HarareDrivingSession {
         makeContract({
           id: 'drv_story_diesel_convoy',
           kind: 'story_parts_run',
-          title: 'Story Contract · Southerton Diesel Relief Convoy',
+          title: 'Southerton Diesel Relief Convoy',
           description: 'Escort emergency diesel drums safely to Southerton Heavy Diesel Workshop without exceeding 65 km/h.',
-          ruleSummary: 'STORY UNLOCK · Max 65 km/h · 0 Damage · +10 Tee',
+          ruleSummary: 'Opened during the fuel crunch · Under 65 km/h · No damage · +10 Tee trust',
           targetPoiId: 'poi_workshop_southerton',
           targetName: 'Southerton Heavy Diesel Workshop',
           rewardCash: 290,
@@ -628,7 +628,7 @@ export class HarareDrivingSession {
           constraints: {
             maxSpeedKmh: 65,
             zeroDamageRequired: true,
-            unlockedByFlagLabel: 'Ch.10 Fuel Crunch',
+            unlockedByFlagLabel: 'Your fuel-crunch record',
             characterTrustId: 'tee_moyo',
             characterTrustDelta: 10,
           },
@@ -641,9 +641,9 @@ export class HarareDrivingSession {
         makeContract({
           id: 'drv_story_tapcard_tour',
           kind: 'charter_vip',
-          title: 'Story Contract · Ministry Tap-Card Inspection Tour',
+          title: 'Ministry Tap-Card Inspection Tour',
           description: 'Showcase your hybrid cashless kombi to Ministry observers on a glass-smooth run to Borrowdale.',
-          ruleSummary: 'STORY UNLOCK · 0 Damage · Cond 80%+',
+          ruleSummary: 'Opened by your tap-card pilot · No damage · 80%+ condition',
           targetPoiId: 'poi_borrowdale_stop',
           targetName: "Borrowdale Sam Levy's Stop",
           rewardCash: 320,
@@ -651,7 +651,7 @@ export class HarareDrivingSession {
           constraints: {
             zeroDamageRequired: true,
             minConditionPct: 80,
-            unlockedByFlagLabel: 'Ch.11 Tap-Card Pilot',
+            unlockedByFlagLabel: 'Your tap-card pilot',
           },
         })
       );
