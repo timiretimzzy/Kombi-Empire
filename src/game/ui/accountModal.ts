@@ -10,6 +10,7 @@ export interface AccountModalCallbacks {
   onSyncNow: (forceTakeover?: boolean) => Promise<void>;
   onShowToast: (message: string) => void;
   getFeedbackContext: () => Record<string, unknown>;
+  getDiagnosticSnapshot?: () => Record<string, unknown>;
 }
 
 function esc(raw: string): string {
@@ -291,6 +292,12 @@ export class AccountModal {
           <label class="ke-field"><span>New Password</span><input name="newPassword" type="password" required minlength="8" data-testid="input-new-pw" /></label>
           <button type="submit" class="ke-btn-secondary" data-testid="btn-submit-change-pw">Update Password</button>
         </form>
+        <form class="ke-acct-form" data-form="delete-account" style="margin-top:14px;padding-top:12px;border-top:1px solid rgba(31,41,55,0.16);">
+          <div class="ke-acct-label" style="color:#991b1b;">DELETE ACCOUNT &amp; CLOUD DATA</div>
+          <p class="ke-acct-copy">Permanently removes your cloud saves, active sessions, and account credentials. Local browser saves stay untouched unless cleared.</p>
+          <label class="ke-field"><span>Confirm Password</span><input name="password" type="password" required data-testid="input-delete-acct-pw" /></label>
+          <button type="submit" class="ke-btn-ghost" style="border-color:#b91c1c;color:#991b1b;" data-testid="btn-delete-account">Permanently Delete Account</button>
+        </form>
       `;
     }
 
@@ -336,22 +343,47 @@ export class AccountModal {
   private renderFeedbackForm(): string {
     return `
       <form class="ke-acct-form" data-form="feedback">
-        <p class="ke-acct-copy">Spotted a bug, Harare realism idea, or mobile layout quirk? Send it straight to the Kombi Empire team.</p>
+        <p class="ke-acct-copy">Report a bug, balance issue, Harare authenticity note, or mobile layout quirk directly to the Closed Beta team.</p>
         <label class="ke-field">
           <span>Category</span>
           <select name="category" data-testid="select-feedback-category">
-            <option value="authenticity">Zimbabwean Authenticity & Ideas</option>
-            <option value="balance">Economy & Gameplay Balance</option>
             <option value="bug">Bug Report</option>
-            <option value="ui_mobile">UI & Mobile Experience</option>
+            <option value="balance">Economy &amp; Gameplay Balance</option>
+            <option value="ui_mobile">UI &amp; Mobile Experience</option>
+            <option value="authenticity">Zimbabwean Authenticity &amp; Ideas</option>
             <option value="suggestion">General Suggestion</option>
           </select>
         </label>
         <label class="ke-field">
-          <span>Your Feedback</span>
-          <textarea name="message" rows="4" required minlength="5" maxlength="2000" placeholder="Tell us what happened or what feels most authentically Harare..." data-testid="input-feedback-message"></textarea>
+          <span>What happened &amp; what were you doing?</span>
+          <textarea name="message" rows="3" required minlength="5" maxlength="1600" placeholder="Describe what happened, which screen/mode you were in, and what you expected..." data-testid="input-feedback-message"></textarea>
         </label>
-        <button type="submit" class="ke-btn-primary" ${this.busy ? 'disabled' : ''} data-testid="btn-submit-feedback">Submit Beta Feedback</button>
+        <label class="ke-field">
+          <span>Expected vs Actual (optional)</span>
+          <input name="expectedActual" type="text" maxlength="320" placeholder="e.g. Expected route fare to save; stayed at $1.00" data-testid="input-feedback-expected" />
+        </label>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+          <label class="ke-field">
+            <span>Reproducible?</span>
+            <select name="reproducible" data-testid="select-feedback-repro">
+              <option value="unsure">Not sure</option>
+              <option value="yes">Yes, happens again</option>
+              <option value="no">Happened once</option>
+            </select>
+          </label>
+          <label class="ke-field">
+            <span>Progress Lost?</span>
+            <select name="progressLost" data-testid="select-feedback-progress-lost">
+              <option value="no">No progress lost</option>
+              <option value="yes">Yes, progress affected</option>
+            </select>
+          </label>
+        </div>
+        <label style="display:flex;align-items:flex-start;gap:8px;font-size:12px;line-height:1.4;color:#2c3440;cursor:pointer;">
+          <input type="checkbox" name="attachDiagnostics" value="1" style="margin-top:2px;" data-testid="checkbox-feedback-diagnostics" />
+          <span>Attach anonymized diagnostic snapshot (graphics preset, schema V12, chapter — zero PII)</span>
+        </label>
+        <button type="submit" class="ke-btn-primary" ${this.busy ? 'disabled' : ''} data-testid="btn-submit-feedback">Submit Closed Beta Report</button>
       </form>
     `;
   }
@@ -560,22 +592,56 @@ export class AccountModal {
       else this.setBanner('err', res.error);
     });
 
+    this.backdrop.querySelector<HTMLFormElement>('form[data-form="delete-account"]')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.currentTarget as HTMLFormElement);
+      const pw = String(fd.get('password') ?? '');
+      this.busy = true;
+      this.render();
+      const res = await this.client.deleteAccount(pw);
+      this.busy = false;
+      if (res.ok) {
+        this.callbacks.onShowToast(res.message);
+        this.setBanner('ok', res.message);
+      } else {
+        this.setBanner('err', res.error);
+      }
+    });
+
     this.backdrop.querySelector<HTMLFormElement>('form[data-form="feedback"]')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       const fd = new FormData(e.currentTarget as HTMLFormElement);
-      const cat = String(fd.get('category') ?? 'suggestion') as
+      const cat = String(fd.get('category') ?? 'bug') as
         | 'bug'
         | 'balance'
         | 'ui_mobile'
         | 'authenticity'
         | 'suggestion';
       const msg = String(fd.get('message') ?? '').trim();
+      const expectedActual = String(fd.get('expectedActual') ?? '').trim();
+      const reproducible = String(fd.get('reproducible') ?? 'unsure');
+      const progressLost = String(fd.get('progressLost') ?? 'no') === 'yes';
+      const attachDiag = fd.get('attachDiagnostics') === '1';
+      const formattedMessage = expectedActual
+        ? `${msg}\n[Expected vs Actual]: ${expectedActual}`
+        : msg;
+
+      const baseContext = this.callbacks.getFeedbackContext();
+      const context: Record<string, unknown> = {
+        ...baseContext,
+        reproducible,
+        progressLost,
+        ...(attachDiag && this.callbacks.getDiagnosticSnapshot
+          ? { diagnosticSnapshot: this.callbacks.getDiagnosticSnapshot() }
+          : {}),
+      };
+
       const res = await this.client.submitBetaFeedback({
         category: cat,
-        message: msg,
-        gameVersion: 'beta-rc1',
+        message: formattedMessage.slice(0, 2000),
+        gameVersion: '0.9.0-rc.1',
         viewport: `${window.innerWidth}x${window.innerHeight}`,
-        context: this.callbacks.getFeedbackContext(),
+        context,
       });
       if (res.ok) {
         this.setBanner('ok', res.message);

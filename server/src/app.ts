@@ -123,10 +123,12 @@ function buildClearSessionCookie(config: ServerConfig): string {
   return attrs.join('; ');
 }
 
-function getClientIp(req: http.IncomingMessage): string {
-  const forwarded = req.headers['x-forwarded-for'];
-  if (typeof forwarded === 'string' && forwarded.trim().length > 0) {
-    return forwarded.split(',')[0].trim();
+function getClientIp(req: http.IncomingMessage, trustProxy: boolean): string {
+  if (trustProxy) {
+    const forwarded = req.headers['x-forwarded-for'];
+    if (typeof forwarded === 'string' && forwarded.trim().length > 0) {
+      return forwarded.split(',')[0].trim();
+    }
   }
   return req.socket.remoteAddress ?? '127.0.0.1';
 }
@@ -135,7 +137,8 @@ function sendJson(
   res: http.ServerResponse,
   status: number,
   body: Record<string, unknown>,
-  extraHeaders?: Record<string, string | string[]>
+  extraHeaders?: Record<string, string | string[]>,
+  hsts = false
 ): void {
   const payload = JSON.stringify(body);
   res.writeHead(status, {
@@ -144,6 +147,7 @@ function sendJson(
     'X-Content-Type-Options': 'nosniff',
     'X-Frame-Options': 'DENY',
     'Referrer-Policy': 'same-origin',
+    ...(hsts ? { 'Strict-Transport-Security': 'max-age=31536000; includeSubDomains' } : {}),
     ...(extraHeaders ?? {}),
   });
   res.end(payload);
@@ -237,16 +241,17 @@ export function createKombiServerApp(params: {
     }
 
     // Automatic session token rotation after configured interval
+    // Keep session.csrfToken stable across transparent background cookie rotation
+    // so an in-flight POST/PUT/DELETE after 24h never fails CSRF before receiving a new token.
     let rotatedCookie: string | undefined;
     const ageSinceLastActiveMs = now.getTime() - session.lastActiveAt.getTime();
     if (ageSinceLastActiveMs >= sessionRotateMs) {
       const nextRawToken = generateOpaqueToken(32);
-      const nextCsrf = generateOpaqueToken(24);
       const nextExpires = new Date(now.getTime() + sessionTtlMs);
       const rotated = await store.rotateSessionToken(
         session.id,
         hashToken(nextRawToken),
-        nextCsrf,
+        session.csrfToken,
         nextExpires,
         now
       );
@@ -287,7 +292,7 @@ export function createKombiServerApp(params: {
       csrfToken,
       deviceLabel: deriveDeviceLabel(userAgent),
       userAgent,
-      ipAddress: getClientIp(req),
+      ipAddress: getClientIp(req, config.trustProxy),
       expiresAt: new Date(now.getTime() + sessionTtlMs),
     });
     const cookieHeader = buildSessionCookie(
@@ -305,7 +310,7 @@ export function createKombiServerApp(params: {
     if (config.apiBasePath && pathname.startsWith(`${config.apiBasePath}/`)) {
       pathname = pathname.slice(config.apiBasePath.length);
     }
-    const ip = getClientIp(req);
+    const ip = getClientIp(req, config.trustProxy);
 
     // Health check
     if (method === 'GET' && pathname === '/api/health') {
@@ -535,6 +540,35 @@ export function createKombiServerApp(params: {
       );
     }
 
+    // ─── AUTH: DELETE ACCOUNT & CLOUD DATA (KE-BETA4 Privacy & Erasure) ────────
+    if (method === 'DELETE' && pathname === '/api/auth/account') {
+      const auth = await resolveAuth(req, res);
+      if (!auth) return sendJson(res, 401, { ok: false, error: 'Authentication required.' });
+      if (!verifyCsrf(req, auth.session)) {
+        return sendJson(res, 403, { ok: false, error: 'Invalid CSRF token.' });
+      }
+      const body = await readJsonBody(req, 8_192);
+      if (!body.ok) return sendJson(res, body.status, { ok: false, error: body.error });
+      const password = typeof body.data.password === 'string' ? body.data.password : '';
+      const valid = await verifyPassword(auth.user.passwordHash, password);
+      if (!valid) {
+        return sendJson(res, 400, {
+          ok: false,
+          error: 'Current password is required to delete your account.',
+        });
+      }
+      await store.deleteUserAndData(auth.user.id);
+      return sendJson(
+        res,
+        200,
+        {
+          ok: true,
+          message: 'Account, active sessions, and cloud saves permanently deleted.',
+        },
+        { 'Set-Cookie': buildClearSessionCookie(config) }
+      );
+    }
+
     // ─── AUTH: FORGOT PASSWORD (Anti-Enumeration) ──────────────────────────────
     if (method === 'POST' && pathname === '/api/auth/forgot-password') {
       const rl = rateLimiter.check(`reset:${ip}`, RESET_RATE_LIMIT, getNow().getTime());
@@ -580,6 +614,13 @@ export function createKombiServerApp(params: {
 
     // ─── AUTH: RESET PASSWORD ──────────────────────────────────────────────────
     if (method === 'POST' && pathname === '/api/auth/reset-password') {
+      const rl = rateLimiter.check(`reset-submit:${ip}`, RESET_RATE_LIMIT, getNow().getTime());
+      if (!rl.allowed) {
+        return sendJson(res, 429, {
+          ok: false,
+          error: `Too many password reset attempts. Please try again in ${rl.retryAfterSeconds}s.`,
+        });
+      }
       const body = await readJsonBody(req, 8_192);
       if (!body.ok) return sendJson(res, body.status, { ok: false, error: body.error });
 
@@ -608,6 +649,13 @@ export function createKombiServerApp(params: {
 
     // ─── AUTH: VERIFY EMAIL ────────────────────────────────────────────────────
     if (method === 'POST' && pathname === '/api/auth/verify-email') {
+      const rl = rateLimiter.check(`verify-email:${ip}`, RESET_RATE_LIMIT, getNow().getTime());
+      if (!rl.allowed) {
+        return sendJson(res, 429, {
+          ok: false,
+          error: `Too many verification attempts. Please try again in ${rl.retryAfterSeconds}s.`,
+        });
+      }
       const body = await readJsonBody(req, 8_192);
       if (!body.ok) return sendJson(res, body.status, { ok: false, error: body.error });
 
@@ -922,7 +970,10 @@ export function createKombiServerApp(params: {
       const filePath = path.join(config.staticDistDir, safeRel);
       const resolvedRoot = path.resolve(config.staticDistDir);
       const resolvedTarget = path.resolve(filePath);
-      if (resolvedTarget.startsWith(resolvedRoot)) {
+      if (
+        resolvedTarget === resolvedRoot ||
+        resolvedTarget.startsWith(resolvedRoot + path.sep)
+      ) {
         try {
           const stat = await fs.stat(resolvedTarget);
           const targetFile = stat.isDirectory()
@@ -932,10 +983,20 @@ export function createKombiServerApp(params: {
           if (fileStat.isFile()) {
             const ext = path.extname(targetFile).toLowerCase();
             const content = await fs.readFile(targetFile);
-            res.writeHead(200, {
+            const headers: Record<string, string> = {
               'Content-Type': MIME_BY_EXT[ext] ?? 'application/octet-stream',
               'X-Content-Type-Options': 'nosniff',
-            });
+              'X-Frame-Options': 'DENY',
+              'Referrer-Policy': 'same-origin',
+            };
+            if (config.cookieSecure) {
+              headers['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains';
+            }
+            if (ext === '.html') {
+              headers['Content-Security-Policy'] =
+                "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'";
+            }
+            res.writeHead(200, headers);
             res.end(content);
             return;
           }

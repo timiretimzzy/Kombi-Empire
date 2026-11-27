@@ -44,6 +44,10 @@ import {
   type AssociationActionId,
 } from '../politics/associationEngine';
 import type { AudioMixSettings } from '../audio/harareAudio';
+import {
+  GRAPHICS_QUALITY_PRESETS,
+  type GraphicsQualityPreset,
+} from '../rendering/graphicsQuality';
 import type { SaveSlotId, SaveSlotSummary } from '../persistence/storage';
 import type { SelectionState3D as SelectionState } from '../rendering/three/selection/raycastSelector';
 import type { SimulationSnapshot } from '../simulation/engine';
@@ -175,6 +179,13 @@ export interface HudCallbacks {
   onRestoreBackupSlot?: (slotId: SaveSlotId) => Promise<void>;
   getAudioMix?: () => AudioMixSettings;
   onUpdateAudioMix?: (patch: Partial<AudioMixSettings>) => void;
+  getGraphicsQuality?: () => GraphicsQualityPreset;
+  onSetGraphicsQuality?: (preset: GraphicsQualityPreset) => void;
+  getTelemetryConsent?: () => boolean;
+  getTelemetryEventCount?: () => number;
+  onSetTelemetryConsent?: (granted: boolean) => void;
+  onExportDiagnostics?: () => void;
+  onClearTelemetry?: () => void;
 }
 
 export interface CelebrationPayload {
@@ -2960,6 +2971,43 @@ export class GameHud {
                           </div>
                         `;
                       })()}
+                      ${(() => {
+                        const gfx = this.callbacks.getGraphicsQuality?.();
+                        if (!gfx) return '';
+                        const cfg = GRAPHICS_QUALITY_PRESETS[gfx];
+                        return `
+                          <div class="staff-card" data-testid="graphics-quality-controls">
+                            <div class="staff-card-head">
+                              <strong>Graphics Quality Profile</strong>
+                              <span class="staff-role-pill role-conductor" data-testid="graphics-quality-current">${gfx.toUpperCase()}</span>
+                            </div>
+                            <p class="route-desc">${cfg.description}</p>
+                            <div class="staff-controls-row">
+                              <button class="${gfx === 'low' ? 'mini-dispatch-btn' : 'mini-jump-btn'}" data-graphics-preset="low" data-testid="btn-gfx-low">Low</button>
+                              <button class="${gfx === 'balanced' ? 'mini-dispatch-btn' : 'mini-jump-btn'}" data-graphics-preset="balanced" data-testid="btn-gfx-balanced">Balanced</button>
+                              <button class="${gfx === 'high' ? 'mini-dispatch-btn' : 'mini-jump-btn'}" data-graphics-preset="high" data-testid="btn-gfx-high">High</button>
+                            </div>
+                          </div>
+                        `;
+                      })()}
+                      ${(() => {
+                        if (!this.callbacks.getTelemetryConsent) return '';
+                        const consent = this.callbacks.getTelemetryConsent();
+                        const count = this.callbacks.getTelemetryEventCount?.() ?? 0;
+                        return `
+                          <div class="staff-card" data-testid="beta-telemetry-controls">
+                            <div class="staff-card-head">
+                              <strong>Closed Beta Diagnostics (Opt-In)</strong>
+                              <span class="staff-role-pill ${consent ? 'role-conductor' : ''}" data-testid="telemetry-consent-badge">${consent ? `ON · ${count} events` : 'OFF'}</span>
+                            </div>
+                            <p class="route-desc">Anonymous local milestone log (zero email, password, or personal data). Helps diagnose balance &amp; save issues during Closed Beta.</p>
+                            <div class="staff-controls-row">
+                              <button class="${consent ? 'mini-jump-btn' : 'mini-dispatch-btn'}" data-toggle-telemetry="1" data-testid="btn-toggle-telemetry">${consent ? 'Disable & Clear' : 'Opt In to Diagnostics'}</button>
+                              <button class="mini-jump-btn" data-export-diagnostics="1" data-testid="btn-export-diagnostics">Export JSON</button>
+                            </div>
+                          </div>
+                        `;
+                      })()}
                     </div>
                   `
           }
@@ -2998,6 +3046,33 @@ export class GameHud {
             const key = slider.dataset.audioSlider as 'masterVolume' | 'sfxVolume' | 'engineVolume';
             const val = Number(slider.value) / 100;
             this.callbacks.onUpdateAudioMix?.({ [key]: val });
+          });
+        });
+      this.drawerEl
+        .querySelectorAll<HTMLButtonElement>('[data-graphics-preset]')
+        .forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const preset = btn.dataset.graphicsPreset as GraphicsQualityPreset;
+            this.callbacks.onSetGraphicsQuality?.(preset);
+            this.lastDrawerKey = '';
+            this.renderDrawerIfNeeded(snapshot, selection);
+          });
+        });
+      this.drawerEl
+        .querySelectorAll<HTMLButtonElement>('[data-toggle-telemetry]')
+        .forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const cur = Boolean(this.callbacks.getTelemetryConsent?.());
+            this.callbacks.onSetTelemetryConsent?.(!cur);
+            this.lastDrawerKey = '';
+            this.renderDrawerIfNeeded(snapshot, selection);
+          });
+        });
+      this.drawerEl
+        .querySelectorAll<HTMLButtonElement>('[data-export-diagnostics]')
+        .forEach((btn) => {
+          btn.addEventListener('click', () => {
+            this.callbacks.onExportDiagnostics?.();
           });
         });
       this.drawerEl

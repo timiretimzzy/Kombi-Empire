@@ -115,9 +115,42 @@ async function writeRawToStore(key: string, raw: string): Promise<'indexeddb' | 
     return 'indexeddb';
   } catch {
     if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(`${FALLBACK_PREFIX}${key}`, raw);
-      localStorage.setItem('kombi_empire_has_save', '1');
-      return 'localstorage';
+      try {
+        localStorage.setItem(`${FALLBACK_PREFIX}${key}`, raw);
+        localStorage.setItem('kombi_empire_has_save', '1');
+        return 'localstorage';
+      } catch (err) {
+        // QuotaExceededError recovery: prune rolling backup keys once & retry primary save cleanly
+        const isQuota =
+          err instanceof Error &&
+          (err.name === 'QuotaExceededError' ||
+            err.message.toLowerCase().includes('quota') ||
+            err.message.toLowerCase().includes('storage'));
+        if (isQuota && !key.startsWith(BACKUP_PREFIX)) {
+          try {
+            const keysToDrop: string[] = [];
+            for (let i = 0; i < localStorage.length; i += 1) {
+              const k = localStorage.key(i);
+              if (k && k.startsWith(`${FALLBACK_PREFIX}${BACKUP_PREFIX}`)) {
+                keysToDrop.push(k);
+              }
+            }
+            for (const k of keysToDrop) localStorage.removeItem(k);
+            localStorage.setItem(`${FALLBACK_PREFIX}${key}`, raw);
+            localStorage.setItem('kombi_empire_has_save', '1');
+            return 'localstorage';
+          } catch {
+            throw new Error(
+              'Browser storage quota full — clear an older save slot or free browser storage to save.'
+            );
+          }
+        }
+        throw new Error(
+          isQuota
+            ? 'Browser storage quota full — clear an older save slot or free browser storage to save.'
+            : 'Unable to persist save data in browser storage.'
+        );
+      }
     }
     throw new Error('No browser storage available for save persistence.');
   }

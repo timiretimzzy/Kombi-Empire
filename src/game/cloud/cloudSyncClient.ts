@@ -525,6 +525,34 @@ export class CloudSyncClient {
     return { ok: true };
   }
 
+  async deleteAccount(password: string): Promise<CloudActionResponse<{ message: string }>> {
+    if (!this.state.authenticated) return { ok: false, error: 'Not signed in.' };
+    const res = await this.requestJson('/api/auth/account', {
+      method: 'DELETE',
+      body: JSON.stringify({ password }),
+    });
+    if (!res.ok) {
+      return {
+        ok: false,
+        error: String(res.data.error ?? 'Could not delete account.'),
+        status: res.status,
+      };
+    }
+    this.csrfToken = null;
+    this.revisionsBySlot.clear();
+    this.state.authenticated = false;
+    this.state.user = null;
+    this.state.sessionId = null;
+    this.state.cloudSaves = [];
+    this.state.sessions = [];
+    this.state.conflict = null;
+    this.state.readOnlyMode = false;
+    this.state.syncState = 'guest_local';
+    this.state.statusLabel = 'Account deleted · Local guest mode';
+    this.emit();
+    return { ok: true, message: String(res.data.message ?? 'Account and cloud data deleted.') };
+  }
+
   async submitBetaFeedback(params: {
     category: 'bug' | 'balance' | 'ui_mobile' | 'authenticity' | 'suggestion';
     message: string;

@@ -26,6 +26,7 @@ export interface ServerConfig {
   staticDistDir: string | null;
   smtp: SmtpConfig | null;
   exposeDevTokens: boolean;
+  trustProxy: boolean;
 }
 
 export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
@@ -95,5 +96,6 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
     staticDistDir: env.STATIC_DIST_DIR?.trim() || null,
     smtp,
     exposeDevTokens: nodeEnv !== 'production' && env.EXPOSE_DEV_TOKENS !== 'false',
+    trustProxy: env.TRUST_PROXY === 'true',
   };
 }

@@ -25,6 +25,11 @@ import {
 import type { ModelAssetKey } from '../assets/assetRegistry';
 import type { LoadedAssetBundle } from '../loaders/assetLoader';
 import {
+  getGraphicsQualityConfig,
+  loadGraphicsQualityPreset,
+  type GraphicsQualityPreset,
+} from '../../graphicsQuality';
+import {
   assembleModularKombi3D,
   type AssembledKombi3D,
 } from '../vehicles/modularKombiAssembler';
@@ -210,6 +215,11 @@ export class HarareDrivingScene {
   private indicatorBlinkTimer = 0;
   private sectorPollTimer = 0;
   private lastObservedOsmHydrated = false;
+  private graphicsQuality: GraphicsQualityPreset = loadGraphicsQualityPreset();
+  private chunkActiveRadius = CHUNK_ACTIVE_RADIUS;
+  private maxBuildingsPerChunk = 64;
+  private maxPropsPerChunk = 44;
+  private fogFarScale = 1.0;
 
   constructor(
     assets: LoadedAssetBundle,
@@ -370,8 +380,28 @@ export class HarareDrivingScene {
     this.rainPoints.visible = false;
     this.scene.add(this.rainPoints);
 
+    // Apply persisted Graphics Quality preset immediately
+    this.applyGraphicsQuality(this.graphicsQuality, false);
+
     // Kick off real Geofabrik Harare OSM manifest hydration immediately!
     void ensureHarareOsmManifestLoaded();
+  }
+
+  public applyGraphicsQuality(preset: GraphicsQualityPreset, rebuildChunks = true): void {
+    this.graphicsQuality = preset;
+    const gfx = getGraphicsQualityConfig(preset);
+    this.chunkActiveRadius = gfx.drivingChunkRadius;
+    this.maxBuildingsPerChunk = gfx.drivingBuildingsPerChunk;
+    this.maxPropsPerChunk = gfx.drivingPropsPerChunk;
+    this.fogFarScale = gfx.fogFarScale;
+    this.sunLight.castShadow = gfx.shadowsEnabled;
+    this.rainPoints.geometry.setDrawRange(0, gfx.rainParticleCount);
+    if (rebuildChunks && this.activeChunks.size > 0) {
+      for (const chunk of this.activeChunks.values()) {
+        this.disposeChunk(chunk);
+      }
+      this.activeChunks.clear();
+    }
   }
 
   /**
@@ -771,7 +801,7 @@ export class HarareDrivingScene {
     this.scene.environmentIntensity = envIntensity;
     if (this.scene.fog instanceof THREE.Fog) {
       this.scene.fog.color.set(fogHex);
-      this.scene.fog.far = isRaining ? 420 : 720;
+      this.scene.fog.far = Math.round((isRaining ? 420 : 720) * this.fogFarScale);
     }
     this.sunLight.color.set(sunHex);
     this.sunLight.intensity = sunIntensity;
@@ -830,7 +860,7 @@ export class HarareDrivingScene {
   private updateActiveChunks(px: number, pz: number): void {
     const centerCx = Math.floor(px / CHUNK_SIZE);
     const centerCz = Math.floor(pz / CHUNK_SIZE);
-    const cellRadius = Math.ceil(CHUNK_ACTIVE_RADIUS / CHUNK_SIZE);
+    const cellRadius = Math.ceil(this.chunkActiveRadius / CHUNK_SIZE);
     const neededKeys = new Set<string>();
     const curVersion = HARARE_OPEN_WORLD.dataVersion;
 
@@ -843,7 +873,7 @@ export class HarareDrivingScene {
         const cz = centerCz + dz;
         const chunkCenterX = (cx + 0.5) * CHUNK_SIZE;
         const chunkCenterZ = (cz + 0.5) * CHUNK_SIZE;
-        if (Math.hypot(chunkCenterX - px, chunkCenterZ - pz) > CHUNK_ACTIVE_RADIUS + CHUNK_SIZE * 0.55) {
+        if (Math.hypot(chunkCenterX - px, chunkCenterZ - pz) > this.chunkActiveRadius + CHUNK_SIZE * 0.55) {
           continue;
         }
         const key = `${cx},${cz}`;
@@ -1060,7 +1090,7 @@ export class HarareDrivingScene {
     const sortedSegs = [...ownedSegs].sort((a, b) => b.widthMeters - a.widthMeters);
 
     for (const seg of sortedSegs) {
-      if (buildingsPlaced >= 64 && propsPlaced >= 44) break;
+      if (buildingsPlaced >= this.maxBuildingsPerChunk && propsPlaced >= this.maxPropsPerChunk) break;
       if (seg.lengthMeters < 16 || seg.isRoundabout) continue;
 
       const spacing =
@@ -1109,7 +1139,7 @@ export class HarareDrivingScene {
             if (bx < minX || bx >= maxX || bz < minZ || bz >= maxZ) continue;
 
             if (
-              buildingsPlaced < 64 &&
+              buildingsPlaced < this.maxBuildingsPerChunk &&
               !isTooCloseToAnyRoadOrPoi(bx, bz, segs, chunkPois, placedBuildingCoords, 9.8)
             ) {
               const assetKey = pickDistrictBuildingAsset(seg.districtId, seg.roadClass, r);
@@ -1131,7 +1161,7 @@ export class HarareDrivingScene {
             }
 
             // Trees, streetlamps, ZESA wooden utility poles & occasional roadworks barriers!
-            if (propsPlaced < 44 && r > 0.36) {
+            if (propsPlaced < this.maxPropsPerChunk && r > 0.36) {
               const propDist = seg.widthMeters * 0.5 + 3.4;
               const propX = px + tz * side * propDist + tx * 6;
               const propZ = pz - tx * side * propDist + tz * 6;
@@ -1269,7 +1299,7 @@ export class HarareDrivingScene {
     return new THREE.Points(geo, mat);
   }
 
-  public dispose(): void {
+  public releaseStreamedChunks(): void {
     for (const chunk of this.activeChunks.values()) {
       this.disposeChunk(chunk);
     }
@@ -1278,7 +1308,12 @@ export class HarareDrivingScene {
       this.scene.remove(this.navRibbonMesh);
       this.navRibbonMesh.geometry.dispose();
       this.navRibbonMesh = null;
+      this.lastNavRibbonSignature = '';
     }
+  }
+
+  public dispose(): void {
+    this.releaseStreamedChunks();
     if (this.heroKombi) {
       this.heroKombi.dispose();
       this.heroKombi = null;

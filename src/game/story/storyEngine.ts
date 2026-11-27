@@ -285,7 +285,6 @@ export function evaluateStoryProgress(
     objectiveStatuses,
     decisionPending: !state.storyCompleted && !decisionResolved,
     secondaryDecisionPending:
-      !state.storyCompleted &&
       decisionResolved &&
       Boolean(chapter.secondaryDecision) &&
       !secondaryResolved,

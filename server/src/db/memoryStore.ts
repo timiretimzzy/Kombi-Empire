@@ -104,6 +104,36 @@ export class InMemoryDatabaseStore implements DatabaseStore {
     }
   }
 
+  async deleteUserAndData(userId: string): Promise<boolean> {
+    const u = this.usersById.get(userId);
+    if (!u) return false;
+    this.usersById.delete(userId);
+    this.userIdByEmail.delete(u.email);
+    for (const [sid, s] of Array.from(this.sessionsById.entries())) {
+      if (s.userId === userId) {
+        this.sessionsById.delete(sid);
+        this.sessionIdByTokenHash.delete(s.tokenHash);
+      }
+    }
+    for (const [key, save] of Array.from(this.savesByOwnerSlot.entries())) {
+      if (save.ownerId === userId) {
+        this.savesByOwnerSlot.delete(key);
+      }
+    }
+    this.saveHistory = this.saveHistory.filter((h) => h.ownerId !== userId);
+    for (const [hash, tok] of Array.from(this.emailTokensByHash.entries())) {
+      if (tok.userId === userId) this.emailTokensByHash.delete(hash);
+    }
+    for (const [hash, tok] of Array.from(this.resetTokensByHash.entries())) {
+      if (tok.userId === userId) this.resetTokensByHash.delete(hash);
+    }
+    // Anonymize any previously submitted beta feedback instead of losing bug reports
+    for (const fb of this.feedback) {
+      if (fb.userId === userId) fb.userId = null;
+    }
+    return true;
+  }
+
   async createSession(input: {
     id: string;
     userId: string;

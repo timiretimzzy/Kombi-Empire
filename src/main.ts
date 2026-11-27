@@ -42,6 +42,12 @@ import {
   type NewCampaignConfig,
 } from './game/ui/campaignLaunchModal';
 import { DrivingHud } from './game/ui/drivingHud';
+import {
+  loadGraphicsQualityPreset,
+  saveGraphicsQualityPreset,
+  type GraphicsQualityPreset,
+} from './game/rendering/graphicsQuality';
+import { BetaTelemetryManager } from './game/telemetry/betaTelemetry';
 
 export interface KombiPerfMetrics {
   fps: number;
@@ -117,6 +123,12 @@ declare global {
       openNewCampaignModal: () => Promise<void>;
       startFreshCampaign: (config: Partial<NewCampaignConfig>) => Promise<void>;
       dismissCampaignLaunchForBenchmark: () => void;
+      // KE-BETA4 Graphics Quality & Opt-In Beta Diagnostics hooks
+      getGraphicsQuality: () => GraphicsQualityPreset;
+      setGraphicsQuality: (preset: GraphicsQualityPreset) => void;
+      getTelemetryConsent: () => boolean;
+      setTelemetryConsent: (granted: boolean) => void;
+      getDiagnosticBundle: () => ReturnType<BetaTelemetryManager['buildDiagnosticBundle']>;
     };
   }
 }
@@ -133,6 +145,8 @@ class KombiEmpireApp {
   private activeSaveSlotId: SaveSlotId = getActiveSaveSlotId();
   private readonly audio: HarareAudioEngine;
   private readonly worldFeedback: WorldFeedbackOverlay;
+  private readonly telemetry = new BetaTelemetryManager();
+  private graphicsQuality: GraphicsQualityPreset = loadGraphicsQualityPreset();
 
   // ADR-013 Open-World Driving subsystems (lazy 3D scene sharing WebGLRenderer & assets)
   private readonly drivingInput: DrivingInputController;
@@ -218,6 +232,7 @@ class KombiEmpireApp {
         const res = this.engine.acquireRoute(routeId);
         if (res.ok) {
           this.audio.playMilestone();
+          this.telemetry.recordEvent('first_route_unlocked', { routeId }, 'first_route_unlocked');
           this.hud.showCelebration({
             kicker: 'NEW HARARE CORRIDOR LICENSED',
             title: res.data?.route.name ?? routeId,
@@ -420,7 +435,14 @@ class KombiEmpireApp {
       },
       onMakeStoryDecision: (decisionId, choiceId) => {
         const res = this.engine.makeStoryDecision(decisionId, choiceId);
-        if (res.ok) this.audio.playMilestone();
+        if (res.ok) {
+          this.audio.playMilestone();
+          this.telemetry.recordEvent('story_choice_selected', {
+            decisionId,
+            choiceId,
+            chapter: this.engine.getStoryState().currentChapterNumber,
+          });
+        }
         this.hud.showToast(res.ok ? res.message : (res.error ?? 'Unable to record decision'));
         this.forceHudUpdate();
       },
@@ -561,6 +583,28 @@ class KombiEmpireApp {
       onUpdateAudioMix: (patch) => {
         this.audio.updateMixSettings(patch);
       },
+      getGraphicsQuality: () => this.graphicsQuality,
+      onSetGraphicsQuality: (preset) => {
+        this.applyGraphicsQuality(preset);
+        this.hud.showToast(`Graphics Quality set to ${preset.toUpperCase()}.`);
+      },
+      getTelemetryConsent: () => this.telemetry.isConsentGranted(),
+      getTelemetryEventCount: () => this.telemetry.getEventCount(),
+      onSetTelemetryConsent: (granted) => {
+        this.telemetry.setConsent(granted);
+        this.hud.showToast(
+          granted
+            ? 'Opt-in Closed Beta diagnostics enabled (local, anonymous).'
+            : 'Beta diagnostics disabled and local log cleared.'
+        );
+      },
+      onExportDiagnostics: () => {
+        this.downloadDiagnosticJson();
+      },
+      onClearTelemetry: () => {
+        this.telemetry.clearAllData();
+        this.hud.showToast('Cleared local diagnostic events.');
+      },
     });
 
     const apiBase = (import.meta.env?.BASE_URL ?? '/').replace(/\/+$/, '');
@@ -623,8 +667,11 @@ class KombiEmpireApp {
           cash: Math.round(s.company.finances.cash),
           reputation: Math.round(s.company.reputation),
           ownedRoutes: s.routeStates.filter((r) => r.owned).length,
+          graphicsPreset: this.graphicsQuality,
+          storyChapter: s.storyState.currentChapterNumber,
         };
       },
+      getDiagnosticSnapshot: () => this.buildDiagnosticBundle() as unknown as Record<string, unknown>,
     });
 
     this.garageModal = new GarageModal(hudRoot, {
@@ -634,6 +681,11 @@ class KombiEmpireApp {
         const res = this.engine.buyVehicle(archetypeId, routeId, customName);
         if (res.ok && res.data) {
           this.audio.playMilestone();
+          this.telemetry.recordEvent(
+            'first_vehicle_purchased',
+            { archetypeId, fleetCount: this.engine.getFleet().length },
+            'first_vehicle_purchased'
+          );
           this.hud.showCelebration({
             kicker: 'NEW KOMBI ADDED TO FLEET',
             title: res.data.name,
@@ -849,6 +901,10 @@ class KombiEmpireApp {
     await this.saveGameToSlot(config.slotId, false);
     await this.saveGameToSlot('autosave', false);
     await this.refreshSaveSlots();
+    this.telemetry.recordEvent('campaign_started', {
+      originId: config.originId,
+      slotId: config.slotId,
+    });
     this.audio.playMilestone();
     this.hud.showToast(
       `Welcome to Harare, ${config.companyName}! "First Light" is loading at Bay 1.`
@@ -916,6 +972,7 @@ class KombiEmpireApp {
     try {
       const snapshot = createSaveSnapshot(this.engine, slotId);
       const backend = await saveGameToLocalStore(snapshot);
+      this.telemetry.recordEvent('save_created', { slotId, day: snapshot.clock.day, backend });
       await this.refreshSaveSlots();
 
       const cloudState = this.cloudSync.getState();
@@ -929,6 +986,11 @@ class KombiEmpireApp {
           }
           return;
         }
+        this.telemetry.recordEvent('sync_failed', {
+          slotId,
+          conflict: Boolean(cloudRes.conflict),
+          offline: Boolean(cloudRes.offline),
+        });
         if (cloudRes.conflict) {
           this.hud.showToast('Cloud conflict detected — open Account to resolve safely.');
           return;
@@ -940,9 +1002,10 @@ class KombiEmpireApp {
           `Saved ${slotId} · Day ${snapshot.clock.day} (${backend === 'indexeddb' ? 'IndexedDB' : 'Local Storage'})`
         );
       }
-    } catch {
+    } catch (err) {
       if (showFeedback) {
-        this.hud.showToast('Unable to save in this browser context');
+        const msg = err instanceof Error ? err.message : 'Unable to save in this browser context';
+        this.hud.showToast(msg);
       }
     }
   }
@@ -1527,7 +1590,46 @@ class KombiEmpireApp {
         this.engine.setPaused(false);
         this.forceHudUpdate();
       },
+      getGraphicsQuality: () => this.graphicsQuality,
+      setGraphicsQuality: (preset) => this.applyGraphicsQuality(preset),
+      getTelemetryConsent: () => this.telemetry.isConsentGranted(),
+      setTelemetryConsent: (granted) => this.telemetry.setConsent(granted),
+      getDiagnosticBundle: () => this.buildDiagnosticBundle(),
     };
+  }
+
+  private applyGraphicsQuality(preset: GraphicsQualityPreset): void {
+    this.graphicsQuality = preset;
+    saveGraphicsQualityPreset(preset);
+    this.threeScene.applyGraphicsQuality(preset);
+    this.drivingScene?.applyGraphicsQuality(preset, true);
+    this.telemetry.recordEvent('graphics_quality_changed', { preset });
+  }
+
+  private buildDiagnosticBundle() {
+    const s = this.engine.getSnapshot();
+    return this.telemetry.buildDiagnosticBundle({
+      graphicsPreset: this.graphicsQuality,
+      companyDay: s.clock.day,
+      fleetCount: s.fleet.length,
+      reputation: Math.round(s.company.reputation),
+      storyChapter: s.storyState.currentChapterNumber,
+      activeMode: this.drivingSession ? 'driving' : 'management',
+    });
+  }
+
+  private downloadDiagnosticJson(): void {
+    const bundle = this.buildDiagnosticBundle();
+    const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `kombi-empire-diagnostics-d${bundle.summary.companyDay ?? 1}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    this.hud.showToast('Downloaded anonymized diagnostic JSON snapshot.');
   }
 
   private enterDrivingMode(vehicleId?: string): boolean {
@@ -1555,6 +1657,7 @@ class KombiEmpireApp {
         window.innerWidth / Math.max(1, window.innerHeight)
       );
     }
+    this.drivingScene.applyGraphicsQuality(this.graphicsQuality, false);
     this.drivingScene.bindSession(this.drivingSession);
     this.drivingScene.setAspect(window.innerWidth, window.innerHeight);
 
@@ -1565,6 +1668,7 @@ class KombiEmpireApp {
     this.drivingHud.setVisible(true);
     this.drivingInput.setActive(true);
     this.audio.playEngineStart();
+    this.telemetry.recordEvent('mode_switched', { mode: 'driving', vehicleId: targetVehicle.id });
     return true;
   }
 
@@ -1574,10 +1678,12 @@ class KombiEmpireApp {
     this.audio.stopRainAmbience();
     this.drivingSession.dispose();
     this.drivingSession = null;
+    this.drivingScene?.releaseStreamedChunks();
     this.drivingTestInputOverride = null;
     this.drivingInput.setActive(false);
     this.drivingHud.setVisible(false);
     this.hud.setHidden(false);
+    this.telemetry.recordEvent('mode_switched', { mode: 'management' });
     this.forceHudUpdate();
     void this.saveGameToSlot('autosave', false);
   }
@@ -1759,6 +1865,7 @@ class KombiEmpireApp {
           tone: 'cash',
         });
         this.audio.playCoin();
+        this.telemetry.recordEvent('first_income', { day: snapshot.clock.day }, 'first_income');
       }
       this.lastVehicleRevById.set(v.id, v.revenueToday);
 

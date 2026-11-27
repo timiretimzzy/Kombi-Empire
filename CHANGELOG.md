@@ -3,6 +3,30 @@
 All notable changes to **Kombi Empire** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.9.0-rc.1] — `KE-BETA4`: Release Candidate, Real-World Validation & Closed Beta Hardening (`ADR-021`)
+
+### Added & Hardened
+- **Exhaustive 12-Chapter Campaign Branch & Continuity Audit (`docs/28_KE_BETA4_CAMPAIGN_DECISION_INVENTORY.md`, `tests/integration/keBeta4CampaignValidation.test.ts`, `storyEngine.ts`):**
+  - Inventoried and machine-verified all `12` chapters (`24` decision nodes, `68` choice branches, `0` duplicate IDs, `0` orphan flags) across `8` deterministic full-campaign playthrough archetypes (Community-First, Commercially Aggressive, Independent Operator with Ch.2 Tee Tab Settlement, HCOA-Aligned, Financially Conservative, Financially Reckless fallback test, Safety/Compliance-Focused, and Driving-Focused) plus `8` Save V12 round-trip campaign boundaries.
+  - Caught and fixed a genuine Chapter 12 continuity bug in `storyEngine.ts` where `secondaryDecisionPending` was gated by `!state.storyCompleted`, hiding Chapter 12's Epilogue (`evt_ch12_harare_epilogue`) whenever Ch.12 objectives were already satisfied before picking the Ending choice.
+- **Graphics Quality Profiles & Driving Memory Cleanup (`src/game/rendering/graphicsQuality.ts`, `harareThreeScene.ts`, `harareDrivingScene.ts`, `hud.ts`, `main.ts`):**
+  - Added persisted **`Low` / `Balanced` / `High`** Graphics Quality selector inside `Cashflow → Saves` scaling pixel ratio, shadow map enabled state, driving chunk streaming radius (`460m / 600m / 720m`), streetscape caps, fog range, and rain particle density while preserving Harare art direction (`+68%` driving FPS and `-60%` driving draw calls on `Low` preset in Desktop Chromium).
+  - Caught and fixed a post-driving memory retention issue via `HarareDrivingScene.releaseStreamedChunks()` on `exitDrivingMode()`, reducing post-driving Chromium JS heap growth by `-74%` (`+135.23 MB` → `+35.60 MB`).
+- **Privacy-Respectful Opt-In Beta Diagnostics & Structured Bug Reporting (`src/game/telemetry/betaTelemetry.ts`, `hud.ts`, `accountModal.ts`):**
+  - Added strictly opt-in (`OFF` by default) local gameplay diagnostics with rotating pseudonymous session IDs (`ke_sess_*`), PII/secret stripping, 250-event offline queue, 1-click JSON diagnostic export, and instant clear-on-opt-out — completely decoupled from authoritative simulation state.
+  - Upgraded the in-game Beta Feedback form with structured fields (*Category*, *What happened & what you were doing*, *Expected vs Actual*, *Reproducible?*, *Progress Lost?*, and opt-in *Anonymized Diagnostic Snapshot* checkbox) and fixed light-on-Warm-Ivory text contrast caught during visual QA.
+- **Backend Security, Privacy Erasure & Save Quota Hardening (`server/src/{config,app}.ts`, `server/src/db/*`, `cloudSyncClient.ts`, `storage.ts`):**
+  - Added `TRUST_PROXY` guard blocking `X-Forwarded-For` IP rate-limit spoofing by default, added rate limiting to `/api/auth/reset-password` and `/api/auth/verify-email`, tightened static serving path-traversal prefix checking with `path.sep`, added CSP/HSTS/X-Frame-Options headers, and fixed a real 24-hour session-rotation CSRF invalidation bug in `resolveAuth()`.
+  - Added password-confirmed, CSRF-protected `DELETE /api/auth/account` erasure endpoint (purging sessions, saves, history, and tokens while anonymizing submitted feedback) across `InMemoryDatabaseStore`, `PostgresDatabaseStore`, `CloudSyncClient`, and `AccountModal → Security`.
+  - Added graceful `QuotaExceededError` handling in `storage.ts` (pruning rolling backups once on retry and surfacing an actionable message when storage is full).
+- **Release Candidate Packaging & Closed Beta Kit (`package.json`, `scripts/generate_build_manifest.mjs`, `.env.example`, `docs/release/`):**
+  - Versioned release candidate `0.9.0-rc.1` emitting `dist/build-manifest.json` on every `npm run build` (`444` files, `35.94 MB`, `62` GLBs, `323` OSM road files).
+  - Published `.env.example`, `docs/release/KE-BETA4_RC1_RELEASE_PACKAGE.md`, and `docs/release/KE-BETA4_CLOSED_BETA_TESTER_GUIDE_AND_PLAYTEST_PROTOCOL.md`.
+
+### Verification (`docs/reports/KE-BETA4_RELEASE_CANDIDATE_REPORT.md`)
+- Verified `npm run build` (`0` errors), **49 pure-TS domain files · 0 leaks**, **`11/11` `keBeta4CampaignValidation`**, **`3/3` `keBeta4SaveCloudSecurity`**, **`4/4` `accountCloudSecurity`**, **`4/4` `metropolitanScalability`**, and **`12/12` cross-browser Playwright QA tests PASS** across Chromium, Firefox, and Mobile Viewport Chrome (`68–114` steady Management Mode DC `< 120`, `0` console/page errors, `6` inspected screenshots).
+- **Status:** `ACCEPTED WITH CONDITIONS` — public deployment to `https://timire.co.zw/kombi-empire` remains **ON HOLD** pending staging PostgreSQL verification, physical Android hardware pass, and Product Owner release sign-off.
+
 ## [Unreleased]
 
 ### Added & Verified — `KE-BETA3`: Complete 12-Chapter Campaign, Conduct-Driven Reputation & Blender 4.5 Visual Transformation (`ADR-020`)

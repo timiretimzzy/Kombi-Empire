@@ -591,4 +591,25 @@ export class PostgresDatabaseStore implements DatabaseStore {
       createdAt: new Date(String(r.created_at)),
     }));
   }
+
+  async deleteUserAndData(userId: string): Promise<boolean> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('UPDATE beta_feedback SET user_id = NULL WHERE user_id = $1', [userId]);
+      await client.query('DELETE FROM game_save_history WHERE owner_id = $1', [userId]);
+      await client.query('DELETE FROM game_saves WHERE owner_id = $1', [userId]);
+      await client.query('DELETE FROM email_verification_tokens WHERE user_id = $1', [userId]);
+      await client.query('DELETE FROM password_reset_tokens WHERE user_id = $1', [userId]);
+      await client.query('DELETE FROM user_sessions WHERE user_id = $1', [userId]);
+      const del = await client.query('DELETE FROM users WHERE id = $1', [userId]);
+      await client.query('COMMIT');
+      return (del.rowCount ?? 0) > 0;
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
 }

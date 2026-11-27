@@ -21,6 +21,11 @@ import {
 } from '../selection/raycastSelector';
 import { RouteOverlay3D } from '../selection/routeOverlay3d';
 import {
+  getGraphicsQualityConfig,
+  loadGraphicsQualityPreset,
+  type GraphicsQualityPreset,
+} from '../../graphicsQuality';
+import {
   assembleModularKombi3D,
   computeKombiConfigSignature,
   type AssembledKombi3D,
@@ -62,20 +67,22 @@ export class HarareThreeScene {
   private lastFrameRanShadowPass = false;
   private lastSteadyDrawCalls = 0;
   private lastShadowPassDrawCalls = 0;
+  private graphicsQuality: GraphicsQualityPreset = loadGraphicsQualityPreset();
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
+    const gfx = getGraphicsQualityConfig(this.graphicsQuality);
     this.renderer = new THREE.WebGLRenderer({
       canvas,
       antialias: true,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, gfx.maxPixelRatio));
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
-    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.enabled = gfx.shadowsEnabled;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
-    this.renderer.shadowMap.needsUpdate = true;
+    this.renderer.shadowMap.needsUpdate = gfx.shadowsEnabled;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -234,8 +241,22 @@ export class HarareThreeScene {
     }
   }
 
+  public getGraphicsQuality(): GraphicsQualityPreset {
+    return this.graphicsQuality;
+  }
+
+  public applyGraphicsQuality(preset: GraphicsQualityPreset): void {
+    this.graphicsQuality = preset;
+    const gfx = getGraphicsQualityConfig(preset);
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, gfx.maxPixelRatio));
+    this.renderer.setSize(window.innerWidth, window.innerHeight, false);
+    this.renderer.shadowMap.enabled = gfx.shadowsEnabled;
+    this.renderer.shadowMap.needsUpdate = gfx.shadowsEnabled;
+  }
+
   public resize(width: number, height: number): void {
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+    const gfx = getGraphicsQualityConfig(this.graphicsQuality);
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, gfx.maxPixelRatio));
     this.renderer.setSize(width, height, false);
     this.cameraController.setViewport(width, height);
   }

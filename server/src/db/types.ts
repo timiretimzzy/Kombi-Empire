@@ -137,6 +137,7 @@ export interface DatabaseStore {
   updateUserLastLogin(userId: string, at: Date): Promise<void>;
   updateUserPassword(userId: string, passwordHash: string): Promise<void>;
   markEmailVerified(userId: string): Promise<void>;
+  deleteUserAndData(userId: string): Promise<boolean>;
 
   // Sessions
   createSession(input: {
