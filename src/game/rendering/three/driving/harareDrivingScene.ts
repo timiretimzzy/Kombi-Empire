@@ -4,14 +4,20 @@ import type { HarareDrivingSession } from '../../../driving/drivingSession';
 import type { CivilianVehicleKind } from '../../../driving/openWorldTraffic';
 import type { SimulationSnapshot } from '../../../simulation/engine';
 import {
+  clipPolylineToRect,
+  computeWorldLockedTerrainUvOffset,
   getHarareNodesInRect,
   getHararePotholesInRect,
   getHarareRoadSegmentsInRect,
   getNeededHarareSectorDescriptors,
+  getRequiredRoadChunkCoords,
+  getRoadSurfaceElevation,
   gpsToHarareMeters,
   HARARE_OPEN_WORLD,
   hydrateHarareOsmManifest,
   ingestHarareOsmSector,
+  MIN_ROAD_CHUNK_RADIUS_METERS,
+  trimPolylineEndpoints,
   type OpenWorldRoadSegment,
   type RawOsmManifest,
   type RawOsmSectorFile,
@@ -249,6 +255,8 @@ export class HarareDrivingScene {
   private fogFarScale = 0.9;
   private shadowRefreshStride = 3;
   private frameCounter = 0;
+  private lastGroundSnapX = Number.NaN;
+  private lastGroundSnapZ = Number.NaN;
 
   constructor(
     assets: LoadedAssetBundle,
@@ -264,7 +272,9 @@ export class HarareDrivingScene {
       this.scene.environmentIntensity = 0.6;
     }
 
-    this.camera = new THREE.PerspectiveCamera(58, aspect, 0.2, 820);
+    // Raised near plane (0.55 Chase / 0.30 Cockpit) increases 24-bit depth resolution ~2.8x vs 0.2..820
+    // while keeping 760 m sky dome cleanly inside far=800 m even in far_chase!
+    this.camera = new THREE.PerspectiveCamera(58, aspect, 0.55, 800);
 
     // Highveld Harare sun + sky hemisphere lighting
     this.hemiLight = new THREE.HemisphereLight('#DCEBFF', '#6F6852', 0.94);
@@ -285,8 +295,8 @@ export class HarareDrivingScene {
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
-    // Shared Lambert road & terrain materials (receives sun, hemi, fog & kombi shadows at 1/4 PBR fragment cost!)
-    // Use bright neutral multiplier on pre-darkened asphaltTex so Harare tarmac renders crisp charcoal-grey!
+    // Shared Lambert road & terrain materials with strictly opposing polygonOffset tiers so road
+    // markings NEVER Z-fight, shimmer, or appear to slide across asphalt at any camera angle!
     const asphaltTex = this.assets.textures.asphalt.clone();
     asphaltTex.needsUpdate = true;
     asphaltTex.wrapS = THREE.RepeatWrapping;
@@ -294,6 +304,9 @@ export class HarareDrivingScene {
     this.asphaltMat = new THREE.MeshLambertMaterial({
       color: '#C6CBD2',
       map: asphaltTex,
+      polygonOffset: true,
+      polygonOffsetFactor: 2,
+      polygonOffsetUnits: 2,
     });
 
     const dirtTex = this.assets.textures.marketEarth.clone();
@@ -303,6 +316,9 @@ export class HarareDrivingScene {
     this.unpavedMat = new THREE.MeshLambertMaterial({
       color: '#D59C72', // Authentic Zimbabwean Mashonaland red earth road
       map: dirtTex,
+      polygonOffset: true,
+      polygonOffsetFactor: 3,
+      polygonOffsetUnits: 3,
     });
 
     const paverTex = this.assets.textures.sidewalk.clone();
@@ -317,22 +333,43 @@ export class HarareDrivingScene {
     this.lotPadMat = new THREE.MeshLambertMaterial({
       color: '#9B968B',
       map: paverTex,
+      polygonOffset: true,
+      polygonOffsetFactor: 4,
+      polygonOffsetUnits: 4,
     });
 
-    this.yellowLineMat = new THREE.MeshLambertMaterial({ color: '#E8A832' });
-    this.whiteLineMat = new THREE.MeshLambertMaterial({ color: '#EAE7DE' });
+    this.yellowLineMat = new THREE.MeshLambertMaterial({
+      color: '#E8A832',
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    this.whiteLineMat = new THREE.MeshLambertMaterial({
+      color: '#EAE7DE',
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3,
+    });
     this.islandMat = new THREE.MeshLambertMaterial({ color: '#5D7D48' });
-    this.potholeMat = new THREE.MeshLambertMaterial({ color: '#24272B' });
+    this.potholeMat = new THREE.MeshLambertMaterial({
+      color: '#24272B',
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    });
 
     // Procedural Highveld Zimbabwean grass + Mashonaland red-earth terrain texture (no flat green plane!)
     this.groundTex = createHighveldTerrainTexture();
     const groundGeo = new THREE.PlaneGeometry(2400, 2400);
     const groundMat = new THREE.MeshLambertMaterial({
       map: this.groundTex,
+      polygonOffset: true,
+      polygonOffsetFactor: 5,
+      polygonOffsetUnits: 5,
     });
     this.groundMesh = new THREE.Mesh(groundGeo, groundMat);
     this.groundMesh.rotation.x = -Math.PI / 2;
-    this.groundMesh.position.y = -0.09;
+    this.groundMesh.position.y = -0.11;
     this.groundMesh.receiveShadow = false;
     this.scene.add(this.groundMesh);
 
@@ -375,9 +412,12 @@ export class HarareDrivingScene {
     this.navRibbonMat = new THREE.MeshBasicMaterial({
       color: '#F59E0B',
       transparent: true,
-      opacity: 0.52,
+      opacity: 0.42,
       side: THREE.DoubleSide,
       depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
     });
 
     // Hero vehicle pivot + zero-FBO grounded contact shadow + zero-recompile headlight beam + RHD Cockpit!
@@ -624,12 +664,17 @@ export class HarareDrivingScene {
       }
     }
 
-    // Keep infinite highveld ground centered beneath the player's kombi
-    this.groundMesh.position.set(
-      Math.round(phys.x / 200) * 200,
-      -0.09,
-      Math.round(phys.z / 200) * 200
-    );
+    // Keep infinite highveld ground centered beneath the player's kombi AND lock its UVs
+    // strictly to the snapped mesh origin so terrain textures stay 100% world-stationary!
+    const groundSnapX = Math.round(phys.x / 200) * 200;
+    const groundSnapZ = Math.round(phys.z / 200) * 200;
+    if (groundSnapX !== this.lastGroundSnapX || groundSnapZ !== this.lastGroundSnapZ) {
+      this.lastGroundSnapX = groundSnapX;
+      this.lastGroundSnapZ = groundSnapZ;
+      this.groundMesh.position.set(groundSnapX, -0.11, groundSnapZ);
+      const uvOffset = computeWorldLockedTerrainUvOffset(groundSnapX, groundSnapZ, 2400 / 85);
+      this.groundTex.offset.set(uvOffset.u, uvOffset.v);
+    }
 
     // 1. Sync player's real Toyota HiAce transform + suspension + animated cockpit steering wheel
     this.heroPivot.position.set(phys.x, Math.max(0, phys.chassisBounceY), phys.z);
@@ -668,9 +713,7 @@ export class HarareDrivingScene {
       }
     }
 
-    // 2. Keep terrain UVs world-locked, sky dome centered, and sun shadow frustum centered on kombi
-    const tileMeters = 2400 / 85;
-    this.groundTex.offset.set(phys.x / tileMeters, -phys.z / tileMeters);
+    // 2. Keep sky dome centered and sun shadow frustum centered on kombi
     this.skyDomeMesh.position.set(phys.x, 0, phys.z);
     this.sunLight.target.position.set(phys.x, 0, phys.z);
     this.updateSkyAndWeather(snapshot, phys.x, phys.z, dtSeconds);
@@ -712,9 +755,9 @@ export class HarareDrivingScene {
 
     // Limit ribbon to nearest 260 points along path for super-lightweight rendering
     const clipped = pts.length > 260 ? pts.slice(0, 260) : pts;
-    const geo = createRibbonGeometry(clipped, -0.45, 0.45, 0.085, 0.2);
+    const geo = createRibbonGeometry(clipped, -0.34, 0.34, 0.102, 0.2);
     this.navRibbonMesh = new THREE.Mesh(geo, this.navRibbonMat);
-    this.navRibbonMesh.renderOrder = 2;
+    this.navRibbonMesh.renderOrder = 4;
     this.scene.add(this.navRibbonMesh);
   }
 
@@ -745,11 +788,12 @@ export class HarareDrivingScene {
     });
     const inst = new THREE.InstancedMesh(ringGeo, ringMat, visiblePois.length);
     inst.frustumCulled = false;
+    inst.renderOrder = 3;
     const dummy = new THREE.Object3D();
     const col = new THREE.Color();
     for (let i = 0; i < visiblePois.length; i += 1) {
       const poi = visiblePois[i];
-      dummy.position.set(poi.x, 0.09, poi.z);
+      dummy.position.set(poi.x, 0.092, poi.z);
       dummy.updateMatrix();
       inst.setMatrixAt(i, dummy.matrix);
       col.set(
@@ -780,6 +824,13 @@ export class HarareDrivingScene {
     const targetPos = this.camTargetPos;
     const targetLook = this.camTargetLook;
     const prevFov = this.camera.fov;
+    const prevNear = this.camera.near;
+    // Cockpit nearest A-pillar is 0.44 m and tilted steering wheel rim is 0.453 m ahead of cam (z=0.88),
+    // so near=0.30 gives a >=0.14 m anti-clipping margin in Cockpit while Chase uses 0.55 for 2.8x depth precision!
+    const desiredNear = this.cameraMode === 'cockpit' ? 0.30 : 0.55;
+    if (Math.abs(this.camera.near - desiredNear) > 0.005) {
+      this.camera.near = desiredNear;
+    }
 
     if (this.cameraMode === 'chase') {
       const dist = 8.4 + Math.min(2.2, phys.speedMs * 0.09);
@@ -808,7 +859,7 @@ export class HarareDrivingScene {
       );
       this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 68, Math.min(1, dtSeconds * 6));
     }
-    if (Math.abs(this.camera.fov - prevFov) > 0.015) {
+    if (Math.abs(this.camera.fov - prevFov) > 0.015 || Math.abs(this.camera.near - prevNear) > 0.005) {
       this.camera.updateProjectionMatrix();
     }
 
@@ -1001,43 +1052,38 @@ export class HarareDrivingScene {
   private updateActiveChunks(px: number, pz: number): void {
     const centerCx = Math.floor(px / CHUNK_SIZE);
     const centerCz = Math.floor(pz / CHUNK_SIZE);
-    const cellRadius = Math.ceil(this.chunkActiveRadius / CHUNK_SIZE);
+    // Guarantee road chunks always cover >= 420 m (exceeding the 280 m minimap radius and
+    // its 396 m square corners) across Low, Balanced, and High presets WITHOUT altering
+    // Low/Balanced building & prop visibility budgets in graphicsQuality.ts!
+    const roadChunkRadius = Math.max(MIN_ROAD_CHUNK_RADIUS_METERS, this.chunkActiveRadius);
+    const requiredCoords = getRequiredRoadChunkCoords(px, pz, CHUNK_SIZE, roadChunkRadius);
     const neededKeys = new Set<string>();
     const curVersion = HARARE_OPEN_WORLD.dataVersion;
 
     // On initial spawn/district jump (0 active chunks), hydrate immediate surround cleanly;
     // during continuous driving, cap to 1 chunk build/frame to eliminate 1% low frame spikes!
     const isColdHydrate = this.activeChunks.size === 0;
-    const maxBuildsThisFrame = isColdHydrate ? 6 : 1;
+    const maxBuildsThisFrame = isColdHydrate ? 9 : 1;
     let buildsThisFrame = 0;
     let chunkSetChanged = false;
 
-    for (let dx = -cellRadius; dx <= cellRadius; dx += 1) {
-      for (let dz = -cellRadius; dz <= cellRadius; dz += 1) {
-        const cx = centerCx + dx;
-        const cz = centerCz + dz;
-        const chunkCenterX = (cx + 0.5) * CHUNK_SIZE;
-        const chunkCenterZ = (cz + 0.5) * CHUNK_SIZE;
-        if (Math.hypot(chunkCenterX - px, chunkCenterZ - pz) > this.chunkActiveRadius + CHUNK_SIZE * 0.55) {
-          continue;
-        }
-        const key = `${cx},${cz}`;
-        neededKeys.add(key);
+    for (const coord of requiredCoords) {
+      const { cx, cz, key } = coord;
+      neededKeys.add(key);
 
-        const existing = this.activeChunks.get(key);
-        if (!existing || existing.builtDataVersion !== curVersion) {
-          const isPlayerCell = dx === 0 && dz === 0;
-          if (buildsThisFrame >= maxBuildsThisFrame && !isPlayerCell) continue;
-          if (existing) {
-            this.disposeChunk(existing);
-            this.activeChunks.delete(key);
-          }
-          const built = this.buildWorldChunk(cx, cz, curVersion);
-          this.activeChunks.set(key, built);
-          this.chunkRoot.add(built.group);
-          buildsThisFrame += 1;
-          chunkSetChanged = true;
+      const existing = this.activeChunks.get(key);
+      if (!existing || existing.builtDataVersion !== curVersion) {
+        const isPlayerCell = cx === centerCx && cz === centerCz;
+        if (buildsThisFrame >= maxBuildsThisFrame && !isPlayerCell) continue;
+        if (existing) {
+          this.disposeChunk(existing);
+          this.activeChunks.delete(key);
         }
+        const built = this.buildWorldChunk(cx, cz, curVersion);
+        this.activeChunks.set(key, built);
+        this.chunkRoot.add(built.group);
+        buildsThisFrame += 1;
+        chunkSetChanged = true;
       }
     }
 
@@ -1118,12 +1164,9 @@ export class HarareDrivingScene {
     const disposables: THREE.BufferGeometry[] = [];
     const placements: InstancedPlacement[] = [];
 
-    // Fetch all real OSM road segments intersecting this chunk (with 25 m overlap for smooth joins)
-    const segs = getHarareRoadSegmentsInRect(minX - 25, maxX + 25, minZ - 25, maxZ + 25);
-    const ownedSegs = segs.filter((s) => {
-      const mid = s.points[Math.floor(s.points.length / 2)];
-      return mid.x >= minX && mid.x < maxX && mid.z >= minZ && mid.z < maxZ;
-    });
+    // Fetch all real OSM road segments intersecting this chunk (with 35 m clearance buffer for building setbacks)
+    const segs = getHarareRoadSegmentsInRect(minX - 35, maxX + 35, minZ - 35, maxZ + 35);
+    const chunkRoadSegs: OpenWorldRoadSegment[] = [];
 
     const asphaltGeos: THREE.BufferGeometry[] = [];
     const unpavedGeos: THREE.BufferGeometry[] = [];
@@ -1133,7 +1176,14 @@ export class HarareDrivingScene {
     const islandGeos: THREE.BufferGeometry[] = [];
     const potholeGeos: THREE.BufferGeometry[] = [];
 
-    for (const seg of ownedSegs) {
+    for (const seg of segs) {
+      // Clip every road polyline cleanly to [minX, maxX] × [minZ, maxZ] with half-open max-edge
+      // ownership so long highways (up to 6.9 km / 1.2 km vertex spans) render seamlessly across
+      // every chunk boundary with ZERO missing segments, ZERO self-Z-fighting, and tight chunk bounds!
+      const clippedPieces = clipPolylineToRect(seg.points, minX, maxX, minZ, maxZ);
+      if (clippedPieces.length === 0) continue;
+      chunkRoadSegs.push(seg);
+
       const halfW = seg.widthMeters * 0.5;
       const isUnpaved =
         seg.surfaceType === 'unpaved' ||
@@ -1141,53 +1191,110 @@ export class HarareDrivingScene {
         seg.surfaceType === 'gravel' ||
         seg.surfaceType === 'earth';
 
-      if (isUnpaved) {
-        unpavedGeos.push(createRibbonGeometry(seg.points, -halfW, halfW, 0.015, 0.14));
-      } else {
-        asphaltGeos.push(createRibbonGeometry(seg.points, -halfW, halfW, 0.02, 0.12));
+      // Strictly monotonic road-class Y-tiering (motorway > trunk > primary > secondary > tertiary
+      // > residential > service > unpaved > sunken intersection disc) eliminates coplanar Z-fighting!
+      const roadY = getRoadSurfaceElevation(seg.osmHighway, seg.roadClass, seg.surfaceType, seg.points);
+
+      for (const piece of clippedPieces) {
+        if (isUnpaved) {
+          unpavedGeos.push(
+            createRibbonGeometry(piece.points, -halfW, halfW, roadY, 0.14, piece.startArcMeters)
+          );
+        } else {
+          asphaltGeos.push(
+            createRibbonGeometry(piece.points, -halfW, halfW, roadY, 0.12, piece.startArcMeters)
+          );
+        }
+
+        // Raised concrete kerbs/sidewalks on CBD, primary, secondary & busy suburban streets
+        if (
+          !isUnpaved &&
+          (seg.roadClass === 'cbd_avenue' || seg.roadClass === 'arterial' || seg.roadClass === 'highway')
+        ) {
+          const swWidth = seg.roadClass === 'cbd_avenue' ? 2.8 : 1.8;
+          sidewalkGeos.push(
+            createRibbonGeometry(piece.points, -halfW - swWidth, -halfW - 0.04, 0.115, 0.25, piece.startArcMeters)
+          );
+          sidewalkGeos.push(
+            createRibbonGeometry(piece.points, halfW + 0.04, halfW + swWidth, 0.115, 0.25, piece.startArcMeters)
+          );
+        }
       }
 
-      // Raised concrete kerbs/sidewalks on CBD, primary, secondary & busy suburban streets
-      if (!isUnpaved && (seg.roadClass === 'cbd_avenue' || seg.roadClass === 'arterial' || seg.roadClass === 'highway')) {
-        const swWidth = seg.roadClass === 'cbd_avenue' ? 2.8 : 1.8;
-        sidewalkGeos.push(createRibbonGeometry(seg.points, -halfW - swWidth, -halfW - 0.04, 0.11, 0.25));
-        sidewalkGeos.push(createRibbonGeometry(seg.points, halfW + 0.04, halfW + swWidth, 0.11, 0.25));
+      // Compute exact polyline length from vertices so endpoint trims & dash cycles never drift
+      let totalPolylineLen = 0;
+      for (let i = 1; i < seg.points.length; i += 1) {
+        totalPolylineLen += Math.hypot(
+          seg.points[i].x - seg.points[i - 1].x,
+          seg.points[i].z - seg.points[i - 1].z
+        );
       }
 
-      // Yellow edge lines on highways, arterials & CBD avenues
-      if (!isUnpaved && seg.widthMeters >= 8.2) {
-        yellowLineGeos.push(createRibbonGeometry(seg.points, -halfW + 0.24, -halfW + 0.4, 0.044, 1));
-        yellowLineGeos.push(createRibbonGeometry(seg.points, halfW - 0.4, halfW - 0.24, 0.044, 1));
+      // Yellow edge lines trimmed cleanly back from junction endpoints on the FULL polyline BEFORE
+      // chunk clipping so lines stop cleanly at intersections AND never falsely trim at chunk seams!
+      if (!isUnpaved && seg.widthMeters >= 8.2 && totalPolylineLen >= 10) {
+        const trimDist = Math.min(Math.max(3.6, halfW * 0.85), totalPolylineLen * 0.24);
+        const trimmedPts = trimPolylineEndpoints(seg.points, trimDist);
+        if (trimmedPts.length >= 2) {
+          const yellowPieces = clipPolylineToRect(trimmedPts, minX, maxX, minZ, maxZ);
+          const yellowY = roadY + 0.018;
+          for (const yp of yellowPieces) {
+            yellowLineGeos.push(createRibbonGeometry(yp.points, -halfW + 0.24, -halfW + 0.42, yellowY, 1));
+            yellowLineGeos.push(createRibbonGeometry(yp.points, halfW - 0.42, halfW - 0.24, yellowY, 1));
+          }
+        }
       }
 
-      // White dashed centerlines (two-way roads) OR crisp one-way chevrons (OSM oneway=yes!)
-      if (!isUnpaved && seg.widthMeters >= 7.0) {
-        for (let i = 0; i < seg.points.length - 1; i += 1) {
-          const a = seg.points[i];
-          const b = seg.points[i + 1];
-          const segLen = Math.hypot(b.x - a.x, b.z - a.z);
-          if (segLen < 4.5) continue;
-          const dashCycle = seg.oneway ? 18.0 : 9.5;
-          const count = Math.min(28, Math.max(1, Math.floor(segLen / dashCycle)));
-          for (let k = 0; k < count; k += 1) {
-            const t0 = (k * dashCycle + 1.5) / segLen;
-            const t1 = Math.min(1, (k * dashCycle + (seg.oneway ? 4.2 : 5.2)) / segLen);
-            if (t0 >= 0.92) continue;
-            const p0 = { x: a.x + (b.x - a.x) * t0, z: a.z + (b.z - a.z) * t0 };
-            const p1 = { x: a.x + (b.x - a.x) * t1, z: a.z + (b.z - a.z) * t1 };
-            whiteLineGeos.push(createRibbonGeometry([p0, p1], -0.09, 0.09, 0.048, 1));
+      // Continuous world-arc-length white lane dashes trimmed away from junctions — zero per-vertex
+      // phase restarts and seamless phase continuity across chunk boundaries!
+      if (!isUnpaved && seg.widthMeters >= 7.0 && totalPolylineLen >= 12) {
+        const whiteY = roadY + 0.023;
+        const dashCycle = seg.oneway ? 16.0 : 10.5;
+        const dashLen = seg.oneway ? 4.0 : 4.6;
+        const endClear = Math.min(Math.max(4.0, halfW * 0.9), totalPolylineLen * 0.24);
+        const maxArc = totalPolylineLen - endClear;
+
+        for (const piece of clippedPieces) {
+          let edgeArc0 = piece.startArcMeters;
+          for (let i = 0; i < piece.points.length - 1; i += 1) {
+            const a = piece.points[i];
+            const b = piece.points[i + 1];
+            const edgeLen = Math.hypot(b.x - a.x, b.z - a.z);
+            if (edgeLen < 0.2) continue;
+            const edgeArc1 = edgeArc0 + edgeLen;
+
+            const validArc0 = Math.max(edgeArc0, endClear);
+            const validArc1 = Math.min(edgeArc1, maxArc);
+            if (validArc1 > validArc0 + 0.8) {
+              let k = Math.max(0, Math.floor((validArc0 - endClear) / dashCycle));
+              while (endClear + k * dashCycle < validArc1) {
+                const dashStart = endClear + k * dashCycle;
+                const d0 = Math.max(validArc0, dashStart);
+                const d1 = Math.min(validArc1, dashStart + dashLen);
+                if (d1 - d0 >= 0.8) {
+                  const t0 = (d0 - edgeArc0) / edgeLen;
+                  const t1 = (d1 - edgeArc0) / edgeLen;
+                  const p0 = { x: a.x + (b.x - a.x) * t0, z: a.z + (b.z - a.z) * t0 };
+                  const p1 = { x: a.x + (b.x - a.x) * t1, z: a.z + (b.z - a.z) * t1 };
+                  whiteLineGeos.push(createRibbonGeometry([p0, p1], -0.09, 0.09, whiteY, 1));
+                }
+                k += 1;
+              }
+            }
+            edgeArc0 = edgeArc1;
           }
         }
       }
     }
 
-    // Intersection discs, roundabouts & signalized traffic robots
+    // Sunken intersection & roundabout filler discs (top at y=+0.010, strictly below all roads
+    // 0.012..0.039 so they seal miter corners underneath without EVER cutting through tarmac/markings!)
     const nodes = getHarareNodesInRect(minX, maxX, minZ, maxZ);
     let placedRobots = 0;
     for (const node of nodes) {
       if (node.isRoundabout) {
         const outerR = (node.roundaboutRadius ?? 14) + 6.5;
-        const disc = new THREE.CylinderGeometry(outerR, outerR, 0.055, 18);
+        const disc = new THREE.CylinderGeometry(outerR, outerR, 0.020, 18);
         disc.translate(node.x, 0.0, node.z);
         asphaltGeos.push(disc);
         const innerR = Math.max(4.5, (node.roundaboutRadius ?? 14) - 4.8);
@@ -1196,7 +1303,7 @@ export class HarareDrivingScene {
         islandGeos.push(kerb);
         placements.push({ assetKey: 'propJacarandaTree', x: node.x, z: node.z, rotY: 0, scale: 1.3 });
       } else if (node.hasTrafficRobot && placedRobots < 10) {
-        const disc = new THREE.CylinderGeometry(7.2, 7.2, 0.05, 14);
+        const disc = new THREE.CylinderGeometry(7.2, 7.2, 0.020, 14);
         disc.translate(node.x, 0.0, node.z);
         asphaltGeos.push(disc);
         placements.push({ assetKey: 'propTrafficLight', x: node.x - 7.4, z: node.z - 7.4, rotY: 0, scale: 1.0, isSmallProp: true });
@@ -1205,15 +1312,25 @@ export class HarareDrivingScene {
       }
     }
 
-    // 3D Harare potholes in this chunk
+    // Flush 3D Harare potholes matched to their parent road's exact Y tier (top at roadY + 0.006,
+    // strictly flush and 12 mm BELOW yellow edge lines so potholes NEVER poke through road markings!)
     const potholes = getHararePotholesInRect(minX, maxX, minZ, maxZ);
     for (const p of potholes) {
-      const hole = new THREE.CylinderGeometry(p.radius * 0.72, p.radius, 0.04, 9);
-      hole.translate(p.x, 0.038, p.z);
+      const parentSeg = HARARE_OPEN_WORLD.segmentsById.get(p.segmentId);
+      const baseRoadY = parentSeg
+        ? getRoadSurfaceElevation(parentSeg.osmHighway, parentSeg.roadClass, parentSeg.surfaceType, parentSeg.points)
+        : 0.026;
+      const hole = new THREE.CylinderGeometry(p.radius * 0.72, p.radius, 0.008, 9);
+      hole.translate(p.x, baseRoadY + 0.002, p.z);
       potholeGeos.push(hole);
     }
 
-    const addMerged = (geos: THREE.BufferGeometry[], mat: THREE.Material, receiveShadow = true) => {
+    const addMerged = (
+      geos: THREE.BufferGeometry[],
+      mat: THREE.Material,
+      receiveShadow = true,
+      renderOrder = 0
+    ) => {
       if (geos.length === 0) return;
       const normalized = geos.map((g) => (g.index ? g.toNonIndexed() : g));
       for (const g of normalized) {
@@ -1225,19 +1342,21 @@ export class HarareDrivingScene {
       const merged = mergeGeometries(normalized, false);
       for (const g of normalized) g.dispose();
       if (!merged) return;
+      merged.computeBoundingSphere();
       disposables.push(merged);
       const mesh = new THREE.Mesh(merged, mat);
       mesh.receiveShadow = receiveShadow;
+      if (renderOrder > 0) mesh.renderOrder = renderOrder;
       group.add(mesh);
     };
 
-    addMerged(asphaltGeos, this.asphaltMat, true);
-    addMerged(unpavedGeos, this.unpavedMat, true);
-    addMerged(sidewalkGeos, this.sidewalkMat, false);
-    addMerged(yellowLineGeos, this.yellowLineMat, false);
-    addMerged(whiteLineGeos, this.whiteLineMat, false);
-    addMerged(islandGeos, this.islandMat, false);
-    addMerged(potholeGeos, this.potholeMat, false);
+    addMerged(asphaltGeos, this.asphaltMat, true, 0);
+    addMerged(unpavedGeos, this.unpavedMat, true, 0);
+    addMerged(sidewalkGeos, this.sidewalkMat, false, 0);
+    addMerged(yellowLineGeos, this.yellowLineMat, false, 1);
+    addMerged(whiteLineGeos, this.whiteLineMat, false, 2);
+    addMerged(islandGeos, this.islandMat, false, 0);
+    addMerged(potholeGeos, this.potholeMat, false, 1);
 
     const lotPadGeos: THREE.BufferGeometry[] = [];
     const addUrbanLotPad = (lx: number, lz: number, w: number, d: number, rotY: number) => {
@@ -1279,7 +1398,7 @@ export class HarareDrivingScene {
     const placedBuildingCoords: { x: number; z: number }[] = [];
 
     // Prioritize arterials first, then residential streets so main corridors always look rich
-    const sortedSegs = [...ownedSegs].sort((a, b) => b.widthMeters - a.widthMeters);
+    const sortedSegs = [...chunkRoadSegs].sort((a, b) => b.widthMeters - a.widthMeters);
 
     for (const seg of sortedSegs) {
       if (buildingsPlaced >= this.maxBuildingsPerChunk && propsPlaced >= this.maxPropsPerChunk) break;
@@ -1531,10 +1650,13 @@ function createVehicleContactShadowMesh(): THREE.Mesh {
     map: tex,
     transparent: true,
     depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -3,
   });
   const mesh = new THREE.Mesh(geo, mat);
-  mesh.position.set(0, 0.055, 0);
-  mesh.renderOrder = 1;
+  mesh.position.set(0, 0.068, 0);
+  mesh.renderOrder = 2;
   return mesh;
 }
 
@@ -1571,8 +1693,8 @@ function createHeadlightBeamMesh(): THREE.Mesh {
     blending: THREE.AdditiveBlending,
   });
   const mesh = new THREE.Mesh(geo, mat);
-  mesh.position.set(0, 0.08, 19.5);
-  mesh.renderOrder = 2;
+  mesh.position.set(0, 0.085, 19.5);
+  mesh.renderOrder = 3;
   return mesh;
 }
 
@@ -1796,14 +1918,15 @@ function createRibbonGeometry(
   offsetLeft: number,
   offsetRight: number,
   y: number,
-  uvScale: number
+  uvScale: number,
+  initialVDist = 0
 ): THREE.BufferGeometry {
   const positions: number[] = [];
   const normals: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
 
-  let vDist = 0;
+  let vDist = initialVDist;
   for (let i = 0; i < pts.length; i += 1) {
     const p = pts[i];
     const prev = pts[Math.max(0, i - 1)];
