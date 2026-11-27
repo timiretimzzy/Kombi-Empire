@@ -1,13 +1,13 @@
 {
   "name": "kombi-empire",
-  "version": "0.9.0-rc.1",
+  "version": "0.9.0-rc.2",
   "private": true,
   "description": "Browser-first 2.5D isometric African transport tycoon simulation set in Harare, Zimbabwe.",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.server.json --noEmit",
-    "build": "tsc --noEmit && vite build && node scripts/generate_build_manifest.mjs && tsc -p tsconfig.server.json",
+    "build": "tsc --noEmit && vite build && tsc -p tsconfig.server.json && node scripts/generate_build_manifest.mjs",
     "build:server": "tsc -p tsconfig.server.json",
     "start:server": "node dist-server/index.js",
     "preview": "vite preview --port 4173",

@@ -16,7 +16,10 @@ export interface GraphicsQualityConfig {
   maxPixelRatio: number;
   shadowsEnabled: boolean;
   shadowMapSize: 512 | 1024;
+  drivingShadowRefreshStride: number; // 0 = off, N = refresh every Nth frame
   drivingChunkRadius: number;
+  drivingBuildingRadius: number;
+  drivingSmallPropRadius: number;
   drivingBuildingsPerChunk: number;
   drivingPropsPerChunk: number;
   rainParticleCount: number;
@@ -27,37 +30,46 @@ export const GRAPHICS_QUALITY_PRESETS: Record<GraphicsQualityPreset, GraphicsQua
   low: {
     id: 'low',
     label: 'Low (Battery & Mobile)',
-    description: '1.0x resolution, shadows off, compact driving stream radius for mid/low-tier phones.',
-    maxPixelRatio: 1.0,
+    description: '0.78x scale, grounded contact shadows, frustum-culled GPU instancing for mobile & integrated GPUs.',
+    maxPixelRatio: 0.78,
     shadowsEnabled: false,
     shadowMapSize: 512,
-    drivingChunkRadius: 460,
-    drivingBuildingsPerChunk: 28,
+    drivingShadowRefreshStride: 0,
+    drivingChunkRadius: 300,
+    drivingBuildingRadius: 250,
+    drivingSmallPropRadius: 135,
+    drivingBuildingsPerChunk: 30,
     drivingPropsPerChunk: 18,
-    rainParticleCount: 300,
-    fogFarScale: 0.78,
+    rainParticleCount: 240,
+    fogFarScale: 0.56,
   },
   balanced: {
     id: 'balanced',
     label: 'Balanced (Recommended)',
-    description: '1.35x resolution, soft shadows, smooth 600 m driving horizon for laptops & modern phones.',
-    maxPixelRatio: 1.35,
+    description: 'Crisp resolution, grounded contact shadows in Driving Mode, frustum-culled 340 m Harare skyline.',
+    maxPixelRatio: 0.92,
     shadowsEnabled: true,
-    shadowMapSize: 1024,
-    drivingChunkRadius: 600,
-    drivingBuildingsPerChunk: 48,
-    drivingPropsPerChunk: 32,
-    rainParticleCount: 600,
-    fogFarScale: 0.92,
+    shadowMapSize: 512,
+    drivingShadowRefreshStride: 0, // Driving Mode uses crisp zero-FBO grounded contact shadow; Management Mode keeps real shadows!
+    drivingChunkRadius: 400,
+    drivingBuildingRadius: 340,
+    drivingSmallPropRadius: 175,
+    drivingBuildingsPerChunk: 40,
+    drivingPropsPerChunk: 26,
+    rainParticleCount: 440,
+    fogFarScale: 0.70,
   },
   high: {
     id: 'high',
     label: 'High (Desktop Visuals)',
-    description: '1.75x crisp resolution, full 1024px PCF shadows, 720 m driving horizon & full streetscape.',
-    maxPixelRatio: 1.75,
+    description: '1.35x crisp resolution, 1024px real-time PCF shadows, 620 m driving horizon & full streetscape.',
+    maxPixelRatio: 1.35,
     shadowsEnabled: true,
     shadowMapSize: 1024,
-    drivingChunkRadius: 720,
+    drivingShadowRefreshStride: 2,
+    drivingChunkRadius: 640,
+    drivingBuildingRadius: 620,
+    drivingSmallPropRadius: 300,
     drivingBuildingsPerChunk: 64,
     drivingPropsPerChunk: 44,
     rainParticleCount: 900,

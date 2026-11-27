@@ -43,6 +43,7 @@ import {
 } from './game/ui/campaignLaunchModal';
 import { DrivingHud } from './game/ui/drivingHud';
 import {
+  getGraphicsQualityConfig,
   loadGraphicsQualityPreset,
   saveGraphicsQualityPreset,
   type GraphicsQualityPreset,
@@ -54,6 +55,8 @@ export interface KombiPerfMetrics {
   avgFrameMs: number;
   frameCount: number;
   lastTickMs: number;
+  lastDrivingUpdateMs: number;
+  lastRenderMs: number;
   drawCalls: number;
   steadyDrawCalls: number;
   shadowPassDrawCalls: number;
@@ -61,6 +64,9 @@ export interface KombiPerfMetrics {
   triangles: number;
   geometries: number;
   textures: number;
+  activeChunks: number;
+  instancedBuildings: number;
+  instancedProps: number;
 }
 
 declare global {
@@ -1376,6 +1382,8 @@ class KombiEmpireApp {
       avgFrameMs: 16.6,
       frameCount: 0,
       lastTickMs: 0,
+      lastDrivingUpdateMs: 0,
+      lastRenderMs: 0,
       drawCalls: 0,
       steadyDrawCalls: 0,
       shadowPassDrawCalls: 0,
@@ -1383,6 +1391,9 @@ class KombiEmpireApp {
       triangles: 0,
       geometries: 0,
       textures: 0,
+      activeChunks: 0,
+      instancedBuildings: 0,
+      instancedProps: 0,
     };
 
     window.__KOMBI_APP__ = {
@@ -1598,11 +1609,23 @@ class KombiEmpireApp {
     };
   }
 
+  private syncRendererShadowsForActiveMode(): void {
+    const gfx = getGraphicsQualityConfig(this.graphicsQuality);
+    const enableShadows = this.drivingSession
+      ? gfx.shadowsEnabled && gfx.drivingShadowRefreshStride > 0
+      : gfx.shadowsEnabled;
+    if (this.threeScene.renderer.shadowMap.enabled !== enableShadows) {
+      this.threeScene.renderer.shadowMap.enabled = enableShadows;
+      this.threeScene.renderer.shadowMap.needsUpdate = enableShadows;
+    }
+  }
+
   private applyGraphicsQuality(preset: GraphicsQualityPreset): void {
     this.graphicsQuality = preset;
     saveGraphicsQualityPreset(preset);
     this.threeScene.applyGraphicsQuality(preset);
     this.drivingScene?.applyGraphicsQuality(preset, true);
+    this.syncRendererShadowsForActiveMode();
     this.telemetry.recordEvent('graphics_quality_changed', { preset });
   }
 
@@ -1658,6 +1681,7 @@ class KombiEmpireApp {
       );
     }
     this.drivingScene.applyGraphicsQuality(this.graphicsQuality, false);
+    this.syncRendererShadowsForActiveMode();
     this.drivingScene.bindSession(this.drivingSession);
     this.drivingScene.setAspect(window.innerWidth, window.innerHeight);
 
@@ -1679,6 +1703,7 @@ class KombiEmpireApp {
     this.drivingSession.dispose();
     this.drivingSession = null;
     this.drivingScene?.releaseStreamedChunks();
+    this.syncRendererShadowsForActiveMode();
     this.drivingTestInputOverride = null;
     this.drivingInput.setActive(false);
     this.drivingHud.setVisible(false);
@@ -1747,7 +1772,10 @@ class KombiEmpireApp {
     const snapshot = this.engine.getSnapshot();
 
     // 2. Branch cleanly between Open-World Driving Mode & Management Mode (single WebGLRenderer!)
+    let drivingUpdateMs = 0;
+    let renderMs = 0;
     if (this.drivingSession && this.drivingScene) {
+      const drvStart = performance.now();
       const polled = this.drivingInput.poll();
       const mergedInput: DrivingControlInput = this.drivingTestInputOverride
         ? { ...polled, ...this.drivingTestInputOverride }
@@ -1766,7 +1794,14 @@ class KombiEmpireApp {
       this.audio.updateRainAmbience(Boolean(snapshot.zimbabweChaos?.season?.rainyWeather));
       this.drivingScene.setAspect(window.innerWidth, window.innerHeight);
       this.drivingScene.update(this.drivingSession, snapshot, dtSeconds);
+      drivingUpdateMs = performance.now() - drvStart;
+
+      if (this.drivingScene.shouldRefreshShadowThisFrame()) {
+        this.threeScene.renderer.shadowMap.needsUpdate = true;
+      }
+      const renStart = performance.now();
       this.threeScene.renderer.render(this.drivingScene.scene, this.drivingScene.camera);
+      renderMs = performance.now() - renStart;
       this.drivingHud.update(this.drivingSession, snapshot, this.drivingScene.cameraMode);
     } else {
       if (this.followingVehicleId) {
@@ -1832,11 +1867,14 @@ class KombiEmpireApp {
         : Math.max(16.6, rawDtMs);
     const info = this.threeScene.renderer.info;
     const callStats = this.threeScene.getFrameCallStats();
+    const drvDiag = this.drivingScene?.getDrivingDiagnostics();
     window.__KOMBI_PERF__ = {
       fps: Math.round(1000 / Math.max(1, avgMs)),
       avgFrameMs: Number(avgMs.toFixed(2)),
       frameCount: this.totalFrames,
       lastTickMs: Number(simElapsedMs.toFixed(3)),
+      lastDrivingUpdateMs: Number(drivingUpdateMs.toFixed(3)),
+      lastRenderMs: Number(renderMs.toFixed(3)),
       drawCalls: info.render.calls,
       steadyDrawCalls: callStats.steadyDrawCalls,
       shadowPassDrawCalls: callStats.shadowPassDrawCalls,
@@ -1844,6 +1882,9 @@ class KombiEmpireApp {
       triangles: info.render.triangles,
       geometries: info.memory.geometries,
       textures: info.memory.textures,
+      activeChunks: drvDiag?.activeChunks ?? 0,
+      instancedBuildings: drvDiag?.instancedBuildings ?? 0,
+      instancedProps: drvDiag?.instancedProps ?? 0,
     };
 
     requestAnimationFrame(this.frameLoop);

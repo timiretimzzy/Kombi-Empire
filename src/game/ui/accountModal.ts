@@ -639,7 +639,7 @@ export class AccountModal {
       const res = await this.client.submitBetaFeedback({
         category: cat,
         message: formattedMessage.slice(0, 2000),
-        gameVersion: '0.9.0-rc.1',
+        gameVersion: '0.9.0-rc.2',
         viewport: `${window.innerWidth}x${window.innerHeight}`,
         context,
       });

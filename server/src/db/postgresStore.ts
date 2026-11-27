@@ -601,7 +601,7 @@ export class PostgresDatabaseStore implements DatabaseStore {
       await client.query('DELETE FROM game_saves WHERE owner_id = $1', [userId]);
       await client.query('DELETE FROM email_verification_tokens WHERE user_id = $1', [userId]);
       await client.query('DELETE FROM password_reset_tokens WHERE user_id = $1', [userId]);
-      await client.query('DELETE FROM user_sessions WHERE user_id = $1', [userId]);
+      await client.query('DELETE FROM sessions WHERE user_id = $1', [userId]);
       const del = await client.query('DELETE FROM users WHERE id = $1', [userId]);
       await client.query('COMMIT');
       return (del.rowCount ?? 0) > 0;

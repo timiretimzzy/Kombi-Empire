@@ -30,6 +30,14 @@ import {
   type GraphicsQualityPreset,
 } from '../../graphicsQuality';
 import {
+  buildBatchedStaticEnvironment,
+  disposeBatchedStaticGroup,
+} from '../environment/staticEnvironmentBatcher';
+import {
+  DrivingStaticInstancedRenderer,
+  type InstancedPlacement,
+} from './drivingStaticInstancer';
+import {
   assembleModularKombi3D,
   type AssembledKombi3D,
 } from '../vehicles/modularKombiAssembler';
@@ -63,6 +71,7 @@ interface RenderWorldChunk {
   builtDataVersion: number;
   group: THREE.Group;
   disposables: THREE.BufferGeometry[];
+  placements: InstancedPlacement[];
 }
 
 function deterministicHash(seed: number): number {
@@ -161,15 +170,15 @@ export class HarareDrivingScene {
   private readonly chunkRoot = new THREE.Group();
   private readonly activeChunks = new Map<string, RenderWorldChunk>();
 
-  // Shared road materials across all streamed chunks (keeps material/shader switches minimal!)
-  private readonly asphaltMat: THREE.MeshStandardMaterial;
-  private readonly unpavedMat: THREE.MeshStandardMaterial;
-  private readonly sidewalkMat: THREE.MeshStandardMaterial;
-  private readonly lotPadMat: THREE.MeshStandardMaterial;
-  private readonly yellowLineMat: THREE.MeshStandardMaterial;
-  private readonly whiteLineMat: THREE.MeshStandardMaterial;
-  private readonly islandMat: THREE.MeshStandardMaterial;
-  private readonly potholeMat: THREE.MeshStandardMaterial;
+  // Shared road materials across all streamed chunks (MeshLambertMaterial slashes Intel HD 520 & mobile pixel shader cost!)
+  private readonly asphaltMat: THREE.MeshLambertMaterial;
+  private readonly unpavedMat: THREE.MeshLambertMaterial;
+  private readonly sidewalkMat: THREE.MeshLambertMaterial;
+  private readonly lotPadMat: THREE.MeshLambertMaterial;
+  private readonly yellowLineMat: THREE.MeshLambertMaterial;
+  private readonly whiteLineMat: THREE.MeshLambertMaterial;
+  private readonly islandMat: THREE.MeshLambertMaterial;
+  private readonly potholeMat: THREE.MeshLambertMaterial;
   private readonly groundTex: THREE.CanvasTexture;
   private readonly skyDomeMesh: THREE.Mesh;
   private readonly skyDomeTopColor = new THREE.Color('#4B86C4');
@@ -177,16 +186,19 @@ export class HarareDrivingScene {
   private readonly skyDomeHorizColor = new THREE.Color('#DCE7EE');
   private lastSkyPaletteKey = '';
 
-  // Hero player kombi + animated RHD Cockpit steering wheel!
+  // Hero player kombi + grounded contact shadow + zero-recompile headlight beam + RHD Cockpit!
   private heroKombi: AssembledKombi3D | null = null;
   private heroVehicleId: string | null = null;
   private readonly heroPivot = new THREE.Group();
+  private readonly heroContactShadow: THREE.Mesh;
+  private readonly heroHeadlightBeams: THREE.Mesh;
   private readonly cockpitRig = new THREE.Group();
   private readonly steeringWheelPivot = new THREE.Group();
   private readonly headlightL: THREE.SpotLight;
   private readonly headlightR: THREE.SpotLight;
   private readonly headlightTargetL = new THREE.Object3D();
   private readonly headlightTargetR = new THREE.Object3D();
+  private headlightsAttached = false;
 
   // 14-DC GPU-Instanced Sculpted Blender 4.5 civilian traffic pool (ALL 7 vehicle models!)
   private readonly trafficRoot = new THREE.Group();
@@ -194,32 +206,49 @@ export class HarareDrivingScene {
     CivilianAssetKey,
     { bodyMesh: THREE.InstancedMesh; detailMesh: THREE.InstancedMesh }
   >();
+  private readonly trafficCounts = new Map<CivilianAssetKey, number>();
   private readonly trafficDummy = new THREE.Object3D();
   private readonly trafficColorTmp = new THREE.Color();
 
-  // POI glowing ground beacon rings + live 3D Dijkstra GPS route ribbon
+  // POI glowing ground beacon rings (1 GPU InstancedMesh total!) + live 3D Dijkstra GPS route ribbon
   private readonly poiBeacons = new THREE.Group();
+  private poiBeaconInstanced: THREE.InstancedMesh | null = null;
   private lastPoiVersion = -1;
   private readonly navBeam: THREE.Mesh;
   private navRibbonMesh: THREE.Mesh | null = null;
   private readonly navRibbonMat: THREE.MeshBasicMaterial;
   private lastNavRibbonSignature = '';
 
+  // Scene-wide GPU Instanced buildings, props, traffic lights, POI structures & commuters (KE-BETA5)
+  private readonly staticInstancer: DrivingStaticInstancedRenderer;
+  private readonly landmarkEntries: Array<{ group: THREE.Group; x: number; z: number }> = [];
+  private instancerDirty = true;
+  private lastInstancerSyncX = Number.NaN;
+  private lastInstancerSyncZ = Number.NaN;
+  private lastInstancerSyncYaw = Number.NaN;
+
   // Rain weather streaks
   private readonly rainPoints: THREE.Points;
 
-  // Smooth spring-damped camera state
+  // Smooth spring-damped camera state (pre-allocated vectors -> 0 per-frame GC allocations!)
   private readonly camCurrentPos = new THREE.Vector3();
   private readonly camCurrentLook = new THREE.Vector3();
+  private readonly camTargetPos = new THREE.Vector3();
+  private readonly camTargetLook = new THREE.Vector3();
+  private lastAspect = 0;
   private camInitialized = false;
   private indicatorBlinkTimer = 0;
   private sectorPollTimer = 0;
   private lastObservedOsmHydrated = false;
   private graphicsQuality: GraphicsQualityPreset = loadGraphicsQualityPreset();
   private chunkActiveRadius = CHUNK_ACTIVE_RADIUS;
-  private maxBuildingsPerChunk = 64;
-  private maxPropsPerChunk = 44;
-  private fogFarScale = 1.0;
+  private buildingVisibleRadius = 540;
+  private smallPropVisibleRadius = 250;
+  private maxBuildingsPerChunk = 52;
+  private maxPropsPerChunk = 36;
+  private fogFarScale = 0.9;
+  private shadowRefreshStride = 3;
+  private frameCounter = 0;
 
   constructor(
     assets: LoadedAssetBundle,
@@ -256,63 +285,55 @@ export class HarareDrivingScene {
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
-    // Shared PBR road materials (cloned tiling textures)
+    // Shared Lambert road & terrain materials (receives sun, hemi, fog & kombi shadows at 1/4 PBR fragment cost!)
+    // Use bright neutral multiplier on pre-darkened asphaltTex so Harare tarmac renders crisp charcoal-grey!
     const asphaltTex = this.assets.textures.asphalt.clone();
     asphaltTex.needsUpdate = true;
     asphaltTex.wrapS = THREE.RepeatWrapping;
     asphaltTex.wrapT = THREE.RepeatWrapping;
-    this.asphaltMat = new THREE.MeshStandardMaterial({
-      color: '#464B52',
+    this.asphaltMat = new THREE.MeshLambertMaterial({
+      color: '#C6CBD2',
       map: asphaltTex,
-      roughness: 0.88,
-      metalness: 0.04,
     });
 
     const dirtTex = this.assets.textures.marketEarth.clone();
     dirtTex.needsUpdate = true;
     dirtTex.wrapS = THREE.RepeatWrapping;
     dirtTex.wrapT = THREE.RepeatWrapping;
-    this.unpavedMat = new THREE.MeshStandardMaterial({
-      color: '#A56A43', // Authentic Zimbabwean Mashonaland red earth road
+    this.unpavedMat = new THREE.MeshLambertMaterial({
+      color: '#D59C72', // Authentic Zimbabwean Mashonaland red earth road
       map: dirtTex,
-      roughness: 0.96,
-      metalness: 0.0,
     });
 
     const paverTex = this.assets.textures.sidewalk.clone();
     paverTex.needsUpdate = true;
     paverTex.wrapS = THREE.RepeatWrapping;
     paverTex.wrapT = THREE.RepeatWrapping;
-    this.sidewalkMat = new THREE.MeshStandardMaterial({
+    this.sidewalkMat = new THREE.MeshLambertMaterial({
       color: '#B6AEA0',
       map: paverTex,
-      roughness: 0.9,
     });
 
-    this.lotPadMat = new THREE.MeshStandardMaterial({
+    this.lotPadMat = new THREE.MeshLambertMaterial({
       color: '#9B968B',
       map: paverTex,
-      roughness: 0.93,
-      metalness: 0.02,
     });
 
-    this.yellowLineMat = new THREE.MeshStandardMaterial({ color: '#E8A832', roughness: 0.55 });
-    this.whiteLineMat = new THREE.MeshStandardMaterial({ color: '#EAE7DE', roughness: 0.52 });
-    this.islandMat = new THREE.MeshStandardMaterial({ color: '#5D7D48', roughness: 0.88 });
-    this.potholeMat = new THREE.MeshStandardMaterial({ color: '#24272B', roughness: 0.98 });
+    this.yellowLineMat = new THREE.MeshLambertMaterial({ color: '#E8A832' });
+    this.whiteLineMat = new THREE.MeshLambertMaterial({ color: '#EAE7DE' });
+    this.islandMat = new THREE.MeshLambertMaterial({ color: '#5D7D48' });
+    this.potholeMat = new THREE.MeshLambertMaterial({ color: '#24272B' });
 
     // Procedural Highveld Zimbabwean grass + Mashonaland red-earth terrain texture (no flat green plane!)
     this.groundTex = createHighveldTerrainTexture();
     const groundGeo = new THREE.PlaneGeometry(2400, 2400);
-    const groundMat = new THREE.MeshStandardMaterial({
+    const groundMat = new THREE.MeshLambertMaterial({
       map: this.groundTex,
-      roughness: 0.96,
-      metalness: 0.0,
     });
     this.groundMesh = new THREE.Mesh(groundGeo, groundMat);
     this.groundMesh.rotation.x = -Math.PI / 2;
     this.groundMesh.position.y = -0.09;
-    this.groundMesh.receiveShadow = true;
+    this.groundMesh.receiveShadow = false;
     this.scene.add(this.groundMesh);
 
     // Atmospheric Highveld Sky Dome (zenith -> horizon gradient synced to Harare time & weather!)
@@ -322,7 +343,11 @@ export class HarareDrivingScene {
     this.scene.add(this.chunkRoot);
     this.scene.add(this.poiBeacons);
 
-    // Mount 4 iconic Blender 4.5 Harare Hero Landmarks at their real 1:1 GPS anchors!
+    // Scene-wide GPU instanced static world renderer (KE-BETA5: ~90% fewer draw calls in CBD!)
+    this.staticInstancer = new DrivingStaticInstancedRenderer(assets);
+    this.scene.add(this.staticInstancer.root);
+
+    // Mount 4 iconic Blender 4.5 Harare Hero Landmarks at their real 1:1 GPS anchors (batched!)
     this.mountIconicHarareLandmarks();
 
     // Build GPU-instanced pools for ALL 7 Blender 4.5 sculpted civilian vehicles (14 DC total!)
@@ -355,8 +380,13 @@ export class HarareDrivingScene {
       depthWrite: false,
     });
 
-    // Hero vehicle pivot + night headlights + animated RHD Cockpit steering wheel!
+    // Hero vehicle pivot + zero-FBO grounded contact shadow + zero-recompile headlight beam + RHD Cockpit!
     this.scene.add(this.heroPivot);
+    this.heroContactShadow = createVehicleContactShadowMesh();
+    this.heroPivot.add(this.heroContactShadow);
+    this.heroHeadlightBeams = createHeadlightBeamMesh();
+    this.heroHeadlightBeams.visible = false;
+    this.heroPivot.add(this.heroHeadlightBeams);
     this.buildCockpitInteriorRig();
     this.heroPivot.add(this.cockpitRig);
 
@@ -368,12 +398,8 @@ export class HarareDrivingScene {
     this.headlightTargetR.position.set(0.9, 0.1, 26);
     this.headlightL.target = this.headlightTargetL;
     this.headlightR.target = this.headlightTargetR;
-    this.heroPivot.add(
-      this.headlightL,
-      this.headlightR,
-      this.headlightTargetL,
-      this.headlightTargetR
-    );
+    // Only attach dynamic SpotLights on High preset so Low & Balanced never trigger mid-drive shader recompiles!
+    this.heroPivot.add(this.headlightTargetL, this.headlightTargetR);
 
     // Lightweight rain particle field around camera
     this.rainPoints = this.createRainSystem();
@@ -391,26 +417,63 @@ export class HarareDrivingScene {
     this.graphicsQuality = preset;
     const gfx = getGraphicsQualityConfig(preset);
     this.chunkActiveRadius = gfx.drivingChunkRadius;
+    this.buildingVisibleRadius = gfx.drivingBuildingRadius;
+    this.smallPropVisibleRadius = gfx.drivingSmallPropRadius;
     this.maxBuildingsPerChunk = gfx.drivingBuildingsPerChunk;
     this.maxPropsPerChunk = gfx.drivingPropsPerChunk;
     this.fogFarScale = gfx.fogFarScale;
-    this.sunLight.castShadow = gfx.shadowsEnabled;
+    this.shadowRefreshStride = gfx.drivingShadowRefreshStride;
+    const useDynamicDrivingShadows = gfx.shadowsEnabled && gfx.drivingShadowRefreshStride > 0;
+    this.sunLight.castShadow = useDynamicDrivingShadows;
+    this.heroContactShadow.visible = !useDynamicDrivingShadows;
+    const wantSpotLights = preset === 'high';
+    if (wantSpotLights && !this.headlightsAttached) {
+      this.heroPivot.add(this.headlightL, this.headlightR);
+      this.headlightsAttached = true;
+    } else if (!wantSpotLights && this.headlightsAttached) {
+      this.heroPivot.remove(this.headlightL, this.headlightR);
+      this.headlightsAttached = false;
+    }
+    if (useDynamicDrivingShadows && this.sunLight.shadow.mapSize.width !== gfx.shadowMapSize) {
+      this.sunLight.shadow.mapSize.set(gfx.shadowMapSize, gfx.shadowMapSize);
+      this.sunLight.shadow.map?.dispose();
+      this.sunLight.shadow.map = null;
+    }
     this.rainPoints.geometry.setDrawRange(0, gfx.rainParticleCount);
+    this.instancerDirty = true;
     if (rebuildChunks && this.activeChunks.size > 0) {
       for (const chunk of this.activeChunks.values()) {
         this.disposeChunk(chunk);
       }
       this.activeChunks.clear();
+      this.staticInstancer.clearAllInstances();
     }
   }
 
+  public shouldRefreshShadowThisFrame(): boolean {
+    if (!this.sunLight.castShadow || this.shadowRefreshStride <= 0) return false;
+    return this.frameCounter % this.shadowRefreshStride === 0;
+  }
+
+  public getDrivingDiagnostics(): {
+    activeChunks: number;
+    instancedBuildings: number;
+    instancedProps: number;
+    instancedPoolDraws: number;
+  } {
+    return {
+      activeChunks: this.activeChunks.size,
+      instancedBuildings: this.staticInstancer.lastBuildingCount,
+      instancedProps: this.staticInstancer.lastPropCount,
+      instancedPoolDraws: this.staticInstancer.lastActivePoolDrawCalls,
+    };
+  }
+
   /**
-   * Places Harare's 4 iconic Blender 4.5 Hero Landmarks at real 1:1 GPS coordinates
-   * so CBD, Mbare & Borrowdale each command an unmistakable Zimbabwean skyline!
+   * Places Harare's 4 iconic Blender 4.5 Hero Landmarks at real 1:1 GPS coordinates,
+   * collapsed via `buildBatchedStaticEnvironment` into minimal GPU draw calls!
    */
   private mountIconicHarareLandmarks(): void {
-    const landmarkGroup = new THREE.Group();
-    landmarkGroup.name = 'HarareIconicLandmarks3D';
     const specs: { key: ModelAssetKey; lat: number; lon: number; rotY: number; scale: number }[] = [
       // Reserve Bank of Zimbabwe (Samora Machel Ave, CBD)
       { key: 'landmarkReserveBank', lat: -17.8261, lon: 31.0494, rotY: 0, scale: 1.0 },
@@ -422,10 +485,29 @@ export class HarareDrivingScene {
       { key: 'landmarkBorrowdaleArch', lat: -17.7564, lon: 31.1066, rotY: 0.35, scale: 1.0 },
     ];
     for (const sp of specs) {
+      const gltf = this.assets.models[sp.key];
+      if (!gltf) continue;
       const pos = gpsToHarareMeters(sp.lat, sp.lon);
-      this.placeAsset(landmarkGroup, sp.key, pos.x, pos.z, sp.rotY, sp.scale);
+      const batched = buildBatchedStaticEnvironment(
+        [
+          {
+            sourceRoot: gltf.scene,
+            position: new THREE.Vector3(pos.x, 0, pos.z),
+            rotYDeg: THREE.MathUtils.radToDeg(sp.rotY),
+            scale: sp.scale,
+          },
+        ],
+        `HarareLandmark_${sp.key}`
+      );
+      batched.traverse((c) => {
+        if (c instanceof THREE.Mesh) {
+          c.castShadow = false;
+          c.receiveShadow = false;
+        }
+      });
+      this.scene.add(batched);
+      this.landmarkEntries.push({ group: batched, x: pos.x, z: pos.z });
     }
-    this.scene.add(landmarkGroup);
   }
 
   /**
@@ -477,7 +559,10 @@ export class HarareDrivingScene {
   }
 
   public setAspect(width: number, height: number): void {
-    this.camera.aspect = Math.max(0.5, width / Math.max(1, height));
+    const nextAspect = Math.max(0.5, width / Math.max(1, height));
+    if (Math.abs(nextAspect - this.lastAspect) < 0.0005) return;
+    this.lastAspect = nextAspect;
+    this.camera.aspect = nextAspect;
     this.camera.updateProjectionMatrix();
   }
 
@@ -514,6 +599,7 @@ export class HarareDrivingScene {
     snapshot: SimulationSnapshot,
     dtSeconds: number
   ): void {
+    this.frameCounter += 1;
     const phys = session.physics;
     const vehicle = session.getVehicle();
     if (!this.heroKombi || this.heroVehicleId !== vehicle.id) {
@@ -562,8 +648,13 @@ export class HarareDrivingScene {
       const blinkOn = Math.floor(this.indicatorBlinkTimer * 3.2) % 2 === 0;
       const isNight = snapshot.clock.minuteOfDay < 360 || snapshot.clock.minuteOfDay > 1090;
       const lightsActive = phys.headlightsOn || isNight;
-      this.headlightL.intensity = lightsActive ? 30 : 0;
-      this.headlightR.intensity = lightsActive ? 30 : 0;
+      this.heroHeadlightBeams.visible = lightsActive && !this.headlightsAttached;
+      if (this.headlightsAttached) {
+        this.headlightL.visible = lightsActive;
+        this.headlightR.visible = lightsActive;
+        this.headlightL.intensity = lightsActive ? 30 : 0;
+        this.headlightR.intensity = lightsActive ? 30 : 0;
+      }
       for (const m of this.heroKombi.headlightMats) {
         m.emissiveIntensity = lightsActive ? 1.85 : 0.45;
       }
@@ -584,9 +675,17 @@ export class HarareDrivingScene {
     this.sunLight.target.position.set(phys.x, 0, phys.z);
     this.updateSkyAndWeather(snapshot, phys.x, phys.z, dtSeconds);
 
-    // 3. Dynamically stream & rebuild 420 m × 420 m road + Blender building chunks around player
+    // 6. Update selected Driving Camera FIRST so chunk instancer uses the exact live camera view cone!
+    this.updateCamera(phys, dtSeconds);
+
+    // 3. Dynamically stream & rebuild 420 m × 420 m road + frustum-culled GPU-instanced chunks
     this.syncPoiBeacons();
     this.updateActiveChunks(phys.x, phys.z);
+    for (const lm of this.landmarkEntries) {
+      const dx = lm.x - phys.x;
+      const dz = lm.z - phys.z;
+      lm.group.visible = dx * dx + dz * dz <= 720 * 720;
+    }
 
     // 4. Sync all 7 Blender 4.5 sculpted civilian traffic pools (42 cars/buses/trucks!)
     this.syncCivilianTraffic(session);
@@ -596,9 +695,6 @@ export class HarareDrivingScene {
     this.navBeam.position.set(navTarget.x, 14, navTarget.z);
     this.navBeam.rotation.y += dtSeconds * 0.9;
     this.syncNavRouteRibbon(session);
-
-    // 6. Update selected Driving Camera
-    this.updateCamera(phys, dtSeconds);
   }
 
   private syncNavRouteRibbon(session: HarareDrivingSession): void {
@@ -623,37 +719,52 @@ export class HarareDrivingScene {
   }
 
   private syncPoiBeacons(): void {
-    if (this.lastPoiVersion === HARARE_OPEN_WORLD.dataVersion && this.poiBeacons.children.length > 0) {
+    if (this.lastPoiVersion === HARARE_OPEN_WORLD.dataVersion && this.poiBeaconInstanced) {
       return;
     }
     this.lastPoiVersion = HARARE_OPEN_WORLD.dataVersion;
-    while (this.poiBeacons.children.length > 0) {
-      const child = this.poiBeacons.children[0] as THREE.Mesh;
-      this.poiBeacons.remove(child);
-      child.geometry?.dispose();
-      if (child.material instanceof THREE.Material) child.material.dispose();
+    if (this.poiBeaconInstanced) {
+      this.poiBeacons.remove(this.poiBeaconInstanced);
+      this.poiBeaconInstanced.geometry.dispose();
+      (this.poiBeaconInstanced.material as THREE.Material).dispose();
+      this.poiBeaconInstanced.dispose();
+      this.poiBeaconInstanced = null;
     }
-    for (const poi of HARARE_OPEN_WORLD.pois) {
-      if (poi.kind === 'zrp_checkpoint') continue;
-      const ringColor =
+
+    const visiblePois = HARARE_OPEN_WORLD.pois.filter((p) => p.kind !== 'zrp_checkpoint');
+    if (visiblePois.length === 0) return;
+
+    const ringGeo = new THREE.RingGeometry(4.6, 5.5, 20);
+    ringGeo.rotateX(-Math.PI / 2);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: '#FFFFFF',
+      transparent: true,
+      opacity: 0.65,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const inst = new THREE.InstancedMesh(ringGeo, ringMat, visiblePois.length);
+    inst.frustumCulled = false;
+    const dummy = new THREE.Object3D();
+    const col = new THREE.Color();
+    for (let i = 0; i < visiblePois.length; i += 1) {
+      const poi = visiblePois[i];
+      dummy.position.set(poi.x, 0.09, poi.z);
+      dummy.updateMatrix();
+      inst.setMatrixAt(i, dummy.matrix);
+      col.set(
         poi.kind === 'fuel_station'
           ? '#22C55E'
           : poi.kind === 'workshop'
             ? '#3B82F6'
-            : '#E9A13B';
-      const ring = new THREE.Mesh(
-        new THREE.RingGeometry(4.6, 5.5, 24),
-        new THREE.MeshBasicMaterial({
-          color: ringColor,
-          transparent: true,
-          opacity: 0.65,
-          side: THREE.DoubleSide,
-        })
+            : '#E9A13B'
       );
-      ring.rotation.x = -Math.PI / 2;
-      ring.position.set(poi.x, 0.09, poi.z);
-      this.poiBeacons.add(ring);
+      inst.setColorAt(i, col);
     }
+    inst.instanceMatrix.needsUpdate = true;
+    if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+    this.poiBeaconInstanced = inst;
+    this.poiBeacons.add(inst);
   }
 
   private updateCamera(
@@ -666,8 +777,9 @@ export class HarareDrivingScene {
     const rx = -fz;
     const rz = fx;
 
-    const targetPos = new THREE.Vector3();
-    const targetLook = new THREE.Vector3();
+    const targetPos = this.camTargetPos;
+    const targetLook = this.camTargetLook;
+    const prevFov = this.camera.fov;
 
     if (this.cameraMode === 'chase') {
       const dist = 8.4 + Math.min(2.2, phys.speedMs * 0.09);
@@ -696,7 +808,9 @@ export class HarareDrivingScene {
       );
       this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 68, Math.min(1, dtSeconds * 6));
     }
-    this.camera.updateProjectionMatrix();
+    if (Math.abs(this.camera.fov - prevFov) > 0.015) {
+      this.camera.updateProjectionMatrix();
+    }
 
     const jumpDist = Math.hypot(
       targetPos.x - this.camCurrentPos.x,
@@ -822,10 +936,35 @@ export class HarareDrivingScene {
   }
 
   private syncCivilianTraffic(session: HarareDrivingSession): void {
-    const counts = new Map<CivilianAssetKey, number>();
+    const counts = this.trafficCounts;
     for (const key of OPEN_WORLD_CIVILIAN_ASSET_KEYS) counts.set(key, 0);
 
+    // 2D camera view-cone + distance culling slashes unseen civilian car vertex load by ~65%!
+    const camX = this.camCurrentPos.x;
+    const camZ = this.camCurrentPos.z;
+    const camDx = this.camCurrentLook.x - camX;
+    const camDz = this.camCurrentLook.z - camZ;
+    const camLen = Math.hypot(camDx, camDz) || 1;
+    const fwdX = camDx / camLen;
+    const fwdZ = camDz / camLen;
+    const rightX = -fwdZ;
+    const rightZ = fwdX;
+    const tanHalfH =
+      Math.tan(THREE.MathUtils.degToRad(this.camera.fov * 0.5)) * Math.max(1, this.camera.aspect) * 1.2;
+    const maxDistSq = (this.graphicsQuality === 'low' ? 165 : 225) ** 2;
+
     for (const agent of session.traffic.agents) {
+      const dx = agent.x - camX;
+      const dz = agent.z - camZ;
+      const d2 = dx * dx + dz * dz;
+      if (d2 > maxDistSq) continue;
+      if (d2 > 22 * 22) {
+        const fwdDot = dx * fwdX + dz * fwdZ;
+        if (fwdDot < -10) continue;
+        const sideDot = Math.abs(dx * rightX + dz * rightZ);
+        if (sideDot > fwdDot * tanHalfH + 14) continue;
+      }
+
       const key = civilianKindToAssetKey(agent.kind);
       const pool = this.trafficPools.get(key);
       if (!pool) continue;
@@ -847,9 +986,11 @@ export class HarareDrivingScene {
       const n = counts.get(key) ?? 0;
       pool.bodyMesh.count = n;
       pool.detailMesh.count = n;
-      pool.bodyMesh.instanceMatrix.needsUpdate = true;
-      pool.detailMesh.instanceMatrix.needsUpdate = true;
-      if (pool.bodyMesh.instanceColor) pool.bodyMesh.instanceColor.needsUpdate = true;
+      if (n > 0) {
+        pool.bodyMesh.instanceMatrix.needsUpdate = true;
+        pool.detailMesh.instanceMatrix.needsUpdate = true;
+        if (pool.bodyMesh.instanceColor) pool.bodyMesh.instanceColor.needsUpdate = true;
+      }
     }
   }
 
@@ -864,8 +1005,12 @@ export class HarareDrivingScene {
     const neededKeys = new Set<string>();
     const curVersion = HARARE_OPEN_WORLD.dataVersion;
 
-    // Limit heavy chunk builds to 2 per frame so driving stays buttery-smooth during sector loads!
+    // On initial spawn/district jump (0 active chunks), hydrate immediate surround cleanly;
+    // during continuous driving, cap to 1 chunk build/frame to eliminate 1% low frame spikes!
+    const isColdHydrate = this.activeChunks.size === 0;
+    const maxBuildsThisFrame = isColdHydrate ? 6 : 1;
     let buildsThisFrame = 0;
+    let chunkSetChanged = false;
 
     for (let dx = -cellRadius; dx <= cellRadius; dx += 1) {
       for (let dz = -cellRadius; dz <= cellRadius; dz += 1) {
@@ -881,7 +1026,8 @@ export class HarareDrivingScene {
 
         const existing = this.activeChunks.get(key);
         if (!existing || existing.builtDataVersion !== curVersion) {
-          if (buildsThisFrame >= 2 && existing) continue;
+          const isPlayerCell = dx === 0 && dz === 0;
+          if (buildsThisFrame >= maxBuildsThisFrame && !isPlayerCell) continue;
           if (existing) {
             this.disposeChunk(existing);
             this.activeChunks.delete(key);
@@ -890,6 +1036,7 @@ export class HarareDrivingScene {
           this.activeChunks.set(key, built);
           this.chunkRoot.add(built.group);
           buildsThisFrame += 1;
+          chunkSetChanged = true;
         }
       }
     }
@@ -898,7 +1045,51 @@ export class HarareDrivingScene {
       if (!neededKeys.has(key)) {
         this.disposeChunk(chunk);
         this.activeChunks.delete(key);
+        chunkSetChanged = true;
       }
+    }
+
+    // Compute live camera 2D view direction for fast frustum culling of off-screen buildings/props
+    const camDx = this.camCurrentLook.x - this.camCurrentPos.x;
+    const camDz = this.camCurrentLook.z - this.camCurrentPos.z;
+    const camLen = Math.hypot(camDx, camDz) || 1;
+    const fwdX = camDx / camLen;
+    const fwdZ = camDz / camLen;
+    const camYaw = Math.atan2(fwdX, fwdZ);
+
+    const movedSinceSync =
+      !Number.isFinite(this.lastInstancerSyncX) ||
+      Math.hypot(px - this.lastInstancerSyncX, pz - this.lastInstancerSyncZ) > 16;
+    const yawDiff = Number.isFinite(this.lastInstancerSyncYaw)
+      ? Math.abs(Math.atan2(Math.sin(camYaw - this.lastInstancerSyncYaw), Math.cos(camYaw - this.lastInstancerSyncYaw)))
+      : Math.PI;
+    const turnedSinceSync = yawDiff > 0.16; // ~9 degrees
+
+    if (chunkSetChanged || this.instancerDirty || movedSinceSync || turnedSinceSync) {
+      this.instancerDirty = false;
+      this.lastInstancerSyncX = px;
+      this.lastInstancerSyncZ = pz;
+      this.lastInstancerSyncYaw = camYaw;
+      const lists: (readonly InstancedPlacement[])[] = [];
+      for (const ch of this.activeChunks.values()) {
+        lists.push(ch.placements);
+      }
+      const halfVFovRad = THREE.MathUtils.degToRad(this.camera.fov * 0.5);
+      const tanHalfHorizFov = Math.tan(halfVFovRad) * Math.max(1.0, this.camera.aspect) * 1.18;
+      this.staticInstancer.syncPlacements(
+        lists,
+        px,
+        pz,
+        this.smallPropVisibleRadius,
+        this.buildingVisibleRadius,
+        {
+          camX: this.camCurrentPos.x,
+          camZ: this.camCurrentPos.z,
+          fwdX,
+          fwdZ,
+          tanHalfHorizFov,
+        }
+      );
     }
   }
 
@@ -925,6 +1116,7 @@ export class HarareDrivingScene {
     const group = new THREE.Group();
     group.name = `HarareChunk_${cx}_${cz}`;
     const disposables: THREE.BufferGeometry[] = [];
+    const placements: InstancedPlacement[] = [];
 
     // Fetch all real OSM road segments intersecting this chunk (with 25 m overlap for smooth joins)
     const segs = getHarareRoadSegmentsInRect(minX - 25, maxX + 25, minZ - 25, maxZ + 25);
@@ -1002,13 +1194,13 @@ export class HarareDrivingScene {
         const kerb = new THREE.CylinderGeometry(innerR, innerR + 0.4, 0.34, 18);
         kerb.translate(node.x, 0.17, node.z);
         islandGeos.push(kerb);
-        this.placeAsset(group, 'propJacarandaTree', node.x, node.z, 0, 1.3);
+        placements.push({ assetKey: 'propJacarandaTree', x: node.x, z: node.z, rotY: 0, scale: 1.3 });
       } else if (node.hasTrafficRobot && placedRobots < 10) {
         const disc = new THREE.CylinderGeometry(7.2, 7.2, 0.05, 14);
         disc.translate(node.x, 0.0, node.z);
         asphaltGeos.push(disc);
-        this.placeAsset(group, 'propTrafficLight', node.x - 7.4, node.z - 7.4, 0, 1.0);
-        this.placeAsset(group, 'propTrafficLight', node.x + 7.4, node.z + 7.4, Math.PI, 1.0);
+        placements.push({ assetKey: 'propTrafficLight', x: node.x - 7.4, z: node.z - 7.4, rotY: 0, scale: 1.0, isSmallProp: true });
+        placements.push({ assetKey: 'propTrafficLight', x: node.x + 7.4, z: node.z + 7.4, rotY: Math.PI, scale: 1.0, isSmallProp: true });
         placedRobots += 1;
       }
     }
@@ -1041,10 +1233,10 @@ export class HarareDrivingScene {
 
     addMerged(asphaltGeos, this.asphaltMat, true);
     addMerged(unpavedGeos, this.unpavedMat, true);
-    addMerged(sidewalkGeos, this.sidewalkMat, true);
+    addMerged(sidewalkGeos, this.sidewalkMat, false);
     addMerged(yellowLineGeos, this.yellowLineMat, false);
     addMerged(whiteLineGeos, this.whiteLineMat, false);
-    addMerged(islandGeos, this.islandMat, true);
+    addMerged(islandGeos, this.islandMat, false);
     addMerged(potholeGeos, this.potholeMat, false);
 
     const lotPadGeos: THREE.BufferGeometry[] = [];
@@ -1063,20 +1255,20 @@ export class HarareDrivingScene {
     for (const poi of chunkPois) {
       if (poi.kind === 'rank_bay') {
         addUrbanLotPad(poi.x, poi.z, 34, 28, poi.headingRad);
-        this.placeAsset(group, 'harareCentralRank', poi.x, poi.z, poi.headingRad, 1.0);
-        this.spawnPoiCommuters(group, poi.x, poi.z, poi.headingRad, 6);
+        placements.push({ assetKey: 'harareCentralRank', x: poi.x, z: poi.z, rotY: poi.headingRad, scale: 1.0 });
+        this.queuePoiCommuters(placements, poi.x, poi.z, poi.headingRad, 6);
       } else if (poi.kind === 'fuel_station') {
         addUrbanLotPad(poi.x, poi.z, 22, 18, poi.headingRad);
-        this.placeAsset(group, 'bldgFuelStation', poi.x, poi.z, poi.headingRad, 1.0);
+        placements.push({ assetKey: 'bldgFuelStation', x: poi.x, z: poi.z, rotY: poi.headingRad, scale: 1.0 });
       } else if (poi.kind === 'workshop') {
         addUrbanLotPad(poi.x, poi.z, 22, 18, poi.headingRad);
-        this.placeAsset(group, 'structWorkshop', poi.x, poi.z, poi.headingRad, 1.25);
+        placements.push({ assetKey: 'structWorkshop', x: poi.x, z: poi.z, rotY: poi.headingRad, scale: 1.25 });
       } else if (poi.kind === 'bus_stop') {
         addUrbanLotPad(poi.x, poi.z, 10, 7, poi.headingRad);
-        this.placeAsset(group, 'propBusStopShelter', poi.x, poi.z, poi.headingRad, 1.15);
-        this.spawnPoiCommuters(group, poi.x, poi.z, poi.headingRad, 4);
+        placements.push({ assetKey: 'propBusStopShelter', x: poi.x, z: poi.z, rotY: poi.headingRad, scale: 1.15 });
+        this.queuePoiCommuters(placements, poi.x, poi.z, poi.headingRad, 4);
       } else if (poi.kind === 'zrp_checkpoint') {
-        this.placeAsset(group, 'propZrpCheckpoint', poi.x, poi.z, poi.headingRad, 1.0);
+        placements.push({ assetKey: 'propZrpCheckpoint', x: poi.x, z: poi.z, rotY: poi.headingRad, scale: 1.0, isSmallProp: true });
       }
     }
 
@@ -1144,7 +1336,7 @@ export class HarareDrivingScene {
             ) {
               const assetKey = pickDistrictBuildingAsset(seg.districtId, seg.roadClass, r);
               const faceRoadRot = heading + (side > 0 ? Math.PI / 2 : -Math.PI / 2);
-              this.placeAsset(group, assetKey, bx, bz, faceRoadRot, 1.0);
+              placements.push({ assetKey, x: bx, z: bz, rotY: faceRoadRot, scale: 1.0 });
               // Ground urban buildings on paved concrete/yard aprons instead of bare grass!
               if (
                 seg.districtId === 'cbd' ||
@@ -1169,6 +1361,7 @@ export class HarareDrivingScene {
                 const faceRoadRot = heading + (side > 0 ? Math.PI / 2 : -Math.PI / 2);
                 let propKey: ModelAssetKey;
                 let propScale = 1.0;
+                let isSmallProp = true;
                 if (r > 0.72) {
                   propKey =
                     seg.districtId === 'avondale' ||
@@ -1178,6 +1371,7 @@ export class HarareDrivingScene {
                       ? 'propJacarandaTree'
                       : 'propAcaciaTree';
                   propScale = 1.05 + (r - 0.72) * 1.1;
+                  isSmallProp = false; // Keep Harare jacarandas & acacias visible across full skyline!
                 } else if (r > 0.54) {
                   propKey =
                     seg.roadClass === 'residential' || seg.districtId === 'highfield' || seg.districtId === 'mbare'
@@ -1190,7 +1384,14 @@ export class HarareDrivingScene {
                   propKey = 'propStreetLamp';
                   propScale = 1.1;
                 }
-                this.placeAsset(group, propKey, propX, propZ, faceRoadRot, propScale);
+                placements.push({
+                  assetKey: propKey,
+                  x: propX,
+                  z: propZ,
+                  rotY: faceRoadRot,
+                  scale: propScale,
+                  isSmallProp,
+                });
                 propsPlaced += 1;
               }
             }
@@ -1201,28 +1402,23 @@ export class HarareDrivingScene {
       }
     }
 
-    addMerged(lotPadGeos, this.lotPadMat, true);
+    addMerged(lotPadGeos, this.lotPadMat, false);
 
-    return { key: `${cx},${cz}`, cx, cz, builtDataVersion: version, group, disposables };
+    return { key: `${cx},${cz}`, cx, cz, builtDataVersion: version, group, disposables, placements };
   }
 
   /**
-   * Places a lively small group of Harare commuters around ranks & suburban bus stops
-   * using our upgraded Blender 4.5 commuter model with varied Zimbabwean clothing colours.
+   * Queues a lively small group of Harare commuters around ranks & suburban bus stops
+   * into the GPU-instanced commuter pool (ZERO material cloning leaks!).
    */
-  private spawnPoiCommuters(
-    parent: THREE.Group,
+  private queuePoiCommuters(
+    placements: InstancedPlacement[],
     px: number,
     pz: number,
     headingRad: number,
     count: number
   ): void {
-    const gltf = this.assets.models.charCommuterRigged;
-    if (!gltf) return;
-    const shirts = ['#D98A2B', '#1F6E4A', '#B5382B', '#2B5B8A', '#E2C044', '#7C3AED'];
-    const pants = ['#1F2E46', '#2C3036', '#4E3B2B', '#243B34'];
-    const skins = ['#6E4427', '#58341D', '#7D5132'];
-
+    const tints = ['#F2C98A', '#A8E6CF', '#F5A69B', '#B5D4F1', '#FCE38A', '#D8B4FE'];
     const cosH = Math.cos(headingRad);
     const sinH = Math.sin(headingRad);
     for (let i = 0; i < count; i += 1) {
@@ -1230,54 +1426,16 @@ export class HarareDrivingScene {
       const localZ = -2.4 - deterministicHash(i * 19 + Math.round(pz)) * 1.4;
       const wx = px + localX * cosH + localZ * sinH;
       const wz = pz - localX * sinH + localZ * cosH;
-
-      const obj = gltf.scene.clone(true);
-      obj.position.set(wx, 0.02, wz);
-      obj.rotation.set(0, headingRad + (deterministicHash(i * 11) - 0.5) * 1.2, 0);
-      const shirtHex = shirts[i % shirts.length];
-      const pantHex = pants[i % pants.length];
-      const skinHex = skins[i % skins.length];
-      obj.traverse((c) => {
-        if (c instanceof THREE.Mesh) {
-          c.castShadow = false;
-          c.receiveShadow = true;
-          const mats = Array.isArray(c.material) ? c.material : [c.material];
-          const cloned = mats.map((m) => {
-            if (!(m instanceof THREE.MeshStandardMaterial)) return m;
-            const cm = m.clone();
-            if (cm.name.includes('Char_Shirt')) cm.color.set(shirtHex);
-            else if (cm.name.includes('Char_Pants')) cm.color.set(pantHex);
-            else if (cm.name.includes('Char_Skin')) cm.color.set(skinHex);
-            return cm;
-          });
-          c.material = Array.isArray(c.material) ? cloned : cloned[0];
-        }
+      placements.push({
+        assetKey: 'charCommuterRigged',
+        x: wx,
+        z: wz,
+        rotY: headingRad + (deterministicHash(i * 11) - 0.5) * 1.2,
+        scale: 1.0,
+        isSmallProp: true,
+        tintHex: tints[i % tints.length],
       });
-      parent.add(obj);
     }
-  }
-
-  private placeAsset(
-    parent: THREE.Group,
-    assetKey: ModelAssetKey,
-    x: number,
-    z: number,
-    rotY: number,
-    scale = 1.0
-  ): void {
-    const gltf = this.assets.models[assetKey];
-    if (!gltf) return;
-    const obj = gltf.scene.clone(true);
-    obj.position.set(x, 0, z);
-    obj.rotation.set(0, rotY, 0);
-    if (scale !== 1) obj.scale.setScalar(scale);
-    obj.traverse((c) => {
-      if (c instanceof THREE.Mesh) {
-        c.castShadow = false;
-        c.receiveShadow = true;
-      }
-    });
-    parent.add(obj);
   }
 
   private createRainSystem(): THREE.Points {
@@ -1304,6 +1462,10 @@ export class HarareDrivingScene {
       this.disposeChunk(chunk);
     }
     this.activeChunks.clear();
+    this.staticInstancer.clearAllInstances();
+    this.instancerDirty = true;
+    this.lastInstancerSyncX = Number.NaN;
+    this.lastInstancerSyncZ = Number.NaN;
     if (this.navRibbonMesh) {
       this.scene.remove(this.navRibbonMesh);
       this.navRibbonMesh.geometry.dispose();
@@ -1314,10 +1476,31 @@ export class HarareDrivingScene {
 
   public dispose(): void {
     this.releaseStreamedChunks();
+    this.staticInstancer.dispose();
+    for (const lm of this.landmarkEntries) {
+      this.scene.remove(lm.group);
+      disposeBatchedStaticGroup(lm.group);
+    }
+    this.landmarkEntries.length = 0;
+    if (this.poiBeaconInstanced) {
+      this.poiBeacons.remove(this.poiBeaconInstanced);
+      this.poiBeaconInstanced.geometry.dispose();
+      (this.poiBeaconInstanced.material as THREE.Material).dispose();
+      this.poiBeaconInstanced.dispose();
+      this.poiBeaconInstanced = null;
+    }
     if (this.heroKombi) {
       this.heroKombi.dispose();
       this.heroKombi = null;
     }
+    this.heroContactShadow.geometry.dispose();
+    const csMat = this.heroContactShadow.material as THREE.MeshBasicMaterial;
+    csMat.map?.dispose();
+    csMat.dispose();
+    this.heroHeadlightBeams.geometry.dispose();
+    const hbMat = this.heroHeadlightBeams.material as THREE.MeshBasicMaterial;
+    hbMat.map?.dispose();
+    hbMat.dispose();
     this.groundMesh.geometry.dispose();
     (this.groundMesh.material as THREE.Material).dispose();
     this.groundTex.dispose();
@@ -1326,6 +1509,71 @@ export class HarareDrivingScene {
     this.rainPoints.geometry.dispose();
     (this.rainPoints.material as THREE.Material).dispose();
   }
+}
+
+function createVehicleContactShadowMesh(): THREE.Mesh {
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const grad = ctx.createRadialGradient(32, 64, 8, 32, 64, 58);
+    grad.addColorStop(0, 'rgba(12, 16, 22, 0.56)');
+    grad.addColorStop(0.55, 'rgba(12, 16, 22, 0.36)');
+    grad.addColorStop(1, 'rgba(12, 16, 22, 0.0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 64, 128);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  const geo = new THREE.PlaneGeometry(2.55, 5.55);
+  geo.rotateX(-Math.PI / 2);
+  const mat = new THREE.MeshBasicMaterial({
+    map: tex,
+    transparent: true,
+    depthWrite: false,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.set(0, 0.055, 0);
+  mesh.renderOrder = 1;
+  return mesh;
+}
+
+function createHeadlightBeamMesh(): THREE.Mesh {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, 128, 128);
+    // Soft twin warm headlight road cones projecting forward along +Z
+    for (const cx of [44, 84]) {
+      const grad = ctx.createRadialGradient(cx, 118, 4, cx, 70, 74);
+      grad.addColorStop(0, 'rgba(255, 245, 214, 0.52)');
+      grad.addColorStop(0.45, 'rgba(255, 238, 194, 0.24)');
+      grad.addColorStop(1, 'rgba(255, 232, 178, 0.0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(cx - 10, 126);
+      ctx.lineTo(cx - 42, 4);
+      ctx.lineTo(cx + 42, 4);
+      ctx.lineTo(cx + 10, 126);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  const geo = new THREE.PlaneGeometry(11.5, 34);
+  geo.rotateX(-Math.PI / 2);
+  const mat = new THREE.MeshBasicMaterial({
+    map: tex,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.set(0, 0.08, 19.5);
+  mesh.renderOrder = 2;
+  return mesh;
 }
 
 function isPointOnAnyRoad(

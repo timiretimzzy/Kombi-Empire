@@ -32,6 +32,12 @@ interface FrameSampleMetrics {
   geometries: number;
   textures: number;
   jsHeapUsedMb: number | null;
+  lastTickMs: number;
+  lastDrivingUpdateMs: number;
+  lastRenderMs: number;
+  activeChunks: number;
+  instancedBuildings: number;
+  instancedProps: number;
 }
 
 async function sampleFrames(page: Page, targetFrames = 45): Promise<FrameSampleMetrics> {
@@ -82,6 +88,12 @@ async function sampleFrames(page: Page, targetFrames = 45): Promise<FrameSampleM
       geometries: Number(perf.geometries ?? 0),
       textures: Number(perf.textures ?? 0),
       jsHeapUsedMb,
+      lastTickMs: Number(perf.lastTickMs ?? 0),
+      lastDrivingUpdateMs: Number(perf.lastDrivingUpdateMs ?? 0),
+      lastRenderMs: Number(perf.lastRenderMs ?? 0),
+      activeChunks: Number(perf.activeChunks ?? 0),
+      instancedBuildings: Number(perf.instancedBuildings ?? 0),
+      instancedProps: Number(perf.instancedProps ?? 0),
     };
   }, targetFrames);
 }

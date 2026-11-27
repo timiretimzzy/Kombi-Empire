@@ -3908,8 +3908,7 @@ body,
   display: flex;
   align-items: center;
   gap: 12px;
-  background: rgba(24, 30, 36, 0.88);
-  backdrop-filter: blur(8px);
+  background: rgba(20, 26, 32, 0.94);
   border: 1px solid rgba(233, 161, 59, 0.35);
   border-radius: 10px;
   padding: 8px 14px;

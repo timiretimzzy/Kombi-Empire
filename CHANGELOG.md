@@ -3,6 +3,25 @@
 All notable changes to **Kombi Empire** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.9.0-rc.2] — `KE-BETA5`: Driving Mode GPU Instancing, Live PostgreSQL 17.2 Validation & External Beta Qualification (`ADR-022`)
+
+### Added & Optimized
+- **Scene-Wide Driving Mode GPU Instancing, Frustum Culling & Pipeline Optimization (`drivingStaticInstancer.ts`, `harareDrivingScene.ts`, `drivingHud.ts`, `graphicsQuality.ts`, `style.css`, `main.ts`):**
+  - Replaced per-chunk `gltf.scene.clone(true)` building/prop/commuter meshes (`~2,035` draw calls in Dense CBD) with `DrivingStaticInstancedRenderer`: bakes each Blender 4.5 static GLB prototype once into 1–3 vertex-colored layers and instances across all active 420 m chunks with 2D camera view-cone frustum culling and zero material cloning leaks.
+  - Added 2D camera frustum culling to the 7-class civilian traffic pool, 720 m distance culling per Harare Hero Landmark, and collapsed ~40 individual POI ground beacon rings into 1 `InstancedMesh`.
+  - Switched matte roads, sidewalks, lot pads, buildings, and Highveld terrain to `MeshLambertMaterial` (with `#C6CBD2` neutral multiplier restoring authentic charcoal-grey Harare tarmac), replaced Low/Balanced Driving Mode shadow FBO passes with a zero-FBO grounded contact shadow plane while syncing `renderer.shadowMap.enabled`, replaced Low/Balanced night `SpotLight` toggling with an additive ground-projected headlight beam mesh (eliminating 750 ms dusk shader recompiles), removed `backdrop-filter: blur(8px)` from `.drv-nav-card` over the WebGL canvas, and throttled Driving HUD DOM updates (`12 Hz` diffed) and 2D OSM minimap redraws (`7 Hz`, 3 batched strokes).
+  - **Measured 60-second warmed-up Dense CBD results (`Intel Core i5-6300U` / `Intel HD Graphics 520`):** Desktop Chromium Balanced `26.0` → **`52.0 FPS`** (`98` DC, `-95.2%`), Desktop Chromium Low `26.8` → **`53.4 FPS`** (`86` DC, `-89.4%`), Desktop Firefox Balanced `15.7` → **`25.2 FPS`** (`98` DC), Desktop Firefox Low `16.4` → **`41.9 FPS`** (`81` DC).
+- **Live PostgreSQL 17.2 Validation & Real Production Bug Fix (`server/src/db/postgresStore.ts`, `tests/integration/keBeta5LivePostgres.test.ts`, `scripts/run_live_postgres_validation.mjs`):**
+  - Caught and fixed a genuine PostgreSQL bug in `PostgresDatabaseStore.deleteUserAndData()`: replaced non-existent `DELETE FROM user_sessions` with `DELETE FROM sessions` matching `server/migrations/001_initial_schema.sql`.
+  - Provisioned a real disposable **PostgreSQL 17.2** server locally and validated empty-DB schema migration (`8` tables), broken-migration atomic rollback, `/api/health`, register/verify/login/Argon2id, real concurrent `Promise.all` save locking (`200`/`409`), takeover + `game_save_history`, 24h session rotation preserving CSRF, cross-user isolation, `DELETE /api/auth/account` + feedback anonymization, password reset revocation, session expiry, and a full 2-database logical backup & restore drill (`dumpMs=79`, `restoreMs=1283`).
+- **Dual-Digest RC2 Packaging & Human Closed-Beta Playtest Kit (`package.json`, `scripts/generate_build_manifest.mjs`, `docs/release/KE-BETA5_*`):**
+  - Bumped release candidate to `0.9.0-rc.2`, updated `npm run build` to compile both client (`dist/`) and backend (`dist-server/`) before emitting `dist/build-manifest.json` with deterministic `clientBuildSha256` and `backendBuildSha256` hashes.
+  - Published `docs/release/KE-BETA5_RC2_RELEASE_PACKAGE.md` and `docs/release/KE-BETA5_HUMAN_PLAYTEST_KIT.md` (5 tester profiles, consent template, uncoached Session A/B/C protocols, P0–P3 triage SLA — zero invitations sent).
+
+### Verification (`docs/reports/KE-BETA5_EXTERNAL_BETA_QUALIFICATION_REPORT.md`)
+- Verified `npm run build` (`0` errors), **44 pure-TS domain files · 0 leaks**, **`40/40` Vitest files (`152/152` tests)** including standalone 180-day economy (`4/4`), 100-kombi scalability (`4/4`), and live PostgreSQL 17.2 (`1/1`), plus **`15/15` cross-browser Playwright QA tests** (including 60s sustained CBD benchmarks, 6-cycle memory soak, and Management Mode `< 120` DC parity: `97/114` Chromium, `97/114` Firefox, `95/96` Mobile Viewport Chrome).
+- **Status:** `ACCEPTED WITH CONDITIONS` — Desktop Closed Beta staging ready upon isolated staging PostgreSQL deploy; Physical Android gate explicitly **BLOCKED** (no physical device attached); public production (`https://timire.co.zw/kombi-empire`) strictly **ON HOLD**.
+
 ## [0.9.0-rc.1] — `KE-BETA4`: Release Candidate, Real-World Validation & Closed Beta Hardening (`ADR-021`)
 
 ### Added & Hardened
