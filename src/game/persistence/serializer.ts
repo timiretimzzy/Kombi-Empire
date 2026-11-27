@@ -74,11 +74,16 @@ import {
 import type { ClockState } from '../simulation/clock';
 import { cloneDrivingMasteryState } from '../driving/drivingMastery';
 import {
+  cloneActivePassengerTrip,
   cloneDrivingCareerStats,
   createInitialDrivingCareerStats,
   type DrivingCareerStats,
   type SimulationEngine,
 } from '../simulation/engine';
+import {
+  hydrateOnboardingGuideState,
+  type OnboardingGuideState,
+} from '../simulation/onboardingGuide';
 import {
   clampRouteFare,
   cloneManifest,
@@ -127,6 +132,8 @@ export interface SaveSnapshotV12 {
   compliance: ComplianceSystemState;
   zimbabweChaos: ZimbabweChaosState;
   drivingStats: DrivingCareerStats;
+  /** KE-PLAY1 additive optional onboarding progress (100% backward compatible with existing V1..V12 saves) */
+  onboardingGuide?: OnboardingGuideState;
   placedStructures: PlacedStructure[];
   notifications: SimNotification[];
   passengerState: PassengerSimulationState;
@@ -237,6 +244,7 @@ export function createSaveSnapshot(
     compliance: snap.compliance,
     zimbabweChaos: snap.zimbabweChaos,
     drivingStats: snap.drivingStats,
+    onboardingGuide: snap.onboardingGuide,
     placedStructures: snap.placedStructures,
     notifications: snap.notifications,
     passengerState: snap.passengerState,
@@ -626,7 +634,7 @@ export function deserializeSnapshot(rawJson: string): SaveSnapshotV11 {
       ? cloneZimbabweChaosState(rawZimChaos as ZimbabweChaosState)
       : createInitialZimbabweChaosState();
 
-  // 12. Migrate ADR-013 Open-World Driving Career Stats (V1..V11 -> V12)
+  // 12. Migrate ADR-013 Open-World Driving Career Stats (V1..V11 -> V12) & KE-PLAY1 activePassengerTrip
   const rawDriving = candidate.drivingStats as Partial<DrivingCareerStats> | undefined;
   const migratedDrivingStats: DrivingCareerStats =
     rawDriving && typeof rawDriving === 'object' && typeof rawDriving.totalPlayerDrivenKm === 'number'
@@ -641,12 +649,25 @@ export function deserializeSnapshot(rawJson: string): SaveSnapshotV11 {
             ? rawDriving.discoveredDistrictIds
             : ['cbd'],
           mastery: cloneDrivingMasteryState(rawDriving.mastery),
+          activePassengerTrip: cloneActivePassengerTrip(rawDriving.activePassengerTrip),
         })
       : createInitialDrivingCareerStats();
 
   const placedStructures: PlacedStructure[] = Array.isArray(candidate.placedStructures)
     ? (candidate.placedStructures as PlacedStructure[])
     : [];
+
+  // KE-PLAY1 additive onboarding hydration: veteran V1..V12 saves hydrate completed; fresh Day 1 starts at Step 1
+  const companyProfile = candidate.company as Partial<CompanyProfile>;
+  const isVeteranSave =
+    restoredDay > 1 ||
+    (companyProfile.finances?.lifetimeRevenue ?? 0) > 0 ||
+    migratedDrivingStats.totalDrivingPassengers > 0;
+  const migratedOnboardingGuide = hydrateOnboardingGuideState(
+    candidate.onboardingGuide as Partial<OnboardingGuideState> | undefined,
+    isVeteranSave,
+    restoredDay
+  );
 
   return {
     schemaVersion: SAVE_SCHEMA_VERSION,
@@ -675,6 +696,7 @@ export function deserializeSnapshot(rawJson: string): SaveSnapshotV11 {
     compliance: migratedCompliance,
     zimbabweChaos: migratedZimChaos,
     drivingStats: migratedDrivingStats,
+    onboardingGuide: migratedOnboardingGuide,
     placedStructures,
     notifications: Array.isArray(candidate.notifications)
       ? (candidate.notifications as SimNotification[])

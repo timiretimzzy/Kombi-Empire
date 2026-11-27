@@ -62,7 +62,7 @@ export const PLAYSTYLE_BADGES: readonly PlaystyleBadgeDef[] = [
     id: 'greater_harare_titan',
     title: 'Greater Harare Network Titan',
     playstyleLabel: 'Metropolitan',
-    requirementText: 'Unlock 10+ Harare districts & complete 8+ off-screen highway trips',
+    requirementText: 'Unlock 10+ Harare districts & complete 8+ regional highway runs',
     perkSummary: '-6% fleet fuel burn across metropolitan corridors',
     rewardCash: 750,
     rewardReputation: 4,

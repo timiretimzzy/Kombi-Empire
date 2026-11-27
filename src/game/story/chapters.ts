@@ -400,7 +400,7 @@ export const HARARE_STORY_CHAPTERS: readonly StoryChapterDef[] = [
     rewardReputation: 3,
     unlockDistrictIds: ['budiriro', 'kuwadzana', 'dzivarasekwa', 'mount_pleasant'],
     completionSummary:
-      'Your Rank L2 hub commands respect across the city. Zone 3 Greater Suburbs (Budiriro, Kuwadzana, Dzivarasekwa & Mount Pleasant UZ) are now unlocked!',
+      'Your Rank L2 hub commands respect across the city. Greater Harare’s western and northern suburbs (Budiriro, Kuwadzana, Dzivarasekwa & Mount Pleasant UZ) are now open!',
   },
   {
     chapterNumber: 4,
@@ -409,7 +409,7 @@ export const HARARE_STORY_CHAPTERS: readonly StoryChapterDef[] = [
     arcTier: 'playable_complete',
     monthLabel: 'Month 4',
     title: 'The Fleet That Almost Broke You',
-    subtitle: 'Act I Climax — Survive the VID audit, scale depots & claim your identity',
+    subtitle: 'Survive the VID audit, scale depots & define your fleet’s identity',
     leadSpeakerId: 'chipo_dube',
     openingBrief:
       'Chipo Dube spreads your ledger across the desk: "Growth always sends a bill. Four kombis mean heavier fuel burn, mechanic workloads, and loan installments — and Inspector Makoni just scheduled a surprise municipal safety blitz across CBD."',
@@ -426,7 +426,7 @@ export const HARARE_STORY_CHAPTERS: readonly StoryChapterDef[] = [
       },
     ],
     onboardingTip:
-      'Build an operational depot structure (Workshop, Shelter, Bowser, or Kiosk), expand to 4+ kombis, and complete 2+ off-screen highway legs.',
+      'Build an operational depot structure (Workshop, Shelter, Bowser, or Kiosk), expand to 4+ kombis, and complete 2+ regional highway runs.',
     decision: {
       id: 'dec_ch4_growth_crisis',
       chapterNumber: 4,
@@ -477,7 +477,7 @@ export const HARARE_STORY_CHAPTERS: readonly StoryChapterDef[] = [
       id: 'evt_ch4_act1_reckoning',
       chapterNumber: 4,
       speakerId: 'mai_rudo',
-      title: 'Act I Payoff: The Harare Tribune & Corridor Reckoning',
+      title: 'The Harare Tribune & Corridor Reckoning',
       dialogue:
         'A Harare business reporter visits your Rank L2 hub after watching you climb from one battered H100 to a real metropolitan fleet. Auntie Mai Rudo smiles: "Uncle Tendai would be proud. Tell the city what your fleet stands for going into Greater Harare."',
       choices: [
@@ -491,7 +491,7 @@ export const HARARE_STORY_CHAPTERS: readonly StoryChapterDef[] = [
           relationshipDeltas: { mai_rudo: 18, tariro: 16 },
           setFlags: ['act1_trusted_neighborhood'],
           outcomeText: 'The Tribune runs your Bay 1 origin story on page 3 — queues greet your vans by name.',
-          memoryNote: 'Declared your Act I identity as Harare’s People’s Rank Carrier.',
+          memoryNote: 'Declared your fleet’s identity as Harare’s People’s Rank Carrier.',
         },
         {
           id: 'act1_pick_commercial',
@@ -503,7 +503,7 @@ export const HARARE_STORY_CHAPTERS: readonly StoryChapterDef[] = [
           relationshipDeltas: { chipo_dube: 18, chairman_gondo: 12 },
           setFlags: ['act1_commercial_discipline'],
           outcomeText: 'Suppliers and bankers start calling you first when clean HiAce units land in Harare.',
-          memoryNote: 'Declared your Act I identity as a Disciplined Commercial Fleet Builder.',
+          memoryNote: 'Declared your fleet’s identity as a Disciplined Commercial Fleet Builder.',
         },
         {
           id: 'act1_pick_road_captain',
@@ -515,7 +515,7 @@ export const HARARE_STORY_CHAPTERS: readonly StoryChapterDef[] = [
           relationshipDeltas: { big_sam: 18, tee_moyo: 14, kuda_chari: 10 },
           setFlags: ['act1_road_captain'],
           outcomeText: 'Even Kuda Chari admits you know every pothole from Mbare to Avondale personally.',
-          memoryNote: 'Declared your Act I identity as a hands-on Harare Road Captain.',
+          memoryNote: 'Declared your fleet’s identity as a hands-on Harare Road Captain.',
         },
       ],
     },
@@ -534,7 +534,7 @@ export const HARARE_STORY_CHAPTERS: readonly StoryChapterDef[] = [
       },
       {
         id: 'obj_ch4_offscreen',
-        label: 'Complete 2+ Greater Harare off-screen highway legs',
+        label: 'Complete 2+ Greater Harare regional highway runs',
         kind: 'offscreen_trips',
         target: 2,
       },
@@ -543,7 +543,7 @@ export const HARARE_STORY_CHAPTERS: readonly StoryChapterDef[] = [
     rewardReputation: 4,
     unlockDistrictIds: ['mabvuku', 'tafara', 'borrowdale'],
     completionSummary:
-      'Act I Complete — You survived the growth crucible! Zone 4 Outer Metropolitan Harare (Mabvuku, Tafara & Borrowdale Village) is now open as Act II begins!',
+      'You survived the growth crucible! Outer Metropolitan Harare (Mabvuku, Tafara & Borrowdale Village) is now open as your network expands.',
   },
   {
     chapterNumber: 5,
@@ -644,7 +644,7 @@ export const HARARE_STORY_CHAPTERS: readonly StoryChapterDef[] = [
         {
           id: 'ch5_build_elders_shelter',
           label: 'Build a Shaded Elders’ & Mothers’ Bench at Bay 1 (-$280)',
-          tradeoffHint: 'Completes Mai Rudo’s arc with deep community devotion and calmer rank queues.',
+          tradeoffHint: 'Honours Mai Rudo’s years at Bay 1 with deep community devotion and calmer rank queues.',
           consequenceSummary: 'Persistent: +7% commuter patience, +4% boarding, +26 Mai Rudo',
           cashDelta: -280,
           reputationDelta: 4,
@@ -691,7 +691,7 @@ export const HARARE_STORY_CHAPTERS: readonly StoryChapterDef[] = [
     rewardReputation: 4,
     unlockDistrictIds: [],
     completionSummary:
-      'Your Level 3 Major Terminal and metropolitan routes anchor Greater Harare mobility. Enter Chapter 6 to declare your mid-campaign charter and confront Chipo’s ethical finance test!',
+      'Your Level 3 Major Terminal and metropolitan routes anchor Greater Harare mobility. Enter Month 6 to declare your operating charter and face Chipo’s ethical finance test.',
   },
   {
     chapterNumber: 6,
@@ -708,7 +708,7 @@ export const HARARE_STORY_CHAPTERS: readonly StoryChapterDef[] = [
       {
         requiresFlag: 'ch5_kuda_alliance',
         brief:
-          'Even Kuda Chari attends the morning gathering beside Mai Rudo and Chipo: "Our timetable pact quieted the outer ranks. Now Harare City Council wants to know what permanent philosophy anchors your company before Season 3 tenders open."',
+          'Even Kuda Chari attends the morning gathering beside Mai Rudo and Chipo: "Our timetable pact quieted the outer ranks. Now Harare City Council wants to know what permanent philosophy anchors your company before the municipal tenders open."',
       },
       {
         requiresFlag: 'ch5_solo_dominance',
@@ -778,7 +778,7 @@ export const HARARE_STORY_CHAPTERS: readonly StoryChapterDef[] = [
         {
           id: 'ch6_back_chipo_union',
           label: 'Co-Found Chipo’s Transparent Credit Union (-$400 seed, +35 Credit)',
-          tradeoffHint: 'Completes Chipo’s arc, permanently lifts credit score, trims upkeep & unlocks Seke Relief contract.',
+          tradeoffHint: 'Realises Chipo’s vision for ethical transport finance, permanently lifts credit score, trims upkeep & unlocks the Seke Relief contract.',
           consequenceSummary: 'Persistent: +35 credit score, -4% upkeep, unlocks Seke Peak Relief contract',
           cashDelta: -400,
           reputationDelta: 4,
@@ -837,10 +837,10 @@ export const HARARE_STORY_CHAPTERS: readonly StoryChapterDef[] = [
     rewardReputation: 4,
     unlockDistrictIds: [],
     completionSummary:
-      'Act II Complete! Your company survived growing pains with a clear identity — Act III (The Business Behind the Empire) opens municipal tenders, industrial depots, and Kuda’s debt reckoning!',
+      'Your company weathered growing pains with a clear identity — municipal tenders, industrial depots, and Kuda’s debt reckoning now lie ahead.',
   },
   // =========================================================================
-  // ACT III / SEASON 3: THE BUSINESS BEHIND THE EMPIRE (Months 7–9)
+  // SEASON 3: THE BUSINESS BEHIND THE EMPIRE (Months 7–9)
   // =========================================================================
   {
     chapterNumber: 7,
@@ -1051,7 +1051,7 @@ export const HARARE_STORY_CHAPTERS: readonly StoryChapterDef[] = [
         {
           id: 'ch8_rescue_kuda_partner',
           label: 'Co-Guarantee Kuda’s Debt Restructuring (-$650, Permanent Ally)',
-          tradeoffHint: 'Completes Kuda’s redemption arc! Slashes rival aggression across Harare and boosts bank credit.',
+          tradeoffHint: 'Turns your fiercest rival into a loyal partner, slashes rival aggression across Harare, and boosts bank credit.',
           consequenceSummary: 'Persistent: -20% rival aggression, +20 credit score, +36 Kuda trust',
           cashDelta: -650,
           reputationDelta: 4,
@@ -1120,7 +1120,7 @@ export const HARARE_STORY_CHAPTERS: readonly StoryChapterDef[] = [
       },
     ],
     onboardingTip:
-      'Unlock 12+ Greater Harare districts and operate 7+ kombis to enter Act IV: The Harare Reckoning.',
+      'Unlock 12+ Greater Harare districts and operate 7+ kombis to prepare for The Harare Reckoning.',
     decision: {
       id: 'dec_ch9_rival_summit',
       chapterNumber: 9,
@@ -1178,7 +1178,7 @@ export const HARARE_STORY_CHAPTERS: readonly StoryChapterDef[] = [
         {
           id: 'ch9_sign_tariro_charter',
           label: 'Sign Tariro’s Citywide Commuter Charter (-$300 timetable boards)',
-          tradeoffHint: 'Completes Tariro’s character arc! Permanently boosts demand & patience across Harare.',
+          tradeoffHint: 'Fulfils Tariro’s push for dignified commuter standards and permanently boosts demand & patience across Harare.',
           consequenceSummary: 'Persistent: +5% demand, +6% patience, +28 Tariro trust',
           cashDelta: -300,
           reputationDelta: 4,
@@ -1209,10 +1209,10 @@ export const HARARE_STORY_CHAPTERS: readonly StoryChapterDef[] = [
     rewardReputation: 4,
     unlockDistrictIds: [],
     completionSummary:
-      'Act III Complete! You command the business behind the empire — brace for Act IV (The Harare Reckoning): the Great Fuel Crunch, Digital Modernisation, and Your Earned Legacy!',
+      'You command the business behind the empire — brace for The Harare Reckoning: the Great Fuel Crunch, digital modernisation, and the legacy your fleet has earned.',
   },
   // =========================================================================
-  // ACT IV / SEASON 4: THE HARARE RECKONING (Months 10–12 · Earned Endings)
+  // SEASON 4: THE HARARE RECKONING (Months 10–12 · Legacy Charters)
   // =========================================================================
   {
     chapterNumber: 10,
@@ -1296,7 +1296,7 @@ export const HARARE_STORY_CHAPTERS: readonly StoryChapterDef[] = [
         {
           id: 'ch10_join_makoni_board',
           label: 'Co-Chair the Zero-Defect Safety Board (-$450 audit kit)',
-          tradeoffHint: 'Completes Inspector Makoni’s arc! Permanent VID shield & preventative maintenance savings.',
+          tradeoffHint: 'Earns Inspector Makoni’s lasting respect, grants a permanent VID safety shield & lowers preventative maintenance costs.',
           consequenceSummary: 'Persistent: Permanent VID shield, -5% maintenance, +30 Makoni',
           cashDelta: -450,
           reputationDelta: 5,
@@ -1353,7 +1353,7 @@ export const HARARE_STORY_CHAPTERS: readonly StoryChapterDef[] = [
       },
     ],
     onboardingTip:
-      'Hold a Level 3 Central Rank, achieve Reputation 74+, and prepare for Chapter 12’s Earned Legacy vote!',
+      'Hold a Level 3 Central Rank, achieve Reputation 74+, and prepare for Month 12’s Harare Legacy Charter vote.',
     decision: {
       id: 'dec_ch11_modernization',
       chapterNumber: 11,
@@ -1411,7 +1411,7 @@ export const HARARE_STORY_CHAPTERS: readonly StoryChapterDef[] = [
         {
           id: 'ch11_accept_gondo_seat',
           label: 'Accept the HCOA Executive Council Seat (-$400 endowment)',
-          tradeoffHint: 'Completes Chairman Gondo’s arc! Permanently slashes rank dues and quiets corridor disputes.',
+          tradeoffHint: 'Honours Chairman Gondo’s retirement, permanently slashes rank dues, and quiets corridor disputes.',
           consequenceSummary: 'Persistent: -10% rank fees, -15% rival aggression, +30 Gondo',
           cashDelta: -400,
           reputationDelta: 3,
@@ -1442,7 +1442,7 @@ export const HARARE_STORY_CHAPTERS: readonly StoryChapterDef[] = [
     rewardReputation: 4,
     unlockDistrictIds: [],
     completionSummary:
-      'Every institution in Harare recognises your fleet. Enter Chapter 12 — where your actual history unlocks your Earned Legacy Ending!',
+      'Every institution in Harare recognises your fleet. Enter Month 12 — where your track record opens your Harare Legacy Charter.',
   },
   {
     chapterNumber: 12,
@@ -1451,7 +1451,7 @@ export const HARARE_STORY_CHAPTERS: readonly StoryChapterDef[] = [
     arcTier: 'playable_complete',
     monthLabel: 'Month 12',
     title: 'The Legacy of Harare',
-    subtitle: 'Claim your Earned 12-Month Harare Legacy & enter Endless Sandbox',
+    subtitle: 'Claim your 12-Month Harare Legacy Charter & keep running across Greater Harare',
     leadSpeakerId: 'mai_rudo',
     openingBrief:
       'Auntie Mai Rudo smiles across a bustling Level 3 Central Rank as morning sun hits the jacarandas: "Twelve months ago you started at Bay 1 with one brass key and Uncle Tendai’s name. Today the city measures what you actually built — claim the Legacy Charter your record has earned."',
@@ -1473,14 +1473,14 @@ export const HARARE_STORY_CHAPTERS: readonly StoryChapterDef[] = [
       },
     ],
     onboardingTip:
-      'Select an EARNED Legacy Charter (unlocked by your actual campaign record), operate 8+ kombis across 14+ districts, and unlock Endless Harare Sandbox!',
+      'Select a Legacy Charter backed by your year-long record, operate 8+ kombis across 14+ districts, and continue building your Greater Harare empire.',
     decision: {
       id: 'dec_ch12_final_legacy',
       chapterNumber: 12,
       speakerId: 'mai_rudo',
-      title: 'Your Earned Harare Transport Legacy',
+      title: 'Your Harare Transport Legacy Charter',
       dialogue:
-        'A full year of driving, cashflow discipline, alliances, and crisis calls culminates today. Only charters backed by your real track record stand unlocked — which earned legacy defines your empire?',
+        'A full year of driving, cashflow discipline, alliances, and crisis calls culminates today. Only charters backed by your real track record stand open — which legacy defines your empire?',
       choices: [
         {
           id: 'ch12_dominant_private',
@@ -1497,7 +1497,7 @@ export const HARARE_STORY_CHAPTERS: readonly StoryChapterDef[] = [
           relationshipDeltas: { chipo_dube: 30, chairman_gondo: 22, kuda_chari: 15 },
           setFlags: ['ending_dominant_private'],
           setPhilosophy: 'fleet_industrialist',
-          outcomeText: 'Ending Unlocked: Dominant Private Operator — your brand commands the Harare skyline!',
+          outcomeText: 'Legacy Sealed: Dominant Private Operator — your brand commands the Harare skyline!',
           memoryNote: 'Crowned Harare’s Dominant Private Transport Operator.',
         },
         {
@@ -1519,7 +1519,7 @@ export const HARARE_STORY_CHAPTERS: readonly StoryChapterDef[] = [
           relationshipDeltas: { tariro: 35, mai_rudo: 32, officer_makoni: 25 },
           setFlags: ['ending_commuter_first'],
           setPhilosophy: 'commuter_champion',
-          outcomeText: 'Ending Unlocked: Commuter-First Operator — the people’s champion of Zimbabwean transit!',
+          outcomeText: 'Legacy Sealed: Commuter-First Operator — the people’s champion of Zimbabwean transit!',
           memoryNote: 'Crowned Harare’s Commuter-First Operator.',
         },
         {
@@ -1539,7 +1539,7 @@ export const HARARE_STORY_CHAPTERS: readonly StoryChapterDef[] = [
           relationshipDeltas: { big_sam: 35, tee_moyo: 35, mai_rudo: 26 },
           setFlags: ['ending_cooperative_empire'],
           setPhilosophy: 'crew_cooperative',
-          outcomeText: 'Ending Unlocked: Cooperative Transport Empire — built by crews, owned by crews!',
+          outcomeText: 'Legacy Sealed: Cooperative Transport Empire — built by crews, owned by crews!',
           memoryNote: 'Founded Zimbabwe’s Cooperative Transport Empire.',
         },
         {
@@ -1558,7 +1558,7 @@ export const HARARE_STORY_CHAPTERS: readonly StoryChapterDef[] = [
           relationshipDeltas: { officer_makoni: 30, chairman_gondo: 28, chipo_dube: 22 },
           setFlags: ['ending_contract_specialist'],
           setPhilosophy: 'contract_specialist',
-          outcomeText: 'Ending Unlocked: Metropolitan Contract Specialist — Harare’s official institutional partner!',
+          outcomeText: 'Legacy Sealed: Metropolitan Contract Specialist — Harare’s official institutional partner!',
           memoryNote: 'Became Harare’s Metropolitan Contract Specialist.',
         },
         {
@@ -1577,7 +1577,7 @@ export const HARARE_STORY_CHAPTERS: readonly StoryChapterDef[] = [
           relationshipDeltas: { chipo_dube: 28, tee_moyo: 26, mai_rudo: 24 },
           setFlags: ['ending_diversified_company'],
           setPhilosophy: 'diversified_empire',
-          outcomeText: 'Ending Unlocked: Highly Diversified Transport Company — an enduring Zimbabwean conglomerate!',
+          outcomeText: 'Legacy Sealed: Highly Diversified Transport Company — an enduring Zimbabwean conglomerate!',
           memoryNote: 'Built a Highly Diversified Zimbabwean Transport Conglomerate.',
         },
       ],
@@ -1586,33 +1586,33 @@ export const HARARE_STORY_CHAPTERS: readonly StoryChapterDef[] = [
       id: 'evt_ch12_harare_epilogue',
       chapterNumber: 12,
       speakerId: 'mai_rudo',
-      title: 'Morning Light at Bay 1 — The Endless Torch',
+      title: 'Morning Light at Bay 1 — The Road Ahead',
       dialogue:
-        'As your legacy plaque is bolted above Bay 1, all eight faces of your Harare journey raise enamel tea mugs in the warm highveld morning. Mai Rudo smiles: "The first year is history. Where does your Endless Empire roll next?"',
+        'As your legacy plaque is bolted above Bay 1, all eight faces of your Harare journey raise enamel tea mugs in the warm highveld morning. Mai Rudo smiles: "The first year is history. Where does your Harare empire roll next?"',
       choices: [
         {
           id: 'ch12_epilogue_endless_driver',
-          label: 'Keep Driving Every Harare Road Myself (+$500, Endless Road Spirit)',
-          tradeoffHint: 'Dedicates your Endless Sandbox to mastering all 16 districts behind the wheel.',
-          consequenceSummary: 'Celebrates Road Captain spirit into Endless Harare Sandbox',
+          label: 'Keep Driving Every Harare Road Myself (+$500, Open-Road Spirit)',
+          tradeoffHint: 'Dedicates your next chapter to mastering all 16 Harare districts behind the wheel.',
+          consequenceSummary: 'Celebrates Road Captain spirit across all 16 Greater Harare districts',
           cashDelta: 500,
           reputationDelta: 2,
           relationshipDeltas: { big_sam: 12, mai_rudo: 12, tee_moyo: 10 },
           setFlags: ['epilogue_road_spirit'],
           outcomeText: 'You pocket the brass key to "First Light" — Harare’s roads are forever open ahead of you.',
-          memoryNote: 'Entered Endless Harare Sandbox with the brass key to Bay 1.',
+          memoryNote: 'Set out into Year Two across Greater Harare with the brass key to Bay 1.',
         },
         {
           id: 'ch12_epilogue_endless_tycoon',
-          label: 'Expand Across Every Corridor Debt-Free (+$750, Endless Mastery)',
-          tradeoffHint: 'Dedicates your Endless Sandbox to building a debt-free 10-kombi flagship empire.',
-          consequenceSummary: 'Celebrates Metropolitan Mastery into Endless Harare Sandbox',
+          label: 'Expand Across Every Corridor Debt-Free (+$750, Fleet Mastery)',
+          tradeoffHint: 'Dedicates your next chapter to building a debt-free 10-kombi flagship empire.',
+          consequenceSummary: 'Celebrates Metropolitan Mastery across Greater Harare corridors',
           cashDelta: 750,
           reputationDelta: 2,
           relationshipDeltas: { chipo_dube: 12, tariro: 12, chairman_gondo: 10 },
           setFlags: ['epilogue_tycoon_spirit'],
           outcomeText: 'Chipo opens Volume Two of the company ledger as fresh commuters stream into Bay 1.',
-          memoryNote: 'Launched Volume Two of the Harare Empire in Endless Sandbox.',
+          memoryNote: 'Launched Volume Two of the Harare Empire across every corridor.',
         },
       ],
     },
@@ -1625,7 +1625,7 @@ export const HARARE_STORY_CHAPTERS: readonly StoryChapterDef[] = [
     rewardReputation: 5,
     unlockDistrictIds: [],
     completionSummary:
-      '12-Month 4-Season Harare Campaign Complete! Your Earned Legacy is sealed and Endless Open-World Driving & Empire Sandbox is now permanently unlocked.',
+      'Your first year across Greater Harare is complete! Your Legacy Charter is sealed, and all 16 districts remain open for unrestricted driving and fleet expansion.',
   },
 ];
 
