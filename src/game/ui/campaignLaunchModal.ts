@@ -161,7 +161,7 @@ export class CampaignLaunchModal {
       <div class="cl-card" data-testid="campaign-launch-card">
         <div class="cl-header">
           <div>
-            <div class="cl-kicker">HARARE, ZIMBABWE · 06:00 AM · CLOSED BETA</div>
+            <div class="cl-kicker">HARARE, ZIMBABWE · 06:00 AM · FIRST SHIFT</div>
             <h1 class="cl-title">KOMBI EMPIRE</h1>
             <p class="cl-premise">
               Auntie Mai Rudo drops Uncle Tendai’s worn <strong>1998 Toyota HiAce H100</strong> keys into your palm at Bay 1.
@@ -179,7 +179,7 @@ export class CampaignLaunchModal {
           existingSaves.length > 0 && !this.isFreshDeviceMode
             ? `
           <div class="cl-existing-strip">
-            <div class="cl-label">EXISTING CAMPAIGNS ON THIS DEVICE (SAFE — CLICK TO LOAD)</div>
+            <div class="cl-label">PICK UP WHERE YOU LEFT OFF ON THIS DEVICE</div>
             <div class="cl-existing-row">
               ${existingSaves
                 .map(
@@ -251,12 +251,12 @@ export class CampaignLaunchModal {
                   >
                     <div class="cl-slot-head">
                       <strong>${s.label}</strong>
-                      <span>${s.exists ? `OCCUPIED · Day ${s.day ?? 1}` : 'EMPTY SLOT'}</span>
+                      <span>${s.exists ? `Day ${s.day ?? 1}` : 'OPEN SLOT'}</span>
                     </div>
                     <small>${
                       s.exists
                         ? `${s.companyName ?? 'Saved Company'} · US$${Math.round(s.cash ?? 0).toLocaleString()} · ${s.fleetCount ?? 1} kombi(s)`
-                        : 'Clean fresh start — zero inherited progress'
+                        : 'A fresh start — one kombi, one permit'
                     }</small>
                   </button>
                 `;
@@ -265,7 +265,7 @@ export class CampaignLaunchModal {
             </div>
 
             <div class="cl-start-summary">
-              <div class="cl-label">DAY 1 STARTING REALITY (NO HANDOUTS)</div>
+              <div class="cl-label">YOUR FIRST DAY — WHAT YOU START WITH</div>
               <ul>
                 <li><b>1 Kombi:</b> 1998 Toyota HiAce H100 ("First Light")</li>
                 <li><b>1 Route:</b> Mbare Musika ↔ Harare CBD (Bay 1)</li>
