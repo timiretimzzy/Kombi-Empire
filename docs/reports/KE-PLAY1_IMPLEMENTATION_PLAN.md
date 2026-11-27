@@ -4,7 +4,7 @@
 - **Product Release Baseline:** `v0.9.0-rc.3` (App commit `b768c83`; `KE-OPS1` governance commit `d2e4770` on `main`)
 - **Preserved Prior WIP Branch:** `wip/ke-play1-pre-ops1` (`3f71322`)
 - **Orchestration Mode:** 4 Disjoint Specialist Implementation Lanes (isolated git worktrees `workspace: "share"` for concurrent writers) → Single Integration Owner (`src/main.ts` + E2E + Phase 5 docs) → Independent Read-Only `pro`-Model Verification (`technical-qa-verifier`) → Uncoached Human Beta Validation (`G10`)
-- **Plan Review:** Independent read-only `technical-qa-verifier` review completed 2026-11-27; see [KE-PLAY1_PLAN_VERIFICATION_REPORT.md](./KE-PLAY1_PLAN_VERIFICATION_REPORT.md). Content/ownership/contracts passed for remaining work. The required pre-implementation chronology gate was missed for already-landed Lanes A and C and is recorded as a governance deviation; this review does not retroactively certify their ordering. A subsequent UI audit and verifier follow-up identified contract attribution and exact browser assertion gaps for Lane D; the plan was corrected and requires final follow-up review before Lane D implementation.
+- **Plan Review:** Independent read-only `technical-qa-verifier` review completed 2026-11-27; see [KE-PLAY1_PLAN_VERIFICATION_REPORT.md](./KE-PLAY1_PLAN_VERIFICATION_REPORT.md). Content/ownership/contracts passed for remaining work. The required pre-implementation chronology gate was missed for already-landed Lanes A and C and is recorded as a governance deviation; this review does not retroactively certify their ordering. A subsequent UI audit and verifier follow-up identified contract attribution and exact browser assertion gaps for Lane D; the plan was corrected, and the required follow-up read-only verification passed all six readiness checks on 2026-11-27 before Lane D implementation — see [KE-PLAY1_FOLLOW_UP_PLAN_VERIFICATION_REPORT.md](./KE-PLAY1_FOLLOW_UP_PLAN_VERIFICATION_REPORT.md).
 - **Applicable Product Quality Gates (`docs/ops/03_PRODUCT_QUALITY_GATES.md`):**
   - **REQUIRED:** `G1` Functional Correctness, `G2` Gameplay Usability, `G3` Visual Quality, `G5` Performance (`< 120` Mgmt DC & `KE-BETA5` Driving FPS/DC parity), `G6` Map & World Integrity, `G8` Data & Save Compatibility (`V1..V12`), `G9` Accessibility, `G10` Human Player Validation (4/5 uncoached testers — reported `PENDING` until real testers run).
   - **CHECK:** `G7` Security (verify zero regressions to auth/CSRF/cloud saves; backend untouched).
@@ -287,6 +287,7 @@ All 4 lanes code strictly against the contracts below. **No lane may break or si
   - `src/game/ui/campaignLaunchModal.ts`
   - `src/game/ui/accountModal.ts`
   - `src/style.css`
+  - `src/styles/**` *(per the Product Owner's Lane D ownership brief; landing-page CSS blur remediation)*
   - `docs/reports/KE-PLAY1_LANE_D_SESSION_REPORT.md` *(new)*
 - **Files Prohibited from Changing:** `src/main.ts`, `src/game/simulation/**`, `src/game/driving/**`, `src/game/world/**`, `src/game/rendering/**`, `src/game/story/**`, `server/**`, `tests/**`.
 - **Definition of Done:**
