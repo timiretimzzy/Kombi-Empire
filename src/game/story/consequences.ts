@@ -1,11 +1,11 @@
 import type { StoryCharacterId, StoryState } from './types';
 
 /**
- * KE-BETA2 Persistent Choice & Consequence Engine (Pure TypeScript)
- * -----------------------------------------------------------------
- * Translates persisted `StoryState` flags, resolved decisions, and Trusted Ally
- * relationships into real, deterministic simulation modifiers, unlocked driving
- * contracts, and transparent player-visible consequence tags.
+ * KE-BETA2 / KE-BETA3 Persistent Choice & Consequence Engine (Pure TypeScript)
+ * ----------------------------------------------------------------------------
+ * Translates persisted `StoryState` flags across ALL 12 chapters (Acts I–IV)
+ * and Trusted Ally relationships into real, deterministic simulation modifiers,
+ * unlocked driving contracts, and transparent player-visible consequence tags.
  *
  * Rule: Never promise a consequence in dialogue that is not mechanically wired here
  * and executed inside `SimulationEngine` / `HarareDrivingSession`.
@@ -41,7 +41,7 @@ export interface CampaignConsequenceModifiers {
   creditScoreBonus: number;
   /** Multiplier applied to rival encroachment aggressiveness (lower = calmer) */
   rivalAggressionMult: number;
-  /** True when Makoni Ally or Ch.4 Safety Audit reduces routine VID roadblock friction */
+  /** True when Makoni Ally or safety audits reduce routine VID roadblock friction */
   complianceShieldActive: boolean;
   /** Choice-gated exclusive Driving Mode contracts unlocked by your campaign path */
   unlockedStoryContractIds: string[];
@@ -68,9 +68,9 @@ export function computeCampaignConsequences(state: StoryState): CampaignConseque
   const unlockedStoryContractIds: string[] = [];
   const activeTags: CampaignConsequenceTag[] = [];
 
-  // -------------------------------------------------------------------------
-  // 1. PERSISTENT STORY DECISION CONSEQUENCES (Chapters 1–4 + Act II–IV)
-  // -------------------------------------------------------------------------
+  // =========================================================================
+  // ACT I (Chapters 1–4): THE HUSTLE
+  // =========================================================================
 
   // Chapter 1 Opening: Uncle Tendai's Bay & Tee's Spanner Tab
   if (has('ch1_brand_fair')) {
@@ -308,46 +308,354 @@ export function computeCampaignConsequences(state: StoryState): CampaignConseque
     });
   }
 
-  // Act II–IV Story Flags (Chapters 5–12 continuity)
+  // =========================================================================
+  // ACT II (Chapters 5–6): GROWING PAINS
+  // =========================================================================
+
   if (has('ch5_kuda_alliance')) {
-    rivalAggressionMult -= 0.25;
+    rivalAggressionMult -= 0.22;
+    rankFeeMult -= 0.04;
     activeTags.push({
       id: 'ch5_kuda_alliance',
       label: 'Kuda Corridor Timetable Pact',
-      effect: '-25% rival corridor aggression',
+      effect: '-22% rival aggression, -4% shared rank fees',
+      tone: 'pos',
+      sourceChapter: 5,
+    });
+  } else if (has('ch5_solo_dominance')) {
+    routeDemandBonusPct += 0.05;
+    rivalAggressionMult += 0.12;
+    activeTags.push({
+      id: 'ch5_solo_dominance',
+      label: 'Undisputed Solo Network Flagship',
+      effect: '+5% citywide demand, +12% rival counter-push',
+      tone: 'mixed',
+      sourceChapter: 5,
+    });
+  } else if (has('ch5_gondo_corridor_swap')) {
+    rankFeeMult -= 0.08;
+    boardingSpeedMult += 0.04;
+    activeTags.push({
+      id: 'ch5_gondo_corridor_swap',
+      label: 'HCOA Mediated Bay Swap',
+      effect: '-8% rank fees, +4% bay boarding speed',
       tone: 'pos',
       sourceChapter: 5,
     });
   }
-  if (has('ch8_bulk_diesel')) {
+
+  if (has('ch5_mai_rudo_bench')) {
+    passengerPatienceMult += 0.07;
+    boardingSpeedMult += 0.04;
+    activeTags.push({
+      id: 'ch5_mai_rudo_bench',
+      label: 'Mai Rudo’s Shaded Elders’ Shelter',
+      effect: '+7% commuter patience, +4% boarding speed',
+      tone: 'pos',
+      sourceChapter: 5,
+    });
+  } else if (has('ch5_mai_rudo_express_bays')) {
+    boardingSpeedMult += 0.08;
+    rankFeeMult += 0.03;
+    activeTags.push({
+      id: 'ch5_mai_rudo_express_bays',
+      label: 'Bay 1 Express Loading Lanes',
+      effect: '+8% boarding speed, +3% bay marshal overhead',
+      tone: 'mixed',
+      sourceChapter: 5,
+    });
+  }
+
+  if (has('ch6_chipo_credit_union')) {
+    creditScoreBonus += 35;
+    maintenanceCostMult -= 0.04;
+    unlockedStoryContractIds.push('drv_story_seke_relief');
+    activeTags.push({
+      id: 'ch6_chipo_credit_union',
+      label: 'Chipo’s Harare Transport Credit Union',
+      effect: '+35 credit score, -4% upkeep, unlocks Seke Peak Relief contract',
+      tone: 'pos',
+      sourceChapter: 6,
+    });
+  } else if (has('ch6_private_syndicate_cash')) {
+    creditScoreBonus -= 15;
+    fuelCostMult -= 0.04;
+    activeTags.push({
+      id: 'ch6_private_syndicate_cash',
+      label: 'Private Financier Rebate',
+      effect: '-4% fuel spend, -15 bank credit score',
+      tone: 'mixed',
+      sourceChapter: 6,
+    });
+  } else if (has('ch6_seke_relief_charter')) {
+    routeDemandBonusPct += 0.04;
+    unlockedStoryContractIds.push('drv_story_seke_relief');
+    activeTags.push({
+      id: 'ch6_seke_relief_charter',
+      label: 'Seke Peak Commuter Relief',
+      effect: '+4% corridor demand, unlocks Seke Peak Relief driving contract',
+      tone: 'pos',
+      sourceChapter: 6,
+    });
+  }
+
+  // =========================================================================
+  // ACT III (Chapters 7–9): THE BUSINESS BEHIND THE EMPIRE
+  // =========================================================================
+
+  if (has('ch7_compliance_bid')) {
+    complianceShieldActive = true;
+    rankFeeMult -= 0.05;
+    activeTags.push({
+      id: 'ch7_compliance_bid',
+      label: 'Zero-Defect Municipal Feeder',
+      effect: 'Routine VID shield, -5% municipal rank fees',
+      tone: 'pos',
+      sourceChapter: 7,
+    });
+  } else if (has('ch7_capacity_bid')) {
+    boardingSpeedMult += 0.06;
+    maintenanceCostMult += 0.04;
+    activeTags.push({
+      id: 'ch7_capacity_bid',
+      label: 'High-Frequency Peak Feeder',
+      effect: '+6% boarding rate, +4% daily wear upkeep',
+      tone: 'mixed',
+      sourceChapter: 7,
+    });
+  } else if (has('ch7_community_feeder_bid')) {
+    routeDemandBonusPct += 0.05;
+    passengerPatienceMult += 0.06;
+    activeTags.push({
+      id: 'ch7_community_feeder_bid',
+      label: 'Neighborhood Clinic & School Feeder',
+      effect: '+5% demand, +6% commuter patience',
+      tone: 'pos',
+      sourceChapter: 7,
+    });
+  }
+
+  if (has('ch7_sam_driver_academy')) {
+    crewFatigueDailyDelta -= 4.0;
+    fuelCostMult -= 0.04;
+    activeTags.push({
+      id: 'ch7_sam_driver_academy',
+      label: 'Big Sam’s Harare Driver Academy',
+      effect: '-4.0 daily crew fatigue, -4% defensive-driving fuel burn',
+      tone: 'pos',
+      sourceChapter: 7,
+    });
+  } else if (has('ch7_sam_night_roster')) {
+    routeDemandBonusPct += 0.04;
+    crewFatigueDailyDelta += 2.0;
+    activeTags.push({
+      id: 'ch7_sam_night_roster',
+      label: 'Extended Night-Shift Coverage',
+      effect: '+4% demand, +2.0 daily crew fatigue',
+      tone: 'mixed',
+      sourceChapter: 7,
+    });
+  }
+
+  if (has('ch8_academy')) {
+    repairCostMult -= 0.1;
+    crewFatigueDailyDelta -= 2.5;
+    activeTags.push({
+      id: 'ch8_academy',
+      label: 'Tee’s Flagship Southerton Workshop',
+      effect: '-10% repairs, -2.5 daily crew fatigue',
+      tone: 'pos',
+      sourceChapter: 8,
+    });
+  } else if (has('ch8_bulk_diesel')) {
     fuelCostMult -= 0.07;
+    creditScoreBonus += 15;
     activeTags.push({
       id: 'ch8_bulk_diesel',
       label: 'Southerton Bulk Diesel Hub',
-      effect: '-7% fleet fuel spend',
+      effect: '-7% fleet fuel spend, +15 credit score',
+      tone: 'pos',
+      sourceChapter: 8,
+    });
+  } else if (has('ch8_mixed_service_hub')) {
+    fuelCostMult -= 0.04;
+    repairCostMult -= 0.05;
+    activeTags.push({
+      id: 'ch8_mixed_service_hub',
+      label: 'Integrated Fuel & Spares Depot',
+      effect: '-4% fuel spend, -5% repairs',
       tone: 'pos',
       sourceChapter: 8,
     });
   }
+
+  if (has('ch8_kuda_rescued')) {
+    rivalAggressionMult -= 0.2;
+    creditScoreBonus += 20;
+    activeTags.push({
+      id: 'ch8_kuda_rescued',
+      label: 'Restructured Mbare Kings Partnership',
+      effect: '-20% rival aggression, +20 credit score',
+      tone: 'pos',
+      sourceChapter: 8,
+    });
+  } else if (has('ch8_kuda_bought_out')) {
+    routeDemandBonusPct += 0.06;
+    rankFeeMult -= 0.05;
+    activeTags.push({
+      id: 'ch8_kuda_bought_out',
+      label: 'Acquired Mbare Kings Prime Bays',
+      effect: '+6% corridor demand, -5% rank fees',
+      tone: 'pos',
+      sourceChapter: 8,
+    });
+  }
+
+  if (has('ch9_accord')) {
+    rivalAggressionMult -= 0.15;
+    passengerPatienceMult += 0.06;
+    activeTags.push({
+      id: 'ch9_accord',
+      label: 'Harare Fare & Safety Accord',
+      effect: '-15% rival aggression, +6% commuter patience',
+      tone: 'pos',
+      sourceChapter: 9,
+    });
+  } else if (has('ch9_open_market')) {
+    routeDemandBonusPct += 0.05;
+    rivalAggressionMult += 0.1;
+    activeTags.push({
+      id: 'ch9_open_market',
+      label: 'Open Metropolitan Competition',
+      effect: '+5% corridor demand, +10% rival pressure',
+      tone: 'mixed',
+      sourceChapter: 9,
+    });
+  } else if (has('ch9_commuter_ombudsman')) {
+    passengerPatienceMult += 0.1;
+    complianceShieldActive = true;
+    activeTags.push({
+      id: 'ch9_commuter_ombudsman',
+      label: 'Public Commuter Ombudsman Seat',
+      effect: '+10% patience, VID compliance shield',
+      tone: 'pos',
+      sourceChapter: 9,
+    });
+  }
+
+  if (has('ch9_tariro_charter_signed')) {
+    routeDemandBonusPct += 0.05;
+    passengerPatienceMult += 0.06;
+    activeTags.push({
+      id: 'ch9_tariro_charter_signed',
+      label: 'Tariro’s Citywide Commuter Charter',
+      effect: '+5% demand, +6% commuter patience',
+      tone: 'pos',
+      sourceChapter: 9,
+    });
+  }
+
+  // =========================================================================
+  // ACT IV (Chapters 10–12): THE HARARE RECKONING
+  // =========================================================================
+
+  if (has('ch10_relief_hero')) {
+    routeDemandBonusPct += 0.06;
+    passengerPatienceMult += 0.08;
+    unlockedStoryContractIds.push('drv_story_diesel_convoy');
+    activeTags.push({
+      id: 'ch10_relief_hero',
+      label: 'Fuel Crunch Relief Hero',
+      effect: '+6% demand, +8% patience, unlocks Diesel Relief Convoy contract',
+      tone: 'pos',
+      sourceChapter: 10,
+    });
+  } else if (has('ch10_express_margin')) {
+    creditScoreBonus += 25;
+    passengerPatienceMult -= 0.05;
+    activeTags.push({
+      id: 'ch10_express_margin',
+      label: 'Crisis Express War Chest',
+      effect: '+25 credit score, -5% commuter patience',
+      tone: 'mixed',
+      sourceChapter: 10,
+    });
+  } else if (has('ch10_rationed_pool')) {
+    fuelCostMult -= 0.06;
+    unlockedStoryContractIds.push('drv_story_diesel_convoy');
+    activeTags.push({
+      id: 'ch10_rationed_pool',
+      label: 'Pooled Harare Fuel Rationing',
+      effect: '-6% fuel burn, unlocks Diesel Relief Convoy contract',
+      tone: 'pos',
+      sourceChapter: 10,
+    });
+  }
+
+  if (has('ch10_makoni_corridor_board')) {
+    complianceShieldActive = true;
+    maintenanceCostMult -= 0.05;
+    activeTags.push({
+      id: 'ch10_makoni_corridor_board',
+      label: 'Ministry Zero-Defect Safety Board',
+      effect: 'Permanent VID shield, -5% preventative maintenance',
+      tone: 'pos',
+      sourceChapter: 10,
+    });
+  }
+
   if (has('ch11_modern_pioneer')) {
     boardingSpeedMult += 0.08;
+    unlockedStoryContractIds.push('drv_story_tapcard_tour');
     activeTags.push({
       id: 'ch11_modern_pioneer',
       label: 'Hybrid Tap-Card Boarding',
-      effect: '+8% boarding speed',
+      effect: '+8% boarding speed, unlocks Ministry Tap-Card Tour contract',
+      tone: 'pos',
+      sourceChapter: 11,
+    });
+  } else if (has('ch11_hardware_first')) {
+    maintenanceCostMult -= 0.06;
+    repairCostMult -= 0.05;
+    activeTags.push({
+      id: 'ch11_hardware_first',
+      label: 'Flagship Quantum Fleet Standard',
+      effect: '-6% daily maintenance, -5% repairs',
+      tone: 'pos',
+      sourceChapter: 11,
+    });
+  } else if (has('ch11_coop_dispatch')) {
+    crewFatigueDailyDelta -= 3.0;
+    boardingSpeedMult += 0.05;
+    activeTags.push({
+      id: 'ch11_coop_dispatch',
+      label: 'Crew-Led Smart Dispatch',
+      effect: '-3.0 daily fatigue, +5% boarding speed',
       tone: 'pos',
       sourceChapter: 11,
     });
   }
 
-  // -------------------------------------------------------------------------
-  // 2. TRUSTED ALLY CHARACTER PERKS (Standing >= 50 · Wired Live in Engine!)
-  // -------------------------------------------------------------------------
+  if (has('ch11_gondo_chair_heir')) {
+    rankFeeMult -= 0.1;
+    rivalAggressionMult -= 0.15;
+    activeTags.push({
+      id: 'ch11_gondo_chair_heir',
+      label: 'HCOA Executive Council Seat',
+      effect: '-10% rank fees, -15% rival aggression',
+      tone: 'pos',
+      sourceChapter: 11,
+    });
+  }
+
+  // =========================================================================
+  // TRUSTED ALLY CHARACTER PERKS (Standing >= 50 · Wired Live in Engine!)
+  // =========================================================================
   if (rel('mai_rudo') >= 50) {
     boardingSpeedMult += 0.06;
   }
   if (rel('tee_moyo') >= 50) {
-    repairCostMult -= 0.10;
+    repairCostMult -= 0.1;
   }
   if (rel('chipo_dube') >= 50) {
     creditScoreBonus += 35;
@@ -363,18 +671,18 @@ export function computeCampaignConsequences(state: StoryState): CampaignConseque
   }
 
   return {
-    boardingSpeedMult: Number(Math.max(0.8, Math.min(1.45, boardingSpeedMult)).toFixed(3)),
-    repairCostMult: Number(Math.max(0.65, Math.min(1.25, repairCostMult)).toFixed(3)),
-    maintenanceCostMult: Number(Math.max(0.72, Math.min(1.2, maintenanceCostMult)).toFixed(3)),
-    rankFeeMult: Number(Math.max(0.75, Math.min(1.2, rankFeeMult)).toFixed(3)),
-    fuelCostMult: Number(Math.max(0.78, Math.min(1.15, fuelCostMult)).toFixed(3)),
-    routeDemandBonusPct: Number(Math.max(-0.1, Math.min(0.25, routeDemandBonusPct)).toFixed(3)),
-    passengerPatienceMult: Number(Math.max(0.85, Math.min(1.35, passengerPatienceMult)).toFixed(3)),
-    crewFatigueDailyDelta: Number(crewFatigueDailyDelta.toFixed(2)),
+    boardingSpeedMult: Number(Math.max(0.8, Math.min(1.5, boardingSpeedMult)).toFixed(3)),
+    repairCostMult: Number(Math.max(0.62, Math.min(1.25, repairCostMult)).toFixed(3)),
+    maintenanceCostMult: Number(Math.max(0.7, Math.min(1.2, maintenanceCostMult)).toFixed(3)),
+    rankFeeMult: Number(Math.max(0.7, Math.min(1.2, rankFeeMult)).toFixed(3)),
+    fuelCostMult: Number(Math.max(0.75, Math.min(1.15, fuelCostMult)).toFixed(3)),
+    routeDemandBonusPct: Number(Math.max(-0.1, Math.min(0.3, routeDemandBonusPct)).toFixed(3)),
+    passengerPatienceMult: Number(Math.max(0.85, Math.min(1.4, passengerPatienceMult)).toFixed(3)),
+    crewFatigueDailyDelta: Number(Math.max(-14, Math.min(8, crewFatigueDailyDelta)).toFixed(2)),
     creditScoreBonus: Math.round(creditScoreBonus),
-    rivalAggressionMult: Number(Math.max(0.55, Math.min(1.35, rivalAggressionMult)).toFixed(3)),
+    rivalAggressionMult: Number(Math.max(0.5, Math.min(1.35, rivalAggressionMult)).toFixed(3)),
     complianceShieldActive,
-    unlockedStoryContractIds,
+    unlockedStoryContractIds: Array.from(new Set(unlockedStoryContractIds)),
     activeTags,
   };
 }

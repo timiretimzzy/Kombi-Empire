@@ -492,6 +492,72 @@ export class HarareDrivingSession {
       );
     }
 
+    if (hasFlag('ch6_chipo_credit_union') || hasFlag('ch6_seke_relief_charter')) {
+      list.unshift(
+        makeContract({
+          id: 'drv_story_seke_relief',
+          kind: 'commuter_express',
+          title: 'Story Contract · Seke Peak Commuter Relief',
+          description: 'Carry 10+ peak commuters down Seke Road to Chitungwiza Makoni Rank safely.',
+          ruleSummary: 'STORY UNLOCK · 10+ Pax · +8 Big Sam Trust',
+          targetPoiId: 'poi_chitungwiza_stop',
+          targetName: 'Chitungwiza Makoni Rank',
+          rewardCash: 260,
+          rewardReputation: 3,
+          constraints: {
+            minPassengersOnboard: 10,
+            unlockedByFlagLabel: 'Ch.6 Seke Relief',
+            characterTrustId: 'big_sam',
+            characterTrustDelta: 8,
+          },
+        })
+      );
+    }
+
+    if (hasFlag('ch10_relief_hero') || hasFlag('ch10_rationed_pool')) {
+      list.unshift(
+        makeContract({
+          id: 'drv_story_diesel_convoy',
+          kind: 'story_parts_run',
+          title: 'Story Contract · Southerton Diesel Relief Convoy',
+          description: 'Escort emergency diesel drums safely to Southerton Heavy Diesel Workshop without exceeding 65 km/h.',
+          ruleSummary: 'STORY UNLOCK · Max 65 km/h · 0 Damage · +10 Tee',
+          targetPoiId: 'poi_workshop_southerton',
+          targetName: 'Southerton Heavy Diesel Workshop',
+          rewardCash: 290,
+          rewardReputation: 4,
+          constraints: {
+            maxSpeedKmh: 65,
+            zeroDamageRequired: true,
+            unlockedByFlagLabel: 'Ch.10 Fuel Crunch',
+            characterTrustId: 'tee_moyo',
+            characterTrustDelta: 10,
+          },
+        })
+      );
+    }
+
+    if (hasFlag('ch11_modern_pioneer')) {
+      list.unshift(
+        makeContract({
+          id: 'drv_story_tapcard_tour',
+          kind: 'charter_vip',
+          title: 'Story Contract · Ministry Tap-Card Inspection Tour',
+          description: 'Showcase your hybrid cashless kombi to Ministry observers on a glass-smooth run to Borrowdale.',
+          ruleSummary: 'STORY UNLOCK · 0 Damage · Cond 80%+',
+          targetPoiId: 'poi_borrowdale_stop',
+          targetName: "Borrowdale Sam Levy's Stop",
+          rewardCash: 320,
+          rewardReputation: 4,
+          constraints: {
+            zeroDamageRequired: true,
+            minConditionPct: 80,
+            unlockedByFlagLabel: 'Ch.11 Tap-Card Pilot',
+          },
+        })
+      );
+    }
+
     // Operational Emergency: Limp-Home Breakdown Recovery when vehicle condition < 55%!
     if (veh.condition < 55) {
       list.unshift(

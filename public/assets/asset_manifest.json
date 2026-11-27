@@ -150,8 +150,23 @@
     "size_kb": 15.1
   },
   "char_commuter_rigged": {
-    "tris": 1344,
+    "tris": 2972,
     "materials": 6,
-    "size_kb": 69.9
+    "size_kb": 112.3
+  },
+  "kombi_cockpit_rhd": {
+    "tris": 1824,
+    "materials": 12,
+    "size_kb": 139.3
+  },
+  "bldg_harare_arcaded_shops": {
+    "tris": 3200,
+    "materials": 15,
+    "size_kb": 235.9
+  },
+  "bldg_highveld_compound": {
+    "tris": 1420,
+    "materials": 14,
+    "size_kb": 110.9
   }
 }

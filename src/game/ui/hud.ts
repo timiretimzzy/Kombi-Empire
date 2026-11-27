@@ -1006,7 +1006,7 @@ export class GameHud {
         <div class="panel-header">
           <div>
             <h3>Harare Campaign &amp; Cast</h3>
-            <span class="panel-sub">${st.storyCompleted ? '12-Chapter Campaign Complete · Endless Harare' : `${chapter.monthLabel} · Ch.${chapter.chapterNumber}/${totalChapters} · ${chapter.arcTier === 'playable_act1' ? 'Act I Playable Arc' : 'Act II–IV'}`}</span>
+            <span class="panel-sub">${st.storyCompleted ? '12-Chapter Campaign Complete · Endless Harare' : `${chapter.monthLabel} · Ch.${chapter.chapterNumber}/${totalChapters} · ${chapter.seasonTitle ?? 'Harare Arc'}`}</span>
           </div>
           <button class="close-btn" data-close-drawer aria-label="Close">×</button>
         </div>
@@ -1059,15 +1059,23 @@ export class GameHud {
                               .map((choice) => {
                                 const cantAfford =
                                   choice.cashDelta < 0 && cash < Math.abs(choice.cashDelta);
+                                const elig = snapshot.endingEligibilities?.[choice.id];
+                                const lockedByEnding = Boolean(elig && !elig.eligible);
+                                const eligBadge = elig
+                                  ? elig.eligible
+                                    ? `<span class="story-elig-badge is-earned">${elig.viaFallback ? 'EARNED · TRACK-RECORD LEGACY' : 'EARNED LEGACY'}</span>`
+                                    : `<span class="story-elig-badge is-locked">LOCKED · ${elig.missingReasons.slice(0, 2).join(' · ')}</span>`
+                                  : '';
                                 return `
                                   <button class="story-choice-btn"
                                     data-story-decision="${chapter.decision.id}"
                                     data-story-choice="${choice.id}"
                                     data-testid="story-choice-${choice.id}"
-                                    ${cantAfford ? 'disabled' : ''}>
+                                    ${cantAfford || lockedByEnding ? 'disabled' : ''}>
                                     <strong>${choice.label}</strong>
                                     <span>${choice.tradeoffHint}</span>
                                     ${choice.consequenceSummary ? `<em class="story-conseq-line">${choice.consequenceSummary}</em>` : ''}
+                                    ${eligBadge}
                                   </button>
                                 `;
                               })
@@ -1149,6 +1157,16 @@ export class GameHud {
                         : `<span>Unlocks: <b>Endless Metropolitan Mastery</b></span>`
                     }
                   </div>
+
+                  <details class="beta-quick-guide" data-testid="beta-quick-guide">
+                    <summary>Harare Operator Quick Guide (First-Time Tips)</summary>
+                    <ul>
+                      <li><strong>Earn Early Cash:</strong> Your starter H100 runs Mbare automatically — click <b>Drive</b> in the top bar anytime to take the wheel yourself for contracts &amp; fares.</li>
+                      <li><strong>Protect Reputation:</strong> High Reputation (80+) is earned by clean fleet condition (75%+), rested crews, fair fares, and zero VID defects.</li>
+                      <li><strong>Choices Persist:</strong> Every Chapter 1–12 decision &amp; Character Event alters costs, perks, driving contracts, and which Chapter 12 Legacy Endings you earn.</li>
+                      <li><strong>Avoid Debt Traps:</strong> Keep a US$500+ fuel/repair cushion before buying a second route or kombi.</li>
+                    </ul>
+                  </details>
                 </div>
               `
               : this.activeStorySubTab === 'cast'
@@ -1217,14 +1235,21 @@ export class GameHud {
                     </div>
 
                     <div class="staff-resolved-section" data-testid="campaign-arc-roadmap">
-                      <h4>12-Chapter Harare Campaign Arc</h4>
+                      <h4>12-Chapter Harare Campaign Arc (Acts I–IV Playable)</h4>
                       ${HARARE_STORY_CHAPTERS.map((ch) => {
                         const done = st.claimedChapterIds.includes(ch.chapterNumber);
                         const active = !st.storyCompleted && st.currentChapterNumber === ch.chapterNumber;
-                        const tierBadge = ch.arcTier === 'playable_act1' ? 'Act I' : `S${ch.seasonNumber ?? 2}`;
+                        const actBadge =
+                          ch.chapterNumber <= 4
+                            ? 'Act I'
+                            : ch.chapterNumber <= 6
+                              ? 'Act II'
+                              : ch.chapterNumber <= 9
+                                ? 'Act III'
+                                : 'Act IV';
                         return `
                           <div class="fin-row">
-                            <span>${ch.chapterNumber}. ${ch.title} <small>(${tierBadge})</small></span>
+                            <span>${ch.chapterNumber}. ${ch.title} <small>(${actBadge})</small></span>
                             <strong class="${done ? 'pos' : active ? '' : ''}">${done ? 'Done' : active ? 'Active' : 'Upcoming'}</strong>
                           </div>
                         `;
@@ -2530,6 +2555,29 @@ export class GameHud {
             <div class="uprog-cell"><span>Trusted Allies</span><strong>${snapshot.storyRelationshipPerks.activeAllyNames.length}/6 Active</strong></div>
             <div class="uprog-cell"><span>Harare Map</span><strong>${snapshot.drivingStats.discoveredDistrictIds.length}/16 Driven</strong></div>
           </div>
+
+          ${
+            snapshot.reputationConductSummary
+              ? `
+                <div class="staff-resolved-section" data-testid="empire-reputation-conduct">
+                  <h4>Reputation Conduct (${snapshot.reputationConductSummary.conductTier})</h4>
+                  <p class="route-desc" style="margin:0 0 6px">
+                    Standing <strong>${Math.round(snapshot.company.reputation)}/100</strong> (${snapshot.reputationConductSummary.netDelta >= 0 ? '+' : ''}${snapshot.reputationConductSummary.netDelta.toFixed(1)} last day · earned through conduct, zero arbitrary decay)
+                  </p>
+                  ${snapshot.reputationConductSummary.factors
+                    .map(
+                      (f) => `
+                        <div class="conduct-factor-row">
+                          <span>${f.label}</span>
+                          <strong class="${f.tone === 'pos' ? 'pos' : f.tone === 'neg' ? 'neg' : ''}">${f.delta >= 0 ? '+' : ''}${f.delta.toFixed(2)}</strong>
+                        </div>
+                      `
+                    )
+                    .join('')}
+                </div>
+              `
+              : ''
+          }
 
           <div class="staff-resolved-section" data-testid="empire-legacy-panel">
             <h4>Empire Legacy Assessment (${snapshot.empireLegacy.overallLegacyScore}/100)</h4>

@@ -2,8 +2,10 @@ import { roundCurrency } from '../economy/finance';
 import type { MetropolitanDistrictId } from '../world/metropolitanHarare';
 import { getChapterByNumber, HARARE_STORY_CHAPTERS } from './chapters';
 import { HARARE_STORY_CAST } from './characters';
+import { evaluateEndingChoicesEligibility, type EmpireLegacyInput } from './endings';
 import type {
   CharacterRelationshipState,
+  EndingEligibilityStatus,
   StoryCharacterId,
   StoryChapterDef,
   StoryDecisionChoice,
@@ -67,6 +69,16 @@ export function getAvailableChoicesForDecision(
     if (c.excludesFlag && state.flags.includes(c.excludesFlag)) return false;
     return true;
   });
+}
+
+export function getDecisionEndingEligibilities(
+  decision: StoryDecisionDef,
+  legacyInput?: EmpireLegacyInput
+): Record<string, EndingEligibilityStatus> {
+  if (!legacyInput) return {};
+  const hasGatedChoice = decision.choices.some((c) => Boolean(c.endingEligibility));
+  if (!hasGatedChoice) return {};
+  return evaluateEndingChoicesEligibility(decision.choices, legacyInput);
 }
 
 export interface StoryRelationshipPerks {
@@ -246,7 +258,7 @@ export function evaluateStoryProgress(
       title: `Completed Ch.${chapter.chapterNumber}: ${chapter.title}`,
       summary: chapter.completionSummary,
     });
-    if (state.history.length > 40) state.history.length = 40;
+    if (state.history.length > 50) state.history.length = 50;
 
     if (chapter.chapterNumber < HARARE_STORY_CHAPTERS.length) {
       state.currentChapterNumber = chapter.chapterNumber + 1;
@@ -273,7 +285,10 @@ export function evaluateStoryProgress(
     objectiveStatuses,
     decisionPending: !state.storyCompleted && !decisionResolved,
     secondaryDecisionPending:
-      !state.storyCompleted && decisionResolved && Boolean(chapter.secondaryDecision) && !secondaryResolved,
+      !state.storyCompleted &&
+      decisionResolved &&
+      Boolean(chapter.secondaryDecision) &&
+      !secondaryResolved,
   };
 }
 
@@ -283,8 +298,9 @@ export function resolveStoryDecision(params: {
   choiceId: string;
   availableCash: number;
   currentDay: number;
+  legacyInput?: EmpireLegacyInput;
 }): StoryChoiceActionResult {
-  const { state, decisionId, choiceId, availableCash, currentDay } = params;
+  const { state, decisionId, choiceId, availableCash, currentDay, legacyInput } = params;
   const chapter = getChapterByNumber(state.currentChapterNumber);
 
   let activeDecision: StoryDecisionDef | null = null;
@@ -330,6 +346,22 @@ export function resolveStoryDecision(params: {
     };
   }
 
+  // KE-BETA3: Enforce real Earned Ending Eligibility when legacyInput is provided
+  if (choice.endingEligibility && legacyInput) {
+    const eligMap = evaluateEndingChoicesEligibility(availableChoices, legacyInput);
+    const status = eligMap[choice.id];
+    if (status && !status.eligible) {
+      return {
+        ok: false,
+        cashDelta: 0,
+        reputationDelta: 0,
+        unlockDistrictIds: [],
+        message: '',
+        error: `Ending not yet earned: ${status.missingReasons.join(' · ')}.`,
+      };
+    }
+  }
+
   if (choice.cashDelta < 0 && availableCash < Math.abs(choice.cashDelta)) {
     return {
       ok: false,
@@ -373,7 +405,7 @@ export function resolveStoryDecision(params: {
     title: activeDecision.title,
     summary: choice.outcomeText,
   });
-  if (state.history.length > 40) state.history.length = 40;
+  if (state.history.length > 50) state.history.length = 50;
 
   return {
     ok: true,

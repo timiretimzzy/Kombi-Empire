@@ -160,10 +160,17 @@ export class HarareDrivingScene {
   private readonly asphaltMat: THREE.MeshStandardMaterial;
   private readonly unpavedMat: THREE.MeshStandardMaterial;
   private readonly sidewalkMat: THREE.MeshStandardMaterial;
+  private readonly lotPadMat: THREE.MeshStandardMaterial;
   private readonly yellowLineMat: THREE.MeshStandardMaterial;
   private readonly whiteLineMat: THREE.MeshStandardMaterial;
   private readonly islandMat: THREE.MeshStandardMaterial;
   private readonly potholeMat: THREE.MeshStandardMaterial;
+  private readonly groundTex: THREE.CanvasTexture;
+  private readonly skyDomeMesh: THREE.Mesh;
+  private readonly skyDomeTopColor = new THREE.Color('#4B86C4');
+  private readonly skyDomeMidColor = new THREE.Color('#8CB8DF');
+  private readonly skyDomeHorizColor = new THREE.Color('#DCE7EE');
+  private lastSkyPaletteKey = '';
 
   // Hero player kombi + animated RHD Cockpit steering wheel!
   private heroKombi: AssembledKombi3D | null = null;
@@ -272,16 +279,24 @@ export class HarareDrivingScene {
       roughness: 0.9,
     });
 
+    this.lotPadMat = new THREE.MeshStandardMaterial({
+      color: '#9B968B',
+      map: paverTex,
+      roughness: 0.93,
+      metalness: 0.02,
+    });
+
     this.yellowLineMat = new THREE.MeshStandardMaterial({ color: '#E8A832', roughness: 0.55 });
     this.whiteLineMat = new THREE.MeshStandardMaterial({ color: '#EAE7DE', roughness: 0.52 });
     this.islandMat = new THREE.MeshStandardMaterial({ color: '#5D7D48', roughness: 0.88 });
     this.potholeMat = new THREE.MeshStandardMaterial({ color: '#24272B', roughness: 0.98 });
 
-    // Infinite-tracking Greater Harare highveld savannah ground plane (follows player smoothly!)
+    // Procedural Highveld Zimbabwean grass + Mashonaland red-earth terrain texture (no flat green plane!)
+    this.groundTex = createHighveldTerrainTexture();
     const groundGeo = new THREE.PlaneGeometry(2400, 2400);
     const groundMat = new THREE.MeshStandardMaterial({
-      color: '#6F8651',
-      roughness: 0.94,
+      map: this.groundTex,
+      roughness: 0.96,
       metalness: 0.0,
     });
     this.groundMesh = new THREE.Mesh(groundGeo, groundMat);
@@ -289,6 +304,10 @@ export class HarareDrivingScene {
     this.groundMesh.position.y = -0.09;
     this.groundMesh.receiveShadow = true;
     this.scene.add(this.groundMesh);
+
+    // Atmospheric Highveld Sky Dome (zenith -> horizon gradient synced to Harare time & weather!)
+    this.skyDomeMesh = createHighveldSkyDome();
+    this.scene.add(this.skyDomeMesh);
 
     this.scene.add(this.chunkRoot);
     this.scene.add(this.poiBeacons);
@@ -380,36 +399,39 @@ export class HarareDrivingScene {
   }
 
   /**
-   * Builds a clean Right-Hand-Drive Toyota HiAce cockpit dashboard & animated steering wheel
-   * (visible ONLY in `cockpit` camera mode so the driver sees the wheel turn live!).
+   * Mounts the Blender 4.5 sculpted Right-Hand-Drive Toyota HiAce cockpit interior GLB
+   * (`kombi_cockpit_rhd.glb` — curved dash, recessed instrument cluster gauges, A-pillars,
+   * roof header, sun visors, rearview mirror, side mirrors, wipers, center radio & gearstick)
+   * together with our live-rotating steering wheel pivot!
    */
   private buildCockpitInteriorRig(): void {
-    const dashMat = new THREE.MeshStandardMaterial({ color: '#1F242B', roughness: 0.82 });
-    const trimMat = new THREE.MeshStandardMaterial({ color: '#374151', roughness: 0.6 });
-    const wheelMat = new THREE.MeshStandardMaterial({ color: '#15181D', roughness: 0.55 });
-    const badgeMat = new THREE.MeshStandardMaterial({ color: '#E9A13B', roughness: 0.4 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: '#374151', roughness: 0.55, metalness: 0.12 });
+    const wheelMat = new THREE.MeshStandardMaterial({ color: '#15181D', roughness: 0.52 });
+    const badgeMat = new THREE.MeshStandardMaterial({ color: '#E9A13B', roughness: 0.35, metalness: 0.25 });
 
-    // Dashboard shelf sitting cleanly ahead of the RHD driver camera
-    const dash = new THREE.Mesh(new THREE.BoxGeometry(1.58, 0.24, 0.44), dashMat);
-    dash.position.set(0, 1.10, 1.72);
-    this.cockpitRig.add(dash);
+    const cockpitGltf = this.assets.models.kombiCockpitRhd;
+    if (cockpitGltf) {
+      const cockpitModel = cockpitGltf.scene.clone(true);
+      cockpitModel.traverse((c) => {
+        if (c instanceof THREE.Mesh) {
+          c.castShadow = false;
+          c.receiveShadow = true;
+        }
+      });
+      this.cockpitRig.add(cockpitModel);
+    } else {
+      const dashMat = new THREE.MeshStandardMaterial({ color: '#1F242B', roughness: 0.82 });
+      const dash = new THREE.Mesh(new THREE.BoxGeometry(1.58, 0.24, 0.44), dashMat);
+      dash.position.set(0, 1.10, 1.72);
+      this.cockpitRig.add(dash);
+    }
 
-    // Instrument cluster hood on the RIGHT side (Zimbabwean RHD!)
-    const binnacle = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.14, 0.28), trimMat);
-    binnacle.position.set(-0.42, 1.24, 1.72);
-    this.cockpitRig.add(binnacle);
-
-    // Steering column + animated steering wheel pivot (in Three.js local vehicle space, -X is RIGHT side when facing +Z!)
-    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.045, 0.34, 10), trimMat);
-    col.rotation.x = Math.PI / 2 - 0.42;
-    col.position.set(-0.42, 1.18, 1.56);
-    this.cockpitRig.add(col);
-
-    this.steeringWheelPivot.position.set(-0.42, 1.26, 1.44);
+    // Live-rotating RHD steering wheel pivot (in Three.js local vehicle space, -X is RIGHT side facing +Z!)
+    this.steeringWheelPivot.position.set(-0.42, 1.24, 1.43);
     this.steeringWheelPivot.rotation.x = -0.38;
 
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.185, 0.022, 10, 28), wheelMat);
-    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.06, 0.04, 14), trimMat);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.185, 0.022, 12, 32), wheelMat);
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.062, 0.042, 16), trimMat);
     hub.rotation.x = Math.PI / 2;
     const emblem = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.018, 0.045), badgeMat);
     const spokeL = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.028, 0.02), wheelMat);
@@ -525,7 +547,10 @@ export class HarareDrivingScene {
       }
     }
 
-    // 2. Keep sun shadow frustum centered around the player's kombi
+    // 2. Keep terrain UVs world-locked, sky dome centered, and sun shadow frustum centered on kombi
+    const tileMeters = 2400 / 85;
+    this.groundTex.offset.set(phys.x / tileMeters, -phys.z / tileMeters);
+    this.skyDomeMesh.position.set(phys.x, 0, phys.z);
     this.sunLight.target.position.set(phys.x, 0, phys.z);
     this.updateSkyAndWeather(snapshot, phys.x, phys.z, dtSeconds);
 
@@ -677,48 +702,78 @@ export class HarareDrivingScene {
     const isRaining = Boolean(snapshot.zimbabweChaos?.season?.rainyWeather);
 
     let skyHex = '#8CB8DF';
-    let fogHex = '#BDD4E8';
-    let sunIntensity = 2.25;
-    let hemiIntensity = 0.94;
-    let envIntensity = 0.62;
+    let topSkyHex = '#3D78B8';
+    let horizSkyHex = '#DFECEF';
+    let fogHex = '#C6D9E8';
+    let sunHex = '#FFF4DA';
+    let sunIntensity = 2.35;
+    let hemiIntensity = 0.96;
+    let envIntensity = 0.65;
     let sunElev = 135;
 
     if (mins < 345 || mins >= 1140) {
       skyHex = '#0C1424';
-      fogHex = '#101B2E';
-      sunIntensity = 0.22;
-      hemiIntensity = 0.24;
-      envIntensity = 0.11;
+      topSkyHex = '#060B16';
+      horizSkyHex = '#192942';
+      fogHex = '#121E33';
+      sunHex = '#7596CC';
+      sunIntensity = 0.28;
+      hemiIntensity = 0.28;
+      envIntensity = 0.14;
       sunElev = 65;
     } else if (mins < 435) {
       skyHex = '#DFB68D';
-      fogHex = '#E8C8A5';
-      sunIntensity = 1.85;
-      hemiIntensity = 0.8;
-      envIntensity = 0.44;
+      topSkyHex = '#5B80AC';
+      horizSkyHex = '#F5CBA0';
+      fogHex = '#E9CAA8';
+      sunHex = '#FFC27A';
+      sunIntensity = 1.95;
+      hemiIntensity = 0.84;
+      envIntensity = 0.48;
       sunElev = 72;
     } else if (mins >= 1035) {
       skyHex = '#D48A63';
-      fogHex = '#DCA282';
-      sunIntensity = 1.65;
-      hemiIntensity = 0.72;
-      envIntensity = 0.38;
+      topSkyHex = '#485A86';
+      horizSkyHex = '#F0A46C';
+      fogHex = '#E0A47E';
+      sunHex = '#FFA252';
+      sunIntensity = 1.80;
+      hemiIntensity = 0.76;
+      envIntensity = 0.42;
       sunElev = 58;
     }
 
     if (isRaining) {
       skyHex = '#5B6B7C';
+      topSkyHex = '#3A4654';
+      horizSkyHex = '#7B8A98';
       fogHex = '#6C7A8A';
+      sunHex = '#CEDAE6';
       sunIntensity *= 0.62;
       envIntensity *= 0.65;
+    }
+
+    const palKey = `${topSkyHex}|${skyHex}|${horizSkyHex}`;
+    if (palKey !== this.lastSkyPaletteKey) {
+      this.lastSkyPaletteKey = palKey;
+      this.skyDomeTopColor.set(topSkyHex);
+      this.skyDomeMidColor.set(skyHex);
+      this.skyDomeHorizColor.set(horizSkyHex);
+      updateSkyDomeVertexColors(
+        this.skyDomeMesh.geometry as THREE.BufferGeometry,
+        this.skyDomeTopColor,
+        this.skyDomeMidColor,
+        this.skyDomeHorizColor
+      );
     }
 
     (this.scene.background as THREE.Color).set(skyHex);
     this.scene.environmentIntensity = envIntensity;
     if (this.scene.fog instanceof THREE.Fog) {
       this.scene.fog.color.set(fogHex);
-      this.scene.fog.far = isRaining ? 420 : 680;
+      this.scene.fog.far = isRaining ? 420 : 720;
     }
+    this.sunLight.color.set(sunHex);
     this.sunLight.intensity = sunIntensity;
     this.hemiLight.intensity = hemiIntensity;
     this.sunLight.position.set(px + 95, sunElev, pz - 70);
@@ -962,26 +1017,41 @@ export class HarareDrivingScene {
     addMerged(islandGeos, this.islandMat, true);
     addMerged(potholeGeos, this.potholeMat, false);
 
+    const lotPadGeos: THREE.BufferGeometry[] = [];
+    const addUrbanLotPad = (lx: number, lz: number, w: number, d: number, rotY: number) => {
+      const pad = new THREE.PlaneGeometry(w, d);
+      pad.rotateX(-Math.PI / 2);
+      pad.rotateY(rotY);
+      pad.translate(lx, -0.028, lz);
+      lotPadGeos.push(pad);
+    };
+
     // Hero POI structures inside this chunk (Ranks, Fuel Stations, Workshops, Bus Stops, ZRP Checkpoints)
     const chunkPois = HARARE_OPEN_WORLD.pois.filter(
       (p) => p.x >= minX && p.x < maxX && p.z >= minZ && p.z < maxZ
     );
     for (const poi of chunkPois) {
       if (poi.kind === 'rank_bay') {
+        addUrbanLotPad(poi.x, poi.z, 34, 28, poi.headingRad);
         this.placeAsset(group, 'harareCentralRank', poi.x, poi.z, poi.headingRad, 1.0);
+        this.spawnPoiCommuters(group, poi.x, poi.z, poi.headingRad, 6);
       } else if (poi.kind === 'fuel_station') {
+        addUrbanLotPad(poi.x, poi.z, 22, 18, poi.headingRad);
         this.placeAsset(group, 'bldgFuelStation', poi.x, poi.z, poi.headingRad, 1.0);
       } else if (poi.kind === 'workshop') {
+        addUrbanLotPad(poi.x, poi.z, 22, 18, poi.headingRad);
         this.placeAsset(group, 'structWorkshop', poi.x, poi.z, poi.headingRad, 1.25);
       } else if (poi.kind === 'bus_stop') {
+        addUrbanLotPad(poi.x, poi.z, 10, 7, poi.headingRad);
         this.placeAsset(group, 'propBusStopShelter', poi.x, poi.z, poi.headingRad, 1.15);
+        this.spawnPoiCommuters(group, poi.x, poi.z, poi.headingRad, 4);
       } else if (poi.kind === 'zrp_checkpoint') {
         this.placeAsset(group, 'propZrpCheckpoint', poi.x, poi.z, poi.headingRad, 1.0);
       }
     }
 
-    // Populate District-Authentic Blender 4.5 Buildings, Trees, Utility Poles & Streetlamps
-    // Cap per chunk (<= 46 buildings + <= 34 props) to maintain silky 60 FPS across dense CBD & Mbare!
+    // Populate District-Authentic Blender 4.5 Buildings (16 families!), Urban Lot Pads, Trees & Streetlamps
+    // Cap per chunk (<= 64 buildings + <= 44 props) for denser Harare streets at smooth 60 FPS!
     let buildingsPlaced = 0;
     let propsPlaced = 0;
     const placedBuildingCoords: { x: number; z: number }[] = [];
@@ -990,29 +1060,31 @@ export class HarareDrivingScene {
     const sortedSegs = [...ownedSegs].sort((a, b) => b.widthMeters - a.widthMeters);
 
     for (const seg of sortedSegs) {
-      if (buildingsPlaced >= 46 && propsPlaced >= 34) break;
-      if (seg.lengthMeters < 18 || seg.isRoundabout) continue;
+      if (buildingsPlaced >= 64 && propsPlaced >= 44) break;
+      if (seg.lengthMeters < 16 || seg.isRoundabout) continue;
 
       const spacing =
         seg.districtId === 'cbd'
-          ? 34
-          : seg.roadClass === 'highway'
-            ? 78
-            : seg.roadClass === 'residential'
-              ? 44
-              : 48;
+          ? 26
+          : seg.districtId === 'mbare'
+            ? 32
+            : seg.roadClass === 'highway'
+              ? 66
+              : seg.roadClass === 'residential'
+                ? 36
+                : 40;
       const setback =
         seg.widthMeters * 0.5 +
         (seg.districtId === 'cbd'
-          ? 14.5
+          ? 13.8
           : seg.districtId === 'southerton'
-            ? 17.5
+            ? 17.0
             : seg.roadClass === 'residential'
-              ? 12.8
-              : 15.0);
+              ? 12.6
+              : 14.5);
 
       let seed = hashStr(seg.id);
-      let accum = 18;
+      let accum = 16;
       for (let i = 0; i < seg.points.length - 1; i += 1) {
         const a = seg.points[i];
         const b = seg.points[i + 1];
@@ -1024,7 +1096,7 @@ export class HarareDrivingScene {
         const tz = dz / len;
         const heading = Math.atan2(tx, tz);
 
-        while (accum < len - 14) {
+        while (accum < len - 12) {
           const px = a.x + tx * accum;
           const pz = a.z + tz * accum;
 
@@ -1037,18 +1109,29 @@ export class HarareDrivingScene {
             if (bx < minX || bx >= maxX || bz < minZ || bz >= maxZ) continue;
 
             if (
-              buildingsPlaced < 46 &&
-              !isTooCloseToAnyRoadOrPoi(bx, bz, segs, chunkPois, placedBuildingCoords, 10.5)
+              buildingsPlaced < 64 &&
+              !isTooCloseToAnyRoadOrPoi(bx, bz, segs, chunkPois, placedBuildingCoords, 9.8)
             ) {
               const assetKey = pickDistrictBuildingAsset(seg.districtId, seg.roadClass, r);
               const faceRoadRot = heading + (side > 0 ? Math.PI / 2 : -Math.PI / 2);
               this.placeAsset(group, assetKey, bx, bz, faceRoadRot, 1.0);
+              // Ground urban buildings on paved concrete/yard aprons instead of bare grass!
+              if (
+                seg.districtId === 'cbd' ||
+                seg.districtId === 'mbare' ||
+                seg.districtId === 'southerton' ||
+                seg.districtId === 'westgate' ||
+                assetKey === 'bldgHarareArcadedShops' ||
+                assetKey === 'bldgShoppingCentre'
+              ) {
+                addUrbanLotPad(bx, bz, 20, 17, faceRoadRot);
+              }
               placedBuildingCoords.push({ x: bx, z: bz });
               buildingsPlaced += 1;
             }
 
             // Trees, streetlamps, ZESA wooden utility poles & occasional roadworks barriers!
-            if (propsPlaced < 34 && r > 0.42) {
+            if (propsPlaced < 44 && r > 0.36) {
               const propDist = seg.widthMeters * 0.5 + 3.4;
               const propX = px + tz * side * propDist + tx * 6;
               const propZ = pz - tx * side * propDist + tz * 6;
@@ -1088,7 +1171,60 @@ export class HarareDrivingScene {
       }
     }
 
+    addMerged(lotPadGeos, this.lotPadMat, true);
+
     return { key: `${cx},${cz}`, cx, cz, builtDataVersion: version, group, disposables };
+  }
+
+  /**
+   * Places a lively small group of Harare commuters around ranks & suburban bus stops
+   * using our upgraded Blender 4.5 commuter model with varied Zimbabwean clothing colours.
+   */
+  private spawnPoiCommuters(
+    parent: THREE.Group,
+    px: number,
+    pz: number,
+    headingRad: number,
+    count: number
+  ): void {
+    const gltf = this.assets.models.charCommuterRigged;
+    if (!gltf) return;
+    const shirts = ['#D98A2B', '#1F6E4A', '#B5382B', '#2B5B8A', '#E2C044', '#7C3AED'];
+    const pants = ['#1F2E46', '#2C3036', '#4E3B2B', '#243B34'];
+    const skins = ['#6E4427', '#58341D', '#7D5132'];
+
+    const cosH = Math.cos(headingRad);
+    const sinH = Math.sin(headingRad);
+    for (let i = 0; i < count; i += 1) {
+      const localX = (i - (count - 1) * 0.5) * 1.35 + (deterministicHash(i * 31 + Math.round(px)) - 0.5) * 0.5;
+      const localZ = -2.4 - deterministicHash(i * 19 + Math.round(pz)) * 1.4;
+      const wx = px + localX * cosH + localZ * sinH;
+      const wz = pz - localX * sinH + localZ * cosH;
+
+      const obj = gltf.scene.clone(true);
+      obj.position.set(wx, 0.02, wz);
+      obj.rotation.set(0, headingRad + (deterministicHash(i * 11) - 0.5) * 1.2, 0);
+      const shirtHex = shirts[i % shirts.length];
+      const pantHex = pants[i % pants.length];
+      const skinHex = skins[i % skins.length];
+      obj.traverse((c) => {
+        if (c instanceof THREE.Mesh) {
+          c.castShadow = false;
+          c.receiveShadow = true;
+          const mats = Array.isArray(c.material) ? c.material : [c.material];
+          const cloned = mats.map((m) => {
+            if (!(m instanceof THREE.MeshStandardMaterial)) return m;
+            const cm = m.clone();
+            if (cm.name.includes('Char_Shirt')) cm.color.set(shirtHex);
+            else if (cm.name.includes('Char_Pants')) cm.color.set(pantHex);
+            else if (cm.name.includes('Char_Skin')) cm.color.set(skinHex);
+            return cm;
+          });
+          c.material = Array.isArray(c.material) ? cloned : cloned[0];
+        }
+      });
+      parent.add(obj);
+    }
   }
 
   private placeAsset(
@@ -1149,6 +1285,9 @@ export class HarareDrivingScene {
     }
     this.groundMesh.geometry.dispose();
     (this.groundMesh.material as THREE.Material).dispose();
+    this.groundTex.dispose();
+    this.skyDomeMesh.geometry.dispose();
+    (this.skyDomeMesh.material as THREE.Material).dispose();
     this.rainPoints.geometry.dispose();
     (this.rainPoints.material as THREE.Material).dispose();
   }
@@ -1217,52 +1356,153 @@ function pickDistrictBuildingAsset(
 ): ModelAssetKey {
   switch (districtId) {
     case 'cbd':
-      if (r < 0.34) return 'bldgCbdTower';
-      if (r < 0.56) return 'bldgZambeziHouse';
-      if (r < 0.74) return 'bldgHarareFlats';
-      if (r < 0.88) return 'bldgChinhoyiHardware';
+      if (r < 0.24) return 'bldgHarareArcadedShops';
+      if (r < 0.48) return 'bldgCbdTower';
+      if (r < 0.68) return 'bldgZambeziHouse';
+      if (r < 0.84) return 'bldgHarareFlats';
+      if (r < 0.93) return 'bldgChinhoyiHardware';
       return 'bldgSunriseBakery';
     case 'southerton':
-      if (r < 0.58) return 'bldgSouthertonWarehouse';
-      if (r < 0.78) return 'bldgChinhoyiHardware';
-      if (r < 0.90) return 'structWorkshop';
+      if (r < 0.52) return 'bldgSouthertonWarehouse';
+      if (r < 0.72) return 'bldgChinhoyiHardware';
+      if (r < 0.86) return 'structWorkshop';
+      if (r < 0.94) return 'bldgHarareArcadedShops';
       return 'bldgCornerTuckshop';
     case 'mbare':
-      if (r < 0.24) return 'bldgMbareMarketHall';
-      if (r < 0.52) return 'bldgHarareFlats';
-      if (r < 0.74) return 'bldgHighDensityHouse';
-      if (r < 0.88) return 'bldgCornerTuckshop';
-      return 'bldgChinhoyiHardware';
+      if (r < 0.26) return 'bldgHarareArcadedShops';
+      if (r < 0.46) return 'bldgMbareMarketHall';
+      if (r < 0.68) return 'bldgHarareFlats';
+      if (r < 0.84) return 'bldgHighveldCompound';
+      if (r < 0.94) return 'bldgHighDensityHouse';
+      return 'bldgCornerTuckshop';
     case 'avondale':
     case 'mount_pleasant':
     case 'borrowdale':
     case 'westgate':
       if (roadClass === 'residential') {
-        if (r < 0.72) return 'bldgSuburbanVilla';
-        if (r < 0.86) return 'bldgHarareChurch';
+        if (r < 0.48) return 'bldgSuburbanVilla';
+        if (r < 0.82) return 'bldgHighveldCompound';
+        if (r < 0.92) return 'bldgHarareChurch';
         return 'bldgHarareSchool';
       }
-      if (r < 0.42) return 'bldgSuburbanVilla';
-      if (r < 0.66) return 'bldgShoppingCentre';
-      if (r < 0.82) return 'bldgHarareFlats';
-      if (r < 0.92) return 'bldgHarareChurch';
+      if (r < 0.28) return 'bldgSuburbanVilla';
+      if (r < 0.52) return 'bldgHighveldCompound';
+      if (r < 0.72) return 'bldgShoppingCentre';
+      if (r < 0.86) return 'bldgHarareArcadedShops';
+      if (r < 0.94) return 'bldgHarareFlats';
       return 'bldgSunriseBakery';
     default:
       // Highfield, Glen View, Budiriro, Warren Park, Kuwadzana, Dzivarasekwa, Mabvuku, Tafara, Chitungwiza
       if (roadClass === 'residential') {
-        if (r < 0.64) return 'bldgHighDensityHouse';
-        if (r < 0.78) return 'bldgCornerTuckshop';
-        if (r < 0.88) return 'bldgHarareSchool';
-        if (r < 0.95) return 'bldgHarareChurch';
-        return 'bldgHarareFlats';
+        if (r < 0.46) return 'bldgHighveldCompound';
+        if (r < 0.74) return 'bldgHighDensityHouse';
+        if (r < 0.86) return 'bldgCornerTuckshop';
+        if (r < 0.93) return 'bldgHarareSchool';
+        return 'bldgHarareChurch';
       }
-      if (r < 0.42) return 'bldgHighDensityHouse';
-      if (r < 0.60) return 'bldgCornerTuckshop';
-      if (r < 0.74) return 'bldgShoppingCentre';
-      if (r < 0.84) return 'bldgHarareFlats';
-      if (r < 0.92) return 'bldgHarareSchool';
-      return 'bldgHarareChurch';
+      if (r < 0.30) return 'bldgHighveldCompound';
+      if (r < 0.50) return 'bldgHarareArcadedShops';
+      if (r < 0.68) return 'bldgHighDensityHouse';
+      if (r < 0.80) return 'bldgCornerTuckshop';
+      if (r < 0.90) return 'bldgShoppingCentre';
+      return 'bldgHarareFlats';
   }
+}
+
+/**
+ * Generates a rich tiling Mashonaland Highveld ground CanvasTexture (sun-cured grass,
+ * warm red-ochre earth patches, and fine gravel scrub) replacing the old flat green plane.
+ */
+function createHighveldTerrainTexture(): THREE.CanvasTexture {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#758250';
+    ctx.fillRect(0, 0, size, size);
+
+    // Subtle organic sun-cured dry grass & Mashonaland red-earth patches
+    for (let i = 0; i < 420; i += 1) {
+      const rx = deterministicHash(i * 7 + 1) * size;
+      const ry = deterministicHash(i * 7 + 2) * size;
+      const rad = 10 + deterministicHash(i * 7 + 3) * 34;
+      const pick = deterministicHash(i * 7 + 4);
+      ctx.fillStyle =
+        pick < 0.32
+          ? 'rgba(146, 102, 66, 0.24)' // warm Mashonaland red earth
+          : pick < 0.68
+            ? 'rgba(138, 144, 86, 0.28)' // dry highveld savannah grass
+            : 'rgba(92, 110, 62, 0.26)'; // deeper msasa verge green
+      ctx.beginPath();
+      ctx.arc(rx, ry, rad, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Fine soil/tuft speckle grain for crisp street-level texture fidelity
+    for (let i = 0; i < 2400; i += 1) {
+      const gx = deterministicHash(i * 13 + 5) * size;
+      const gy = deterministicHash(i * 13 + 6) * size;
+      const w = 1 + deterministicHash(i * 13 + 7) * 3;
+      ctx.fillStyle =
+        i % 3 === 0
+          ? 'rgba(72, 84, 48, 0.32)'
+          : i % 3 === 1
+            ? 'rgba(164, 126, 84, 0.25)'
+            : 'rgba(190, 174, 126, 0.18)';
+      ctx.fillRect(gx, gy, w, w);
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(85, 85);
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Creates a lightweight vertex-colored atmospheric Highveld Sky Dome with smooth
+ * zenith -> mid-sky -> horizon haze gradient (1 single draw call, zero fog washout!).
+ */
+function createHighveldSkyDome(): THREE.Mesh {
+  const geo = new THREE.SphereGeometry(760, 24, 16);
+  const count = geo.attributes.position.count;
+  const colors = new Float32Array(count * 3);
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  const mat = new THREE.MeshBasicMaterial({
+    vertexColors: true,
+    side: THREE.BackSide,
+    fog: false,
+    depthWrite: false,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.renderOrder = -10;
+  return mesh;
+}
+
+function updateSkyDomeVertexColors(
+  geo: THREE.BufferGeometry,
+  topCol: THREE.Color,
+  midCol: THREE.Color,
+  horizCol: THREE.Color
+): void {
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  const col = geo.attributes.color as THREE.BufferAttribute;
+  const tmp = new THREE.Color();
+  for (let i = 0; i < pos.count; i += 1) {
+    const ny = THREE.MathUtils.clamp(pos.getY(i) / 760, 0, 1);
+    if (ny < 0.28) {
+      tmp.copy(horizCol).lerp(midCol, ny / 0.28);
+    } else {
+      tmp.copy(midCol).lerp(topCol, (ny - 0.28) / 0.72);
+    }
+    col.setXYZ(i, tmp.r, tmp.g, tmp.b);
+  }
+  col.needsUpdate = true;
 }
 
 /**

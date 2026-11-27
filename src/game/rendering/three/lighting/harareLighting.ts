@@ -11,26 +11,26 @@ export class HarareLightingRig {
   public readonly fillLight: THREE.DirectionalLight;
   private readonly streetPointLights: THREE.PointLight[] = [];
 
-  private readonly daySky = new THREE.Color('#C9E2F8');
+  private readonly daySky = new THREE.Color('#D3E9FC');
   private readonly duskSky = new THREE.Color('#233254');
-  private readonly goldenSky = new THREE.Color('#E8A66D');
+  private readonly goldenSky = new THREE.Color('#EFA665');
 
-  private readonly daySun = new THREE.Color('#FFF4DC');
-  private readonly goldenSun = new THREE.Color('#FFA95E');
+  private readonly daySun = new THREE.Color('#FFF5E0');
+  private readonly goldenSun = new THREE.Color('#FFA452');
   private readonly nightMoon = new THREE.Color('#6D8EC9');
 
-  private readonly dayBg = new THREE.Color('#273D5C');
-  private readonly goldenBg = new THREE.Color('#352B3F');
+  private readonly dayBg = new THREE.Color('#2C4466');
+  private readonly goldenBg = new THREE.Color('#3B2C3E');
   private readonly nightBg = new THREE.Color('#0E182B');
 
   constructor(scene: THREE.Scene) {
-    // 1. Hemisphere Sky/Red-Earth Bounce Fill (gives warm Southern African shadow bounce)
-    this.hemiLight = new THREE.HemisphereLight('#DCEBFF', '#8A563C', 0.85);
+    // 1. Hemisphere Sky/Red-Earth Bounce Fill (warm Mashonaland red-ochre shadow bounce)
+    this.hemiLight = new THREE.HemisphereLight('#E0EEFF', '#965F40', 0.92);
     this.hemiLight.position.set(0, 40, 0);
     scene.add(this.hemiLight);
 
     // 2. Primary Highveld Directional Sun with crisp PCFSoftShadowMap
-    this.sunLight = new THREE.DirectionalLight('#FFF4DC', 2.15);
+    this.sunLight = new THREE.DirectionalLight('#FFF5E0', 2.35);
     this.sunLight.position.set(36, 48, 28);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.width = 1024;

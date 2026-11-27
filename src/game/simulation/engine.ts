@@ -165,18 +165,31 @@ import {
   evaluateEmpireLegacy,
   evaluatePostCampaignChallenges,
   type EmpireLegacyAssessment,
+  type EmpireLegacyInput,
   type PostCampaignChallenge,
 } from '../story/endings';
+import { getChapterByNumber } from '../story/chapters';
 import {
   cloneStoryState,
   computeStoryRelationshipPerks,
   createInitialStoryState,
   evaluateStoryProgress,
+  getDecisionEndingEligibilities,
   resolveStoryDecision,
   type StoryChoiceActionResult,
   type StoryRelationshipPerks,
 } from '../story/storyEngine';
-import type { StoryCharacterId, StoryObjectiveStatus, StoryState } from '../story/types';
+import type {
+  EndingEligibilityStatus,
+  StoryCharacterId,
+  StoryObjectiveStatus,
+  StoryState,
+} from '../story/types';
+import {
+  applyConductReputationDelta,
+  evaluateDailyReputationConduct,
+  type DailyReputationConductResult,
+} from './reputationEngine';
 import {
   cloneMetropolitanWorldState,
   computeOffscreenLegDistanceKm,
@@ -324,15 +337,18 @@ export interface SimulationSnapshot {
     infrastructureScore: number;
     marketShareAvgPct: number;
   };
+  /** KE-BETA3 transparent conduct-driven daily reputation assessment (no arbitrary decay) */
+  reputationConductSummary: DailyReputationConductResult | null;
   /** KE-D7 entrepreneurial tiers, unlocks & empire milestones */
   progression: ProgressionState;
   /** KE-D10 Greater Harare 16-district metropolitan world & off-screen transit counters */
   metropolitanWorld: MetropolitanWorldState;
-  /** KE-D11 / KE-BETA2 12-chapter story progression, 8 characters, persistent consequences & legacy */
+  /** KE-D11 / KE-BETA2 / KE-BETA3 12-chapter story progression, 8 characters, persistent consequences & earned legacy */
   storyState: StoryState;
   activeStoryObjectives: StoryObjectiveStatus[];
   storyDecisionPending: boolean;
   storySecondaryDecisionPending: boolean;
+  endingEligibilities: Record<string, EndingEligibilityStatus>;
   campaignConsequences: CampaignConsequenceModifiers;
   empireLegacy: EmpireLegacyAssessment;
   postCampaignChallenges: PostCampaignChallenge[];
@@ -434,6 +450,7 @@ export class SimulationEngine {
   private notifications: SimNotification[];
   private passengerState: PassengerSimulationState;
   private congestion: NetworkCongestionState;
+  private lastReputationConductSummary: DailyReputationConductResult | null = null;
   private notificationSeq = 1;
   private structureSeq = 1;
 
@@ -859,6 +876,28 @@ export class SimulationEngine {
     return res;
   }
 
+  private buildEmpireLegacyInput(): EmpireLegacyInput {
+    return {
+      cash: this.company.finances.cash,
+      totalDebt: computeTotalDebt(this.creditFacility),
+      lifetimeRevenue: this.company.finances.lifetimeRevenue,
+      reputation: this.company.reputation,
+      fleetCount: this.fleet.length,
+      distinctArchetypesOwned: new Set(this.fleet.map((v) => v.archetypeId)).size,
+      ownedRouteCount: this.routeStates.filter((r) => r.owned).length,
+      unlockedDistrictCount: this.metropolitanWorld.unlockedDistrictIds.length,
+      discoveredDistrictCount: this.drivingStats.discoveredDistrictIds?.length ?? 1,
+      drivingContractsCompleted: this.drivingStats.mastery?.totalContractsCompleted ?? 0,
+      operationalStructuresCount: this.placedStructures.filter(
+        (s) => s.state === 'operational'
+      ).length,
+      totalComplianceViolations: this.complianceState.history.filter(
+        (e) => e.outcome !== 'routine_pass'
+      ).length,
+      storyState: this.storyState,
+    };
+  }
+
   public makeStoryDecision(
     decisionId: string,
     choiceId: string
@@ -869,6 +908,7 @@ export class SimulationEngine {
       choiceId,
       availableCash: this.company.finances.cash,
       currentDay: this.clock.getDay(),
+      legacyInput: this.buildEmpireLegacyInput(),
     });
     if (!res.ok) return res;
 
@@ -876,9 +916,10 @@ export class SimulationEngine {
       this.applyCashChange('progression_reward', res.cashDelta, res.message, decisionId);
     }
     if (res.reputationDelta !== 0) {
-      this.company.reputation = Math.max(
-        10,
-        Math.min(100, roundCurrency(this.company.reputation + res.reputationDelta))
+      this.company.reputation = applyConductReputationDelta(
+        this.company.reputation,
+        res.reputationDelta,
+        'story_decision'
       );
     }
     for (const dId of res.unlockDistrictIds) {
@@ -965,9 +1006,10 @@ export class SimulationEngine {
         );
       }
       if (ms.rewardReputation > 0) {
-        this.company.reputation = Math.min(
-          100,
-          roundCurrency(this.company.reputation + ms.rewardReputation)
+        this.company.reputation = applyConductReputationDelta(
+          this.company.reputation,
+          ms.rewardReputation,
+          'milestone'
         );
       }
       this.pushNotification(
@@ -976,7 +1018,7 @@ export class SimulationEngine {
       );
     }
 
-    // Track B + C: Evaluate 6-Month Story Chapter completion & physical Greater Harare district unlocks
+    // Track B + C: Evaluate 12-Chapter Story progression & physical Greater Harare district unlocks
     const storyEval = evaluateStoryProgress(this.storyState, this.buildStoryMetrics());
     if (storyEval.chapterCompleted) {
       if (storyEval.cashReward > 0) {
@@ -987,9 +1029,10 @@ export class SimulationEngine {
         );
       }
       if (storyEval.reputationReward > 0) {
-        this.company.reputation = Math.min(
-          100,
-          roundCurrency(this.company.reputation + storyEval.reputationReward)
+        this.company.reputation = applyConductReputationDelta(
+          this.company.reputation,
+          storyEval.reputationReward,
+          'story_chapter'
         );
       }
       for (const distId of storyEval.unlockDistrictIds) {
@@ -1026,9 +1069,10 @@ export class SimulationEngine {
         this.applyCashChange('progression_reward', doneCh.rewardCash, `Daily Challenge: ${doneCh.title}`, doneCh.id);
       }
       if (doneCh.rewardReputation > 0) {
-        this.company.reputation = Math.min(
-          100,
-          roundCurrency(this.company.reputation + doneCh.rewardReputation)
+        this.company.reputation = applyConductReputationDelta(
+          this.company.reputation,
+          doneCh.rewardReputation,
+          'daily_challenge'
         );
       }
       this.pushNotification(
@@ -2056,6 +2100,7 @@ export class SimulationEngine {
       competitorState: cloneCompetitorMarketState(this.competitorState),
       eventState: cloneEventSystemState(this.eventState),
       reputationBreakdown: this.computeReputationBreakdown(),
+      reputationConductSummary: this.lastReputationConductSummary,
       progression: cloneProgressionState(this.progression),
       metropolitanWorld: cloneMetropolitanWorldState(this.metropolitanWorld),
       storyState: cloneStoryState(this.storyState),
@@ -2100,29 +2145,17 @@ export class SimulationEngine {
           cloneStoryState(this.storyState),
           this.buildStoryMetrics()
         );
-        const legacyInput = {
-          cash: this.company.finances.cash,
-          totalDebt: computeTotalDebt(this.creditFacility),
-          lifetimeRevenue: this.company.finances.lifetimeRevenue,
-          reputation: this.company.reputation,
-          fleetCount: this.fleet.length,
-          distinctArchetypesOwned: new Set(this.fleet.map((v) => v.archetypeId)).size,
-          ownedRouteCount: this.routeStates.filter((r) => r.owned).length,
-          unlockedDistrictCount: this.metropolitanWorld.unlockedDistrictIds.length,
-          discoveredDistrictCount: this.drivingStats.discoveredDistrictIds?.length ?? 1,
-          drivingContractsCompleted: this.drivingStats.mastery?.totalContractsCompleted ?? 0,
-          operationalStructuresCount: this.placedStructures.filter(
-            (s) => s.state === 'operational'
-          ).length,
-          totalComplianceViolations: this.complianceState.history.filter(
-            (e) => e.outcome !== 'routine_pass'
-          ).length,
-          storyState: this.storyState,
-        };
+        const legacyInput = this.buildEmpireLegacyInput();
+        const activeCh = getChapterByNumber(this.storyState.currentChapterNumber);
+        const endingEligibilities = getDecisionEndingEligibilities(
+          activeCh.decision,
+          legacyInput
+        );
         return {
           activeStoryObjectives: preview.objectiveStatuses,
           storyDecisionPending: preview.decisionPending,
           storySecondaryDecisionPending: preview.secondaryDecisionPending,
+          endingEligibilities,
           empireLegacy: evaluateEmpireLegacy(legacyInput),
           postCampaignChallenges: evaluatePostCampaignChallenges(legacyInput),
         };
@@ -2783,7 +2816,11 @@ export class SimulationEngine {
         });
         if (enc) {
           if (enc.outcome === 'routine_pass') {
-            this.company.reputation = Math.min(100, roundCurrency(this.company.reputation + 0.5));
+            this.company.reputation = applyConductReputationDelta(
+              this.company.reputation,
+              0.5,
+              'compliance_pass'
+            );
           } else {
             this.pushNotification('event', `ZRP / VID Checkpoint: ${enc.summary}`);
           }
@@ -2996,7 +3033,11 @@ export class SimulationEngine {
 
     const repGain =
       completedCount * TRANSPORT_SIM_CONFIG.completedJourneyReputationBonusPerPax;
-    this.company.reputation = Math.min(100, roundCurrency(this.company.reputation + repGain));
+    this.company.reputation = applyConductReputationDelta(
+      this.company.reputation,
+      repGain,
+      'passenger_journey'
+    );
   }
 
   private applyLegOperatingCosts(
@@ -3074,7 +3115,9 @@ export class SimulationEngine {
       vehicle.passengersToday = 0;
     }
 
+    let abandonedTodayTotal = 0;
     for (const rs of this.routeStates) {
+      abandonedTodayTotal += rs.abandonedToday;
       rs.revenueToday = 0;
       rs.passengersServedToday = 0;
       rs.abandonedToday = 0;
@@ -3101,12 +3144,6 @@ export class SimulationEngine {
     );
     const passiveRev = bonuses.dailyPassiveRevenue;
 
-    if (bonuses.dailyReputationPolish > 0) {
-      this.company.reputation = Math.min(
-        100,
-        roundCurrency(this.company.reputation + bonuses.dailyReputationPolish)
-      );
-    }
     if (bonuses.crewMoraleDailyBonus > 0 || campaignConseq.crewFatigueDailyDelta !== 0) {
       for (const emp of this.employees) {
         if (bonuses.crewMoraleDailyBonus > 0) {
@@ -3144,11 +3181,72 @@ export class SimulationEngine {
       );
     }
     if (loanRes.reputationDelta !== 0) {
-      this.company.reputation = Math.max(
-        10,
-        Math.min(100, roundCurrency(this.company.reputation + loanRes.reputationDelta))
+      this.company.reputation = applyConductReputationDelta(
+        this.company.reputation,
+        loanRes.reputationDelta,
+        'conduct_daily'
       );
     }
+
+    // KE-BETA3 Conduct-Driven Daily Reputation Evaluation (Zero arbitrary passive decay)
+    const avgFleetCondPct =
+      this.fleet.length > 0
+        ? this.fleet.reduce((s, v) => s + (v.condition / Math.max(1, v.maxCondition)) * 100, 0) /
+          this.fleet.length
+        : 80;
+    const avgStaffFatigue =
+      this.employees.length > 0
+        ? this.employees.reduce((s, e) => s + e.fatigue, 0) / this.employees.length
+        : 30;
+    const ownedRouteRatios = this.routeStates
+      .filter((rs) => rs.owned)
+      .map((rs) => {
+        const def = getRouteById(rs.routeId);
+        const base = def?.baseFare ?? 1;
+        return this.getRouteFare(rs.routeId) / Math.max(0.25, base);
+      });
+    const avgFareRatio =
+      ownedRouteRatios.length > 0
+        ? ownedRouteRatios.reduce((s, n) => s + n, 0) / ownedRouteRatios.length
+        : 1.0;
+
+    let activeVehicleDefectCount = 0;
+    let impoundedVehicleCount = 0;
+    const periodForComp = this.clock.getTimePeriod();
+    for (const v of this.fleet) {
+      const vp = this.complianceState.vehicles[v.id];
+      if (vp?.impounded) impoundedVehicleCount += 1;
+      const drv = v.driverId ? this.employees.find((e) => e.id === v.driverId) ?? null : null;
+      const sum = summarizeVehicleCompliance({
+        state: this.complianceState,
+        vehicle: v,
+        driver: drv,
+        currentDay: settledDay,
+        timePeriod: periodForComp,
+        safetyAuditActive: false,
+      });
+      activeVehicleDefectCount += sum.violations.length;
+    }
+    let detainedDriverCount = 0;
+    for (const dp of Object.values(this.complianceState.drivers)) {
+      if (dp.detained) detainedDriverCount += 1;
+    }
+
+    const conductEval = evaluateDailyReputationConduct({
+      currentReputation: this.company.reputation,
+      avgFleetConditionPct: avgFleetCondPct,
+      avgStaffFatigue,
+      avgFareRatio,
+      activeVehicleDefectCount,
+      impoundedVehicleCount,
+      detainedDriverCount,
+      passengersCompletedToday: this.company.finances.totalPassengersToday,
+      passengersAbandonedToday: abandonedTodayTotal,
+      dailyReputationPolish: bonuses.dailyReputationPolish,
+      missedLoanInstallmentsToday: loanRes.missedCount,
+    });
+    this.company.reputation = conductEval.newReputation;
+    this.lastReputationConductSummary = conductEval;
     if (loanRes.missedCount > 0) {
       this.pushNotification(
         'finance',
@@ -3885,7 +3983,11 @@ export class SimulationEngine {
       this.drivingStats.mastery.cleanZrpCheckpointsPassed += 1;
       const mastery = this.getDrivingMasterySummary();
       const repGain = roundCurrency(0.5 + mastery.cleanZrpRepBonus);
-      this.company.reputation = Math.min(100, roundCurrency(this.company.reputation + repGain));
+      this.company.reputation = applyConductReputationDelta(
+        this.company.reputation,
+        repGain,
+        'compliance_pass'
+      );
       const msg = `${params.checkpointName}: VID & ZINARA papers valid — waved through (+${repGain} Rep)!`;
       this.pushNotification('operations', msg);
       return { passed: true, fineUsd: 0, reputationDelta: repGain, message: msg };
@@ -3899,7 +4001,11 @@ export class SimulationEngine {
         `${params.checkpointName} citation (${vehicle.name})`,
         vehicle.id
       );
-      this.company.reputation = Math.max(10, roundCurrency(this.company.reputation - 1.5));
+      this.company.reputation = applyConductReputationDelta(
+        this.company.reputation,
+        -1.5,
+        'compliance_violation'
+      );
     }
     const reason = [
       speeding ? `speeding (${Math.round(params.speedKmh)} in ${params.speedLimitKmh} zone)` : '',
@@ -3944,9 +4050,10 @@ export class SimulationEngine {
       this.applyCashChange('progression_reward', finalCash, `Driving Contract: ${params.title}`);
     }
     if (params.rewardReputation > 0) {
-      this.company.reputation = Math.min(
-        100,
-        roundCurrency(this.company.reputation + params.rewardReputation)
+      this.company.reputation = applyConductReputationDelta(
+        this.company.reputation,
+        params.rewardReputation,
+        'driving_contract'
       );
     }
     if (params.characterTrustId && params.characterTrustDelta) {
@@ -3970,7 +4077,11 @@ export class SimulationEngine {
     }
     if (this.drivingStats.discoveredDistrictIds.includes(districtId)) return false;
     this.drivingStats.discoveredDistrictIds.push(districtId);
-    this.company.reputation = Math.min(100, roundCurrency(this.company.reputation + 0.5));
+    this.company.reputation = applyConductReputationDelta(
+      this.company.reputation,
+      0.5,
+      'driving_contract'
+    );
     const d = getDistrictById(districtId as MetropolitanDistrictId);
     const label = d ? d.name : districtId;
     this.pushNotification(

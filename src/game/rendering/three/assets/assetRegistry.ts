@@ -2,10 +2,11 @@ const BASE = (import.meta.env?.BASE_URL ?? '/').replace(/\/?$/, '/');
 const assetUrl = (rel: string): string => `${BASE}${rel.replace(/^\/+/, '')}`;
 
 export const MODEL_PATHS = {
-  // Hero Modular Toyota HiAce Fleet (3 distinct Southern African generations)
+  // Hero Modular Toyota HiAce Fleet (3 distinct Southern African generations) + RHD Cockpit
   hiaceOldH100: assetUrl('assets/models/vehicles/hiace_old_h100.glb'),
   hiaceStandardH200: assetUrl('assets/models/vehicles/hiace_standard_h200.glb'),
   hiaceNewerQuantum: assetUrl('assets/models/vehicles/hiace_newer_quantum.glb'),
+  kombiCockpitRhd: assetUrl('assets/models/vehicles/kombi_cockpit_rhd.glb'),
 
   // Blender 4.5 Sculpted Zimbabwean Civilian Traffic Vehicles (7 distinct models, zero primitive boxes)
   civHondaFit: assetUrl('assets/models/vehicles/civ_honda_fit.glb'),
@@ -54,6 +55,8 @@ export const MODEL_PATHS = {
   bldgHarareSchool: assetUrl('assets/models/buildings/bldg_harare_school.glb'),
   bldgHarareChurch: assetUrl('assets/models/buildings/bldg_harare_church.glb'),
   bldgCornerTuckshop: assetUrl('assets/models/buildings/bldg_corner_tuckshop.glb'),
+  bldgHarareArcadedShops: assetUrl('assets/models/buildings/bldg_harare_arcaded_shops.glb'),
+  bldgHighveldCompound: assetUrl('assets/models/buildings/bldg_highveld_compound.glb'),
 
   // Iconic Harare Hero Landmarks (KE-BETA1 Blender 4.5)
   landmarkReserveBank: assetUrl('assets/models/buildings/landmark_reserve_bank.glb'),

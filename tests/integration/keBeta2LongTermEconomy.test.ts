@@ -268,6 +268,7 @@ async function run180DayArchetype(archetype: ArchetypeId, seed: number, days = 1
       }
       if (
         archetype === 'aggressive_expansion' &&
+        fleetCount >= 2 &&
         fleetCount < 4 &&
         postCash < 5200 &&
         activeLoanCount === 0 &&
@@ -441,6 +442,12 @@ describe('KE-BETA2 180-Day 10-Archetype Long-Term Economy & Multi-Seed Balance S
         expect(Number.isFinite(res.finalCash)).toBe(true);
       }
 
+      console.log(
+        '[180D-GROUP-A]',
+        results
+          .map((r) => `${r.archetype}:Rep=${r.finalRep},NW=$${r.finalNetWorth},Fleet=${r.finalFleet}`)
+          .join(' | ')
+      );
       const byId = Object.fromEntries(results.map((r) => [r.archetype, r])) as Record<
         ArchetypeId,
         Sim180Result
@@ -448,7 +455,10 @@ describe('KE-BETA2 180-Day 10-Archetype Long-Term Economy & Multi-Seed Balance S
       expect(byId.careful_efficient.finalNetWorth).toBeGreaterThan(
         byId.poor_decision_maker.finalNetWorth
       );
-      expect(byId.careful_efficient.finalRep).toBeGreaterThanOrEqual(60);
+      expect(byId.careful_efficient.finalRep).toBeGreaterThanOrEqual(68);
+      // KE-BETA3: Healthy operators earn high standing without locking unconditionally at 100 Rep
+      expect(byId.average_operator.finalRep).toBeLessThan(98);
+      expect(byId.careful_efficient.finalRep).toBeGreaterThan(byId.poor_decision_maker.finalRep);
       expect(byId.driving_focused.finalNetWorth).toBeGreaterThan(10000);
       expect(byId.driving_focused.drivingContractsRun).toBeGreaterThan(20);
       expect(byId.aggressive_expansion.finalFleet).toBeGreaterThanOrEqual(4);
@@ -477,11 +487,18 @@ describe('KE-BETA2 180-Day 10-Archetype Long-Term Economy & Multi-Seed Balance S
         expect(Number.isFinite(res.finalCash)).toBe(true);
       }
 
+      console.log(
+        '[180D-GROUP-B]',
+        results
+          .map((r) => `${r.archetype}:Rep=${r.finalRep},NW=$${r.finalNetWorth},Fleet=${r.finalFleet}`)
+          .join(' | ')
+      );
       const byId = Object.fromEntries(results.map((r) => [r.archetype, r])) as Record<
         ArchetypeId,
         Sim180Result
       >;
       expect(byId.management_focused.finalNetWorth).toBeGreaterThan(10000);
+      expect(byId.management_focused.finalRep).toBeLessThan(99);
       expect(byId.early_vehicle_buyer.finalFleet).toBeGreaterThanOrEqual(2);
       expect(byId.debt_heavy_operator.finalNetWorth).toBeGreaterThan(0);
       expect(byId.staff_maint_first.finalNetWorth).toBeGreaterThan(10000);

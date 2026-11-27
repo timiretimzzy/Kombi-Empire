@@ -66,6 +66,36 @@ export interface StoryObjectiveStatus {
   completed: boolean;
 }
 
+/**
+ * KE-BETA3 Earned Ending Eligibility Gate:
+ * Chapter 12 legacy endings must be earned through actual persisted campaign
+ * decisions, alliances, financial discipline, fleet scale, or compliance record.
+ */
+export interface EndingEligibilityRequirement {
+  summaryLabel: string;
+  minReputation?: number;
+  minFleetCount?: number;
+  minLifetimeRevenue?: number;
+  minOperationalStructures?: number;
+  minDrivingContracts?: number;
+  maxDebt?: number;
+  maxViolations?: number;
+  requiredCharacterScores?: Array<{
+    characterId: StoryCharacterId;
+    minScore: number;
+  }>;
+  /** Satisfying any of these persisted story flags helps earn this ending */
+  qualifyingFlags?: string[];
+}
+
+export interface EndingEligibilityStatus {
+  choiceId: string;
+  eligible: boolean;
+  viaFallback: boolean;
+  metReasons: string[];
+  missingReasons: string[];
+}
+
 export interface StoryDecisionChoice {
   id: string;
   label: string;
@@ -76,6 +106,8 @@ export interface StoryDecisionChoice {
   requiresFlag?: string;
   /** Optional mutually exclusive story flag */
   excludesFlag?: string;
+  /** KE-BETA3: Earned ending eligibility rule evaluated against real empire history */
+  endingEligibility?: EndingEligibilityRequirement;
   cashDelta: number;
   reputationDelta: number;
   relationshipDeltas: Partial<Record<StoryCharacterId, number>>;
@@ -106,8 +138,8 @@ export interface StoryChapterDef {
   chapterNumber: number; // 1..12 across 4 Seasons
   seasonNumber?: CampaignSeasonNumber;
   seasonTitle?: string;
-  /** Transparently distinguishes fully authored playable Act I (Ch.1–4) from structured Act II–IV framework */
-  arcTier?: 'playable_act1' | 'structured_framework';
+  /** KE-BETA3: All 12 chapters are now playable_complete with reactive briefs & character arc events */
+  arcTier?: 'playable_act1' | 'playable_complete' | 'structured_framework';
   monthLabel: string;
   title: string;
   subtitle: string;
@@ -120,7 +152,7 @@ export interface StoryChapterDef {
   }>;
   onboardingTip: string;
   decision: StoryDecisionDef;
-  /** Optional mid-chapter character relationship / business dilemma (fully authored in Chapters 1–4) */
+  /** Mid-chapter character relationship / business dilemma (authored across Chapters 1–12) */
   secondaryDecision?: StoryDecisionDef;
   objectives: StoryObjectiveDef[];
   rewardCash: number;

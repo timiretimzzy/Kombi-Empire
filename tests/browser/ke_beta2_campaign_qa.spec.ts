@@ -32,6 +32,7 @@ test.describe('KE-BETA2 Playable Campaign UX, Persistent Consequences, Unified P
     await page.getByTestId('cl-slot-slot-1').click();
     await page.getByTestId('btn-start-fresh-campaign').click();
     await expect(page.getByTestId('campaign-launch-card')).toBeHidden({ timeout: 10_000 });
+    await page.waitForTimeout(300);
 
     // 2. Open Story Drawer -> Verify 3 nuanced Ch.1 choices with explicit consequence summaries
     await page.locator('[data-tab="story"]').click();

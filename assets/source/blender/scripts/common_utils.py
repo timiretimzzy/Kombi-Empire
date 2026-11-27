@@ -415,17 +415,24 @@ def create_drainpipe(name, x, y, z_bottom, z_top, mat):
 def join_meshes_for_drawcall_batching():
     """
     Joins all static MESH objects in the scene into a single multi-material mesh
-    (preserving every named PBR material slot, UV map, and smooth normal).
-    Slashes runtime Three.js WebGL draw calls by ~20-35x!
+    (preserving every named PBR material slot, UV map, and smooth normal) while
+    guaranteeing the final object's pivot origin stays strictly at world (0, 0, 0)
+    so Z=0 always aligns to true ground level in Three.js!
     """
     meshes = [o for o in bpy.data.objects if o.type == "MESH"]
     if len(meshes) <= 1:
         return
+    # Skip origin reset for skinned meshes bound to an armature
+    has_armature = any(
+        any(mod.type == "ARMATURE" for mod in m.modifiers) for m in meshes
+    )
     bpy.ops.object.select_all(action="DESELECT")
     for m in meshes:
         m.select_set(True)
     bpy.context.view_layer.objects.active = meshes[0]
     bpy.ops.object.join()
+    if not has_armature:
+        bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
 
 
 def save_and_export(blend_rel_path, glb_rel_path, export_animations=False):

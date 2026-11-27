@@ -1,11 +1,18 @@
-import type { StoryState } from './types';
+import { getCharacterById } from './characters';
+import type {
+  EndingEligibilityStatus,
+  StoryDecisionChoice,
+  StoryState,
+} from './types';
 
 /**
- * KE-BETA2 Multi-Dimensional Campaign Ending Assessment & Post-Campaign Mastery
- * -----------------------------------------------------------------------------
+ * KE-BETA2 / KE-BETA3 Multi-Dimensional Campaign Ending Assessment, Earned Eligibility
+ * & Post-Campaign Endless Mastery
+ * ------------------------------------------------------------------------------------
  * Evaluates the player's actual Harare empire across 6 operational & narrative
  * dimensions instead of a single cash threshold, cites real choices made during
- * the campaign, and tracks optional Endless Mastery challenges after Ch.12.
+ * the campaign, enforces EARNED Chapter 12 Ending Eligibility (with a non-softlock
+ * best-fit fallback so no player is trapped), and tracks Endless Mastery challenges.
  *
  * ZERO DOM / Three.js imports — 100% pure TypeScript & Vitest-testable.
  */
@@ -20,10 +27,14 @@ export interface EmpireLegacyDimension {
 export interface EmpireLegacyAssessment {
   recommendedArchetypeTitle: string;
   recommendedArchetypeSummary: string;
+  recommendedEndingChoiceId: string;
   overallLegacyScore: number; // 0..100
   dimensions: EmpireLegacyDimension[];
   definingDecisionsCited: string[];
   act1Complete: boolean;
+  act2Complete: boolean;
+  act3Complete: boolean;
+  campaignComplete: boolean;
 }
 
 export interface PostCampaignChallenge {
@@ -103,7 +114,8 @@ export function evaluateEmpireLegacy(input: EmpireLegacyInput): EmpireLegacyAsse
       Math.round(
         85 -
           totalComplianceViolations * 8 +
-          (storyState.flags.includes('ch4_gold_safety') ? 15 : 0)
+          (storyState.flags.includes('ch4_gold_safety') ? 10 : 0) +
+          (storyState.flags.includes('ch10_makoni_corridor_board') ? 5 : 0)
       )
     )
   );
@@ -163,54 +175,209 @@ export function evaluateEmpireLegacy(input: EmpireLegacyInput): EmpireLegacyAsse
   let recommendedArchetypeTitle = 'Resilient Harare Hustler';
   let recommendedArchetypeSummary =
     'You survived the tough early months at Bay 1 and kept your kombis rolling through sheer grit.';
+  let recommendedEndingChoiceId = 'ch12_dominant_private';
 
   if (
     storyState.companyPhilosophy === 'commuter_champion' ||
-    (repScore >= 78 && complianceScore >= 80 && storyState.relationships.tariro?.score >= 40)
+    (repScore >= 76 && complianceScore >= 78 && (storyState.relationships.tariro?.score ?? 0) >= 40)
   ) {
     recommendedArchetypeTitle = 'Commuter-First Harare Champion';
     recommendedArchetypeSummary =
       'Harare commuters trust your colours first — built on fair fares, safe brakes, and standing with Mai Rudo and Tariro.';
+    recommendedEndingChoiceId = 'ch12_commuter_first';
   } else if (
     storyState.companyPhilosophy === 'crew_cooperative' ||
-    (storyState.relationships.big_sam?.score >= 45 && storyState.relationships.tee_moyo?.score >= 45)
+    ((storyState.relationships.big_sam?.score ?? 0) >= 45 &&
+      (storyState.relationships.tee_moyo?.score ?? 0) >= 45)
   ) {
     recommendedArchetypeTitle = 'Crew-Built Cooperative Empire';
     recommendedArchetypeSummary =
       'Drivers and mechanics stay with you for years — powered by Big Sam’s shift discipline and Tee Moyo’s workshop craft.';
-  } else if (
-    storyState.companyPhilosophy === 'fleet_industrialist' ||
-    (financeScore >= 75 && fleetCount >= 6)
-  ) {
-    recommendedArchetypeTitle = 'Metropolitan Fleet Industrialist';
-    recommendedArchetypeSummary =
-      'A disciplined, capital-strong Harare transport house commanding multi-corridor volume with Chipo Dube’s clean books.';
+    recommendedEndingChoiceId = 'ch12_cooperative_empire';
   } else if (
     storyState.companyPhilosophy === 'contract_specialist' ||
-    (complianceScore >= 85 && drivingContractsCompleted >= 4)
+    (complianceScore >= 82 && drivingContractsCompleted >= 4)
   ) {
     recommendedArchetypeTitle = 'Zero-Defect Contract Specialist';
     recommendedArchetypeSummary =
       'Known across CBD, Southerton, and Borrowdale for immaculate VID compliance and reliable specialist runs.';
-  } else if (fleetCount >= 4 && operationalStructuresCount >= 2 && ownedRouteCount >= 4) {
+    recommendedEndingChoiceId = 'ch12_contract_specialist';
+  } else if (
+    storyState.companyPhilosophy === 'diversified_empire' ||
+    (fleetCount >= 5 && operationalStructuresCount >= 3 && ownedRouteCount >= 5)
+  ) {
     recommendedArchetypeTitle = 'Diversified Harare Operator';
     recommendedArchetypeSummary =
       'Balancing depots, corridors, and kombi models across Greater Harare with steady commercial footing.';
+    recommendedEndingChoiceId = 'ch12_diversified_company';
+  } else if (
+    storyState.companyPhilosophy === 'fleet_industrialist' ||
+    (financeScore >= 65 && fleetCount >= 5)
+  ) {
+    recommendedArchetypeTitle = 'Metropolitan Fleet Industrialist';
+    recommendedArchetypeSummary =
+      'A disciplined, capital-strong Harare transport house commanding multi-corridor volume with Chipo Dube’s clean books.';
+    recommendedEndingChoiceId = 'ch12_dominant_private';
   }
 
   const definingDecisionsCited = storyState.history
     .filter((h) => !h.title.startsWith('Completed Ch.'))
-    .slice(0, 5)
+    .slice(0, 8)
     .map((h) => `Day ${h.day} (Ch.${h.chapterNumber}): ${h.title} — ${h.summary}`);
 
   return {
     recommendedArchetypeTitle,
     recommendedArchetypeSummary,
+    recommendedEndingChoiceId,
     overallLegacyScore,
     dimensions,
     definingDecisionsCited,
     act1Complete: storyState.claimedChapterIds.includes(4),
+    act2Complete: storyState.claimedChapterIds.includes(6),
+    act3Complete: storyState.claimedChapterIds.includes(9),
+    campaignComplete: storyState.storyCompleted,
   };
+}
+
+/**
+ * KE-BETA3: Evaluates earned eligibility for Chapter 12 legacy endings.
+ * Guarantees ZERO softlocks: if a player reaches Ch.12 before satisfying any specialized
+ * charter bar, their highest-fit recommended ending unlocks as an Earned Track-Record Legacy
+ * while rival charters remain honestly locked until earned.
+ */
+export function evaluateEndingChoicesEligibility(
+  choices: readonly StoryDecisionChoice[],
+  input: EmpireLegacyInput
+): Record<string, EndingEligibilityStatus> {
+  const results: Record<string, EndingEligibilityStatus> = {};
+  let anyDirectlyEligible = false;
+
+  for (const choice of choices) {
+    const req = choice.endingEligibility;
+    if (!req) {
+      results[choice.id] = {
+        choiceId: choice.id,
+        eligible: true,
+        viaFallback: false,
+        metReasons: ['Unconditional charter'],
+        missingReasons: [],
+      };
+      anyDirectlyEligible = true;
+      continue;
+    }
+
+    const metReasons: string[] = [];
+    const missingReasons: string[] = [];
+
+    if (typeof req.minReputation === 'number') {
+      if (input.reputation >= req.minReputation) {
+        metReasons.push(`Reputation ${Math.round(input.reputation)}/${req.minReputation}`);
+      } else {
+        missingReasons.push(`Need Rep ${req.minReputation}+ (now ${Math.round(input.reputation)})`);
+      }
+    }
+    if (typeof req.minFleetCount === 'number') {
+      if (input.fleetCount >= req.minFleetCount) {
+        metReasons.push(`Fleet ${input.fleetCount}/${req.minFleetCount}`);
+      } else {
+        missingReasons.push(`Need ${req.minFleetCount}+ kombis (now ${input.fleetCount})`);
+      }
+    }
+    if (typeof req.minLifetimeRevenue === 'number') {
+      if (input.lifetimeRevenue >= req.minLifetimeRevenue) {
+        metReasons.push(`Revenue US$${Math.round(input.lifetimeRevenue).toLocaleString()}`);
+      } else {
+        missingReasons.push(
+          `Need US$${req.minLifetimeRevenue.toLocaleString()}+ lifetime rev`
+        );
+      }
+    }
+    if (typeof req.minOperationalStructures === 'number') {
+      if (input.operationalStructuresCount >= req.minOperationalStructures) {
+        metReasons.push(`Depots ${input.operationalStructuresCount}/${req.minOperationalStructures}`);
+      } else {
+        missingReasons.push(
+          `Need ${req.minOperationalStructures}+ operational depots (now ${input.operationalStructuresCount})`
+        );
+      }
+    }
+    if (typeof req.minDrivingContracts === 'number') {
+      if (input.drivingContractsCompleted >= req.minDrivingContracts) {
+        metReasons.push(`Driving contracts ${input.drivingContractsCompleted}/${req.minDrivingContracts}`);
+      } else {
+        missingReasons.push(
+          `Need ${req.minDrivingContracts}+ driving contracts (now ${input.drivingContractsCompleted})`
+        );
+      }
+    }
+    if (typeof req.maxDebt === 'number') {
+      if (input.totalDebt <= req.maxDebt) {
+        metReasons.push(`Debt US$${Math.round(input.totalDebt)} <= US$${req.maxDebt}`);
+      } else {
+        missingReasons.push(
+          `Keep debt <= US$${req.maxDebt.toLocaleString()} (now US$${Math.round(input.totalDebt).toLocaleString()})`
+        );
+      }
+    }
+    if (typeof req.maxViolations === 'number') {
+      if (input.totalComplianceViolations <= req.maxViolations) {
+        metReasons.push(`Violations ${input.totalComplianceViolations} <= ${req.maxViolations}`);
+      } else {
+        missingReasons.push(
+          `Max ${req.maxViolations} VID violations (have ${input.totalComplianceViolations})`
+        );
+      }
+    }
+    if (req.requiredCharacterScores && req.requiredCharacterScores.length > 0) {
+      for (const cs of req.requiredCharacterScores) {
+        const score = input.storyState.relationships[cs.characterId]?.score ?? 0;
+        const name = getCharacterById(cs.characterId).name;
+        if (score >= cs.minScore) {
+          metReasons.push(`${name} ${score}/${cs.minScore}`);
+        } else {
+          missingReasons.push(`${name} standing ${cs.minScore}+ (now ${score})`);
+        }
+      }
+    }
+    if (req.qualifyingFlags && req.qualifyingFlags.length > 0) {
+      const matched = req.qualifyingFlags.find((f) => input.storyState.flags.includes(f));
+      if (matched) {
+        metReasons.push(`Backed by campaign history (${matched})`);
+      } else {
+        missingReasons.push(`Requires aligned Act II–IV charter decision`);
+      }
+    }
+
+    const eligible = missingReasons.length === 0;
+    if (eligible) anyDirectlyEligible = true;
+    results[choice.id] = {
+      choiceId: choice.id,
+      eligible,
+      viaFallback: false,
+      metReasons,
+      missingReasons,
+    };
+  }
+
+  // Non-softlock guarantee: if no specialized charter is met yet at Ch.12 entry,
+  // unlock the player's highest-fit recommended archetype as their Earned Fallback Legacy.
+  if (!anyDirectlyEligible && choices.length > 0) {
+    const legacy = evaluateEmpireLegacy(input);
+    const fallbackId = results[legacy.recommendedEndingChoiceId]
+      ? legacy.recommendedEndingChoiceId
+      : choices[0].id;
+    results[fallbackId] = {
+      ...results[fallbackId],
+      eligible: true,
+      viaFallback: true,
+      metReasons: [
+        ...results[fallbackId].metReasons,
+        `Earned via best-fit Empire Legacy (${legacy.recommendedArchetypeTitle})`,
+      ],
+    };
+  }
+
+  return results;
 }
 
 export function evaluatePostCampaignChallenges(input: EmpireLegacyInput): PostCampaignChallenge[] {
