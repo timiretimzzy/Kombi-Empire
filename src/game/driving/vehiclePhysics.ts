@@ -25,6 +25,31 @@ export interface DrivingControlInput {
   horn: boolean;
 }
 
+export type DrivingAssistMode = 'assisted' | 'standard';
+
+export interface DrivingAssistSettings {
+  assistMode: DrivingAssistMode;
+  /** Multiplier 0.60 .. 1.40 (1.0 = default) */
+  steeringSensitivity: number;
+}
+
+export const DEFAULT_DRIVING_ASSIST_SETTINGS: DrivingAssistSettings = {
+  assistMode: 'assisted',
+  steeringSensitivity: 1.0,
+};
+
+export function sanitizeDrivingAssistSettings(
+  raw?: Partial<DrivingAssistSettings> | null
+): DrivingAssistSettings {
+  const assistMode: DrivingAssistMode =
+    raw?.assistMode === 'standard' ? 'standard' : 'assisted';
+  const sensRaw = Number(raw?.steeringSensitivity);
+  const steeringSensitivity = Number.isFinite(sensRaw)
+    ? Math.max(0.6, Math.min(1.4, Number(sensRaw.toFixed(2))))
+    : 1.0;
+  return { assistMode, steeringSensitivity };
+}
+
 export interface VehicleHandlingSpec {
   archetypeId: VehicleArchetypeId;
   label: string;
@@ -191,6 +216,8 @@ export interface DrivingPhysicsState {
   collisionImpactsDelta: number;
   lastPotholeId: string | null;
   potholeCooldownSec: number;
+  /** Prevents accidental instant reverse when braking cleanly to a stop at a bus bay */
+  reverseHoldSec: number;
 }
 
 export interface ObstacleCircle {
@@ -247,6 +274,7 @@ export function createInitialDrivingState(params: {
     collisionImpactsDelta: 0,
     lastPotholeId: null,
     potholeCooldownSec: 0,
+    reverseHoldSec: 0,
   };
 }
 
@@ -257,6 +285,7 @@ export interface PhysicsStepContext {
   passengersOnBoard: number;
   isRaining: boolean;
   obstacles?: readonly ObstacleCircle[];
+  assist?: DrivingAssistSettings;
 }
 
 const FIXED_DT_MAX = 0.05;
@@ -315,8 +344,12 @@ export function stepVehiclePhysics(
   state.braking = false;
   state.reversing = false;
 
-  // Longitudinal acceleration, braking, and reverse
+  const assist = sanitizeDrivingAssistSettings(ctx.assist);
+  const isAssisted = assist.assistMode === 'assisted';
+
+  // Longitudinal acceleration, braking, and reverse (with clean stop-pause before reverse!)
   if (throttle > 0.02) {
+    state.reverseHoldSec = 0;
     if (vF < -0.4) {
       vF += spec.brakeDecelMs2 * surface.surfaceFriction * dt;
       state.braking = true;
@@ -325,24 +358,32 @@ export function stepVehiclePhysics(
       vF += throttle * spec.engineAccelMs2 * payloadRatio * conditionFactor * torqueCurve * surface.surfaceFriction * dt;
     }
   } else if (brake > 0.02) {
-    if (vF > 0.5) {
-      vF = Math.max(0, vF - brake * spec.brakeDecelMs2 * conditionFactor * surface.surfaceFriction * dt);
+    if (vF > 0.35) {
+      const brakeBoost = isAssisted ? 1.12 : 1.0;
+      vF = Math.max(0, vF - brake * spec.brakeDecelMs2 * brakeBoost * conditionFactor * surface.surfaceFriction * dt);
       state.braking = true;
+      state.reverseHoldSec = 0.28; // brief stop cushion before reverse engages
+    } else if (state.reverseHoldSec > 0) {
+      vF = 0;
+      state.braking = true;
+      state.reverseHoldSec = Math.max(0, state.reverseHoldSec - dt);
     } else if (canDrive) {
       vF -= brake * spec.engineAccelMs2 * 0.55 * payloadRatio * surface.surfaceFriction * dt;
       state.reversing = true;
     }
+  } else {
+    state.reverseHoldSec = 0;
   }
 
   if (input.handbrake) {
-    const hbDecel = spec.brakeDecelMs2 * 0.85 * surface.surfaceFriction * dt;
+    const hbDecel = spec.brakeDecelMs2 * 0.92 * surface.surfaceFriction * dt;
     if (Math.abs(vF) <= hbDecel) vF = 0;
     else vF -= Math.sign(vF) * hbDecel;
     state.braking = true;
   }
 
   // Rolling resistance + aerodynamic drag + off-road penalty
-  const offRoadDrag = surface.onRoad ? 0.16 : surface.onShoulder ? 0.55 : 1.35;
+  const offRoadDrag = surface.onRoad ? 0.16 : surface.onShoulder ? 0.52 : 1.15;
   vF -= vF * offRoadDrag * dt;
   vF -= vF * Math.abs(vF) * 0.0042 * dt;
   vF = Math.max(-maxR, Math.min(maxF, vF));
@@ -350,11 +391,17 @@ export function stepVehiclePhysics(
     vF = 0;
   }
 
-  // Speed-sensitive steering smoothing (easier straight highway cruise, crisp urban turns)
-  const speedRatio = Math.min(1, Math.abs(vF) / 28);
-  const dynamicMaxSteer = spec.maxSteerAngleRad * (1 - 0.52 * speedRatio);
-  const targetSteer = Math.max(-1, Math.min(1, input.steer)) * dynamicMaxSteer;
-  const steerLerp = Math.min(1, 9.5 * dt);
+  // Speed-sensitive steering smoothing & configurable sensitivity (preserves H100/H200/Quantum feel)
+  const speedRatio = Math.min(1, Math.abs(vF) / 26);
+  const speedDamp = isAssisted ? 0.66 : 0.54;
+  const dynamicMaxSteer = spec.maxSteerAngleRad * (1 - speedDamp * speedRatio);
+  const scaledSteerInput = Math.max(-1, Math.min(1, input.steer * assist.steeringSensitivity));
+  const targetSteer = scaledSteerInput * dynamicMaxSteer;
+  const isReturningToCenter = Math.abs(scaledSteerInput) < 0.04;
+  const steerRate = isReturningToCenter
+    ? (isAssisted ? 13.5 : 10.5)
+    : (isAssisted ? 7.2 : 9.2);
+  const steerLerp = Math.min(1, steerRate * dt);
   state.steerAngleRad += (targetSteer - state.steerAngleRad) * steerLerp;
 
   // Bicycle kinematics angular yaw rate (reverses cleanly when backing up)
@@ -363,9 +410,25 @@ export function stepVehiclePhysics(
     state.headingRad += yawRate * dt;
   }
 
-  // MIT-adapted lateral tyre grip decay (overdrive-city style drift/grip model)
+  // Gentle Assisted lane-holding stabilization when cruising straight with no steering input
+  if (isAssisted && isReturningToCenter && surface.onRoad && vF > 3.5 && !input.handbrake) {
+    const segHeadingFwd = Math.atan2(surface.tangent.x, surface.tangent.z);
+    const segHeadingRev = segHeadingFwd + Math.PI;
+    const diffFwd = Math.atan2(Math.sin(segHeadingFwd - state.headingRad), Math.cos(segHeadingFwd - state.headingRad));
+    const diffRev = Math.atan2(Math.sin(segHeadingRev - state.headingRad), Math.cos(segHeadingRev - state.headingRad));
+    const bestDiff =
+      surface.oneway || Math.abs(diffFwd) <= Math.abs(diffRev) ? diffFwd : diffRev;
+    if (Math.abs(bestDiff) < 0.34) {
+      // Subtle alignment nudge (< 19 deg): keeps straight avenues relaxed without fighting turns
+      const maxCorr = 0.72 * dt;
+      state.headingRad += Math.max(-maxCorr, Math.min(maxCorr, bestDiff * 1.4 * dt));
+    }
+  }
+
+  // MIT-adapted lateral tyre grip decay (higher cornering stability in Assisted mode)
+  const gripAssistMul = isAssisted ? 1.24 : 1.0;
   const effectiveGrip =
-    (input.handbrake ? spec.handbrakeGrip : spec.lateralGrip) * surface.surfaceFriction;
+    (input.handbrake ? spec.handbrakeGrip : spec.lateralGrip * gripAssistMul) * surface.surfaceFriction;
   vL *= Math.exp(-effectiveGrip * dt);
 
   // Reconstruct world velocity along new heading
@@ -383,23 +446,29 @@ export function stepVehiclePhysics(
   state.x = nextX;
   state.z = nextZ;
 
-  // Soft corridor boundary guardrail (keeps player inside realistic roadside corridor, ~26m from nearest centerline)
+  // Forgiving corridor boundary guardrail (slides smoothly along verge instead of bouncing backwards)
   const postSurface = sampleHarareRoadSurface(state.x, state.z, ctx.isRaining);
   const maxOffRoadDist = postSurface.segment.widthMeters * 0.5 + 24;
   if (postSurface.distanceFromCenter > maxOffRoadDist) {
     const dx = state.x - postSurface.pointOnCenterline.x;
     const dz = state.z - postSurface.pointOnCenterline.z;
     const d = Math.max(0.01, Math.hypot(dx, dz));
-    const scale = maxOffRoadDist / d;
-    state.x = postSurface.pointOnCenterline.x + dx * scale;
-    state.z = postSurface.pointOnCenterline.z + dz * scale;
+    const nx = dx / d;
+    const nz = dz / d;
+    state.x = postSurface.pointOnCenterline.x + nx * maxOffRoadDist;
+    state.z = postSurface.pointOnCenterline.z + nz * maxOffRoadDist;
     const impactSpeed = Math.hypot(state.vx, state.vz);
-    state.vx *= -0.25;
-    state.vz *= -0.25;
-    if (impactSpeed > 4.5) {
-      state.conditionDamageDelta += Math.min(4.5, impactSpeed * 0.22);
+    // Remove outward velocity component so kombi slides gently along verge rather than rebounding
+    const outward = state.vx * nx + state.vz * nz;
+    if (outward > 0) {
+      state.vx = (state.vx - nx * outward) * 0.68;
+      state.vz = (state.vz - nz * outward) * 0.68;
+    }
+    const damageThreshold = isAssisted ? 10.5 : 7.5;
+    if (impactSpeed > damageThreshold) {
+      state.conditionDamageDelta += Math.min(3.5, (impactSpeed - damageThreshold + 2) * 0.18);
       state.collisionImpactsDelta += 1;
-      state.chassisBounceVel += 1.4;
+      state.chassisBounceVel += 1.0;
     }
   }
 
