@@ -129,12 +129,12 @@ export class AccountModal {
         <p class="ke-acct-copy">${esc(c.message)}</p>
         <div class="ke-acct-compare">
           <div class="ke-acct-compare-col">
-            <div class="ke-acct-label">THIS DEVICE (LOCAL)</div>
+            <div class="ke-acct-label">ON THIS DEVICE</div>
             <div><strong>${esc(c.localSnapshot.company.name)}</strong></div>
             <div>Day ${c.localSnapshot.clock.day} · US$${Math.round(c.localSnapshot.company.finances.cash).toLocaleString()} · ${c.localSnapshot.fleet.length} kombis</div>
           </div>
           <div class="ke-acct-compare-col">
-            <div class="ke-acct-label">CLOUD SERVER (REV ${c.serverSave.revision})</div>
+            <div class="ke-acct-label">SAVED ONLINE</div>
             <div><strong>${esc(c.serverSave.companyName)}</strong></div>
             <div>Day ${c.serverSave.gameDay} · US$${Math.round(c.serverSave.cash).toLocaleString()} · ${c.serverSave.fleetCount} kombis</div>
           </div>
@@ -148,12 +148,12 @@ export class AccountModal {
     `;
   }
 
-  private renderGuestBody(snap: CloudAccountSnapshot): string {
+  private renderGuestBody(_snap: CloudAccountSnapshot): string {
     const hasLocal = this.callbacks.hasMeaningfulLocalProgress();
     const tabs = `
       <div class="ke-acct-tabs">
         <button class="ke-acct-tab ${this.guestTab === 'auth' ? 'active' : ''}" data-guest-tab="auth">Account & Cloud Save</button>
-        <button class="ke-acct-tab ${this.guestTab === 'feedback' ? 'active' : ''}" data-guest-tab="feedback" data-testid="tab-account-feedback">Beta Feedback</button>
+        <button class="ke-acct-tab ${this.guestTab === 'feedback' ? 'active' : ''}" data-guest-tab="feedback" data-testid="tab-account-feedback">Send Feedback</button>
       </div>
     `;
     if (this.guestTab === 'feedback') {
@@ -162,7 +162,7 @@ export class AccountModal {
 
     const migrationNote = hasLocal
       ? `<div class="ke-acct-callout"><strong>Guest Empire Detected:</strong> Your local Harare progress will automatically upload to your account after you register or sign in — nothing is lost.</div>`
-      : `<div class="ke-acct-callout">Play offline as a Guest anytime, or create a free self-hosted account to continue your Harare empire seamlessly between phone and desktop.</div>`;
+      : `<div class="ke-acct-callout">Play offline as a Guest anytime, or create a free account to continue your Harare empire between phone and desktop.</div>`;
 
     const modeSwitcher = `
       <div class="ke-acct-subtabs">
@@ -204,7 +204,7 @@ export class AccountModal {
         ${tabs}
         ${modeSwitcher}
         <form class="ke-acct-form" data-form="reset">
-          <label class="ke-field"><span>Reset Code</span><input name="token" type="text" required value="${esc(snap.devResetToken ?? '')}" data-testid="input-reset-token" /></label>
+          <label class="ke-field"><span>Reset Code</span><input name="token" type="text" required autocomplete="one-time-code" data-testid="input-reset-token" /></label>
           <label class="ke-field"><span>New Password</span><input name="newPassword" type="password" required minlength="8" data-testid="input-reset-password" /></label>
           <button type="submit" class="ke-btn-primary" ${this.busy ? 'disabled' : ''} data-testid="btn-submit-reset">Update Password</button>
         </form>
@@ -277,7 +277,7 @@ export class AccountModal {
           !user.emailVerified
             ? `
           <form class="ke-acct-form" data-form="verify-email">
-            <label class="ke-field"><span>Email Verification Code</span><input name="token" type="text" required value="${esc(snap.devVerificationToken ?? '')}" data-testid="input-verify-token" /></label>
+            <label class="ke-field"><span>Email Verification Code</span><input name="token" type="text" required autocomplete="one-time-code" data-testid="input-verify-token" /></label>
             <div class="ke-acct-actions">
               <button type="submit" class="ke-btn-primary" data-testid="btn-submit-verify">Verify Email</button>
               <button type="button" class="ke-btn-ghost" data-action="resend-verify">Resend Email</button>
@@ -309,8 +309,8 @@ export class AccountModal {
               (s) => `
           <div class="ke-acct-row" data-testid="cloud-save-row-${esc(s.slotId)}">
             <div>
-              <strong>${esc(s.companyName)}</strong> <span class="ke-pill-neutral">${esc(s.slotId)} · Rev ${s.revision}</span>
-              <div class="ke-acct-meta">Day ${s.gameDay} · US$${Math.round(s.cash).toLocaleString()} · ${s.fleetCount} kombis · Schema V${s.schemaVersion}</div>
+              <strong>${esc(s.companyName)}</strong> <span class="ke-pill-neutral">${esc(s.slotId)}</span>
+              <div class="ke-acct-meta">Day ${s.gameDay} · US$${Math.round(s.cash).toLocaleString()} · ${s.fleetCount} kombis</div>
             </div>
             <div class="ke-acct-row-btns">
               <button class="ke-btn-secondary" data-load-cloud-slot="${esc(s.slotId)}" data-testid="btn-load-cloud-${esc(s.slotId)}">Load</button>
@@ -343,7 +343,7 @@ export class AccountModal {
   private renderFeedbackForm(): string {
     return `
       <form class="ke-acct-form" data-form="feedback">
-        <p class="ke-acct-copy">Report a bug, balance issue, Harare authenticity note, or mobile layout quirk directly to the Closed Beta team.</p>
+        <p class="ke-acct-copy">Tell us about a bug, a fare that feels wrong, a Harare detail that feels off, or a screen that is awkward on your phone.</p>
         <label class="ke-field">
           <span>Category</span>
           <select name="category" data-testid="select-feedback-category">
@@ -381,9 +381,9 @@ export class AccountModal {
         </div>
         <label style="display:flex;align-items:flex-start;gap:8px;font-size:12px;line-height:1.4;color:#2c3440;cursor:pointer;">
           <input type="checkbox" name="attachDiagnostics" value="1" style="margin-top:2px;" data-testid="checkbox-feedback-diagnostics" />
-          <span>Attach anonymized diagnostic snapshot (graphics preset, schema V12, chapter — zero PII)</span>
+          <span>Include a short game diagnostic (graphics setting and chapter only — no personal details)</span>
         </label>
-        <button type="submit" class="ke-btn-primary" ${this.busy ? 'disabled' : ''} data-testid="btn-submit-feedback">Submit Closed Beta Report</button>
+        <button type="submit" class="ke-btn-primary" ${this.busy ? 'disabled' : ''} data-testid="btn-submit-feedback">Send Report</button>
       </form>
     `;
   }
@@ -465,7 +465,7 @@ export class AccountModal {
         const res = await this.client.downloadCloudSave(slotId);
         if (res.ok) {
           await this.callbacks.onApplyCloudSnapshot(res.snapshot);
-          this.setBanner('ok', `Loaded "${res.save.companyName}" (Day ${res.save.gameDay}, Rev ${res.save.revision}).`);
+          this.setBanner('ok', `Loaded "${res.save.companyName}" (Day ${res.save.gameDay}).`);
         } else {
           this.setBanner('err', res.error);
         }
@@ -483,7 +483,7 @@ export class AccountModal {
       const res = await this.client.downloadCloudSave(c.slotId);
       if (res.ok) {
         await this.callbacks.onApplyCloudSnapshot(res.snapshot);
-        this.setBanner('ok', `Restored cloud empire (Rev ${res.save.revision}).`);
+        this.setBanner('ok', 'Restored your cloud empire.');
       }
     });
 
