@@ -1,10 +1,10 @@
-# Kombi Empire — Narrowly Scoped Nginx Snippet for `/etc/nginx/sites-available/timire` (`KE-DEPLOY1`)
-# ===================================================================================================
+# Kombi Empire — Narrowly Scoped Public Beta Nginx Snippet for `/etc/nginx/sites-available/timire` (`KE-DEPLOY3`)
+# ==============================================================================================================
 # DO NOT replace `/etc/nginx/sites-available/timire` wholesale!
 # 1. Back up `/etc/nginx/sites-available/timire` BEFORE editing.
 # 2. Replace ONLY the `/kombi-empire*` location blocks inside the existing HTTPS server block.
-# 3. Preserve `https://timire.co.zw/` and all sibling paths (`/stacked/`, `/speed-roulette/`, etc.).
-# 4. Provision `/etc/nginx/htpasswd-kombi-beta` via `sudo htpasswd -Bc /etc/nginx/htpasswd-kombi-beta <user>`.
+# 3. Preserve `https://timire.co.zw/` and all sibling paths (`/stacked/`, `/speed-roulette/`, `/crazy-eights/`, `/site/`).
+# 4. NO Basic Auth or server-level access gate — publicly accessible by URL (`X-Robots-Tag: noindex` only).
 # 5. Validate with `sudo nginx -t` BEFORE `sudo systemctl reload nginx`.
 
 location = /kombi-empire {
@@ -15,72 +15,76 @@ location = /kombi-empire/play {
     return 301 /kombi-empire/play/;
 }
 
-# Protected scoped API — NEVER alters global `/api/`!
-location /kombi-empire/api/ {
-    auth_basic "Kombi Empire Closed Beta";
-    auth_basic_user_file /etc/nginx/htpasswd-kombi-beta;
-
+# Scoped API — NEVER alters global `/api/`!
+location ^~ /kombi-empire/api/ {
+    client_max_body_size 3M;
     proxy_pass http://127.0.0.1:5104;
     proxy_http_version 1.1;
     proxy_set_header Host $host;
     proxy_set_header X-Real-IP $remote_addr;
     proxy_set_header X-Forwarded-For $remote_addr;
-    proxy_set_header X-Forwarded-Proto https;
+    proxy_set_header X-Forwarded-Proto $scheme;
     proxy_read_timeout 30s;
-    proxy_connect_timeout 5s;
 }
 
 # Build manifest never cached aggressively
 location = /kombi-empire/build-manifest.json {
-    auth_basic "Kombi Empire Closed Beta";
-    auth_basic_user_file /etc/nginx/htpasswd-kombi-beta;
     alias /opt/kombi-empire/current/dist/build-manifest.json;
     add_header Cache-Control "no-store" always;
     add_header X-Robots-Tag "noindex, nofollow, noarchive" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Strict-Transport-Security "max-age=31536000" always;
 }
 
 # Immutable hashed JS/CSS/fonts & GLB/PNG 3D assets (gzipped for fast load)
-location /kombi-empire/assets/ {
-    auth_basic "Kombi Empire Closed Beta";
-    auth_basic_user_file /etc/nginx/htpasswd-kombi-beta;
+location ^~ /kombi-empire/assets/ {
     alias /opt/kombi-empire/current/dist/assets/;
     gzip on;
-    gzip_types application/javascript text/css model/gltf-binary application/octet-stream image/svg+xml;
-    expires 365d;
+    gzip_vary on;
+    gzip_comp_level 5;
+    gzip_min_length 256;
+    gzip_types text/plain text/css application/json application/javascript text/javascript image/svg+xml model/gltf-binary application/octet-stream;
     add_header Cache-Control "public, max-age=31536000, immutable" always;
     add_header X-Robots-Tag "noindex, nofollow, noarchive" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Strict-Transport-Security "max-age=31536000" always;
     try_files $uri =404;
 }
 
 # Greater Harare 1:1 OSM road manifest & 322 spatial sector JSONs
-location /kombi-empire/data/ {
-    auth_basic "Kombi Empire Closed Beta";
-    auth_basic_user_file /etc/nginx/htpasswd-kombi-beta;
+location ^~ /kombi-empire/data/ {
     alias /opt/kombi-empire/current/dist/data/;
     gzip on;
-    gzip_types application/json;
-    expires 7d;
+    gzip_vary on;
+    gzip_comp_level 5;
+    gzip_min_length 256;
+    gzip_types application/json text/plain;
     add_header Cache-Control "public, max-age=604800" always;
     add_header X-Robots-Tag "noindex, nofollow, noarchive" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Strict-Transport-Security "max-age=31536000" always;
     try_files $uri =404;
 }
 
 # 3D Game client entrypoint
-location /kombi-empire/play/ {
-    auth_basic "Kombi Empire Closed Beta";
-    auth_basic_user_file /etc/nginx/htpasswd-kombi-beta;
+location ^~ /kombi-empire/play/ {
     alias /opt/kombi-empire/current/dist/play/;
+    index index.html;
     add_header Cache-Control "no-cache" always;
     add_header X-Robots-Tag "noindex, nofollow, noarchive" always;
     add_header X-Frame-Options "DENY" always;
     add_header X-Content-Type-Options "nosniff" always;
+    add_header Strict-Transport-Security "max-age=31536000" always;
     try_files $uri $uri/ /kombi-empire/play/index.html;
 }
 
 # Welcome / beta landing page + media
-location /kombi-empire/ {
-    auth_basic "Kombi Empire Closed Beta";
-    auth_basic_user_file /etc/nginx/htpasswd-kombi-beta;
+location ^~ /kombi-empire/ {
+    gzip on;
+    gzip_vary on;
+    gzip_comp_level 5;
+    gzip_min_length 256;
+    gzip_types text/plain text/css application/json application/javascript text/javascript image/svg+xml model/gltf-binary application/octet-stream;
     alias /opt/kombi-empire/current/dist/;
     index index.html;
     autoindex off;
@@ -88,5 +92,6 @@ location /kombi-empire/ {
     add_header X-Robots-Tag "noindex, nofollow, noarchive" always;
     add_header X-Frame-Options "DENY" always;
     add_header X-Content-Type-Options "nosniff" always;
+    add_header Strict-Transport-Security "max-age=31536000" always;
     try_files $uri $uri/ =404;
 }

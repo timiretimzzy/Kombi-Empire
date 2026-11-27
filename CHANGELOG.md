@@ -3,6 +3,12 @@
 All notable changes to **Kombi Empire** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased] — `KE-DEPLOY3`: Remove Nginx Basic Auth Gate & Restore Public Beta Link Access (`https://timire.co.zw/kombi-empire/`)
+
+### Corrective Operational Change (Zero Changes to Frozen `v0.9.0-rc.2` Application Code)
+- Removed all 12 `auth_basic` and `auth_basic_user_file` directives across the `/kombi-empire*` Nginx location blocks in `/etc/nginx/sites-available/timire`, deleted `/etc/nginx/htpasswd-kombi-beta` and `/root/.kombi-beta-gate-credentials`, validated with `nginx -t`, and reloaded Nginx cleanly while preserving HTTPS, HSTS (`max-age=31536000`), `X-Robots-Tag: noindex`, security headers, `kombi_empire_beta`, and all sibling websites (`/` `/stacked/` `/crazy-eights/` `/site/`).
+- Verified anonymous live HTTPS access (`HTTP 200`, `WWW-Authenticate: NONE`, `auth401Count: 0` in clean Chrome browser) across `/kombi-empire/`, `/kombi-empire/play/`, `/kombi-empire/api/health`, `/kombi-empire/build-manifest.json`, GLBs, PNG textures, and OSM road data. Documented in `docs/reports/KE-DEPLOY3_PUBLIC_BETA_ACCESS_REPORT.md`.
+
 ## [Unreleased] — `KE-DEPLOY2`: Authorized Controlled-Beta Cutover to `https://timire.co.zw/kombi-empire/` (`v0.9.0-rc.2` Frozen @ `eb36dca`)
 
 ### Deployed & Verified Live (Zero Changes to Frozen `v0.9.0-rc.2` Application Code)
