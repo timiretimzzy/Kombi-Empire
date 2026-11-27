@@ -3,6 +3,14 @@
 All notable changes to **Kombi Empire** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.9.0-rc.3] — `KE-WEB1`: Public Landing Page Rewrite, Build Identity Reconciliation & `/play/` Route Hardening
+
+### Changed & Deployed Live (`https://timire.co.zw/kombi-empire/`)
+- Rewrote [index.html](file:///c:/Users/TIMIRE/Desktop/KOMBI%20EMPIRE/index.html) for ordinary players (Hero, Management + Driving overview, Business, Driving, Campaign, Public Beta & FAQ), removing all developer jargon (`PostgreSQL`, `IndexedDB`, `WebGL draw calls`, `Blender-authored`) and adding 4 real in-engine driving & campaign screenshots (`public/media/harare-driving-cbd.jpg`, `harare-cockpit-rhd.jpg`, `harare-sunset-mbare.jpg`, `harare-campaign-story.jpg`).
+- Reconciled release identity by committing cleanly at `b768c83` before building `v0.9.0-rc.3` (`git.dirty: false`, `clientBuildSha256=f667a5849bde...`, `backendBuildSha256=1f9970ab1dfe...` unchanged) and deploying atomically to `/opt/kombi-empire/releases/0.9.0-rc.3/` (keeping `0.9.0-rc.2` intact for rollback).
+- Hardened `/kombi-empire/` and `/kombi-empire/play/` Nginx blocks with `Cache-Control: no-cache, must-revalidate` and clean `try_files $uri $uri/ =404;` (zero `auth_basic`).
+- Verified live anonymous `HTTP 200` (`0` 401s) in fresh, returning-profile, and mobile Chrome browsers (`play-Csg5BXds.js`), plus `welcome_and_launch.spec.ts` and `fresh_device_beta_qa.spec.ts` passing (`0` console errors). Documented in `docs/reports/KE-WEB1_PUBLIC_WEBSITE_AND_PLAY_ROUTE_REPORT.md`.
+
 ## [Unreleased] — `KE-DEPLOY3`: Remove Nginx Basic Auth Gate & Restore Public Beta Link Access (`https://timire.co.zw/kombi-empire/`)
 
 ### Corrective Operational Change (Zero Changes to Frozen `v0.9.0-rc.2` Application Code)
