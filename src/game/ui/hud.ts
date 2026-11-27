@@ -52,6 +52,11 @@ import type { SaveSlotId, SaveSlotSummary } from '../persistence/storage';
 import type { SelectionState3D as SelectionState } from '../rendering/three/selection/raycastSelector';
 import type { SimulationSnapshot } from '../simulation/engine';
 import {
+  getActiveOnboardingStep,
+  isOnboardingComplete,
+  type OnboardingStepId,
+} from '../simulation/onboardingGuide';
+import {
   countManifestAlighting,
   countManifestBoarding,
   getManifestDestinationBreakdown,
@@ -159,6 +164,11 @@ export interface HudCallbacks {
   onUnlockDistrict: (districtId: MetropolitanDistrictId) => void;
   onMakeStoryDecision: (decisionId: string, choiceId: string) => void;
   onDismissOnboarding: () => void;
+  /** Progressive first-shift guide — additive optional hooks (story dismissal above is separate). */
+  onMarkOnboardingStep?: (stepId: OnboardingStepId) => void;
+  onSetOnboardingSkipped?: (skipped: boolean) => void;
+  onSetOnboardingMinimized?: (minimized: boolean) => void;
+  onRestartGuide?: () => void;
   onRepairVehicle: (vehicleId: string) => void;
   onRefuelVehicle: (vehicleId: string) => void;
   onAssociationAction: (actionId: AssociationActionId) => void;
@@ -234,6 +244,7 @@ export class GameHud {
   private inspectorEl!: HTMLElement;
   private buildBannerEl!: HTMLElement;
   private storyPillEl!: HTMLElement;
+  private onboardingStripEl!: HTMLElement;
   private celebrationEl!: HTMLElement;
   private cashDeltaSlotEl!: HTMLElement;
   private navButtons!: Map<NavTab, HTMLButtonElement>;
@@ -246,6 +257,9 @@ export class GameHud {
   private lastDrawerKey = '';
   private lastInspectorKey = '';
   private lastStoryPillKey = '';
+  private lastOnboardingStripKey = '';
+  private lastSnapshotForOnboarding: SimulationSnapshot | null = null;
+  private onboardingLocalOverride: { skipped?: boolean; minimized?: boolean } = {};
   private lastPausedState: boolean | null = null;
   private lastCashWhole: number | null = null;
 
@@ -301,8 +315,8 @@ export class GameHud {
     const withinBudget = stats.steadyDrawCalls < 120;
     this.perfOverlayEl.innerHTML = `
       <div class="perf-overlay-head">
-        <span class="perf-overlay-title">WEBGL TELEMETRY</span>
-        <span class="perf-budget-pill ${withinBudget ? 'pass' : 'fail'}">${withinBudget ? '&lt; 120 DC BUDGET PASS' : 'OVER BUDGET'}</span>
+        <span class="perf-overlay-title">DISPLAY DIAGNOSTICS</span>
+        <span class="perf-budget-pill ${withinBudget ? 'pass' : 'fail'}">${withinBudget ? 'WITHIN BUDGET' : 'OVER BUDGET'}</span>
       </div>
       <div class="perf-overlay-grid">
         <div class="perf-cell">
@@ -459,6 +473,7 @@ export class GameHud {
       <div class="build-mode-banner hidden" id="hud-build-banner" data-testid="hud-build-banner"></div>
       <div class="hud-celebration-banner hidden" id="hud-celebration-banner" data-testid="hud-celebration-banner" role="status" aria-live="polite"></div>
       <div class="hud-story-pill hidden" id="hud-story-pill" data-testid="hud-story-pill"></div>
+      <div class="hud-onboarding-strip hidden" id="hud-onboarding-strip" data-testid="hud-onboarding-strip" role="status" aria-live="polite"></div>
       <div class="save-toast" id="hud-save-toast" role="status" aria-live="polite"></div>
 
       <aside class="hud-nav-rail" aria-label="Management Navigation">
@@ -565,6 +580,7 @@ export class GameHud {
     this.buildBannerEl = this.root.querySelector('#hud-build-banner')!;
     this.celebrationEl = this.root.querySelector('#hud-celebration-banner')!;
     this.storyPillEl = this.root.querySelector('#hud-story-pill')!;
+    this.onboardingStripEl = this.root.querySelector('#hud-onboarding-strip')!;
     this.saveStatusEl = this.root.querySelector('#hud-save-toast')!;
     this.perfOverlayEl = this.root.querySelector('#hud-perf-overlay')!;
 
@@ -585,6 +601,7 @@ export class GameHud {
       this.callbacks.onOpenGarage();
     });
     this.root.querySelector('#btn-drive-top')!.addEventListener('click', () => {
+      this.callbacks.onMarkOnboardingStep?.('enter_driving');
       this.callbacks.onEnterDrivingMode();
     });
     this.root.querySelector('#btn-open-garage-top')!.addEventListener('click', () => {
@@ -622,6 +639,41 @@ export class GameHud {
     audioBtn.addEventListener('click', () => {
       const muted = this.callbacks.onToggleAudioMute();
       this.setAudioMutedVisual(muted);
+    });
+
+    // Delegated guide actions survive strip re-renders and keep main.ts wiring optional.
+    this.root.addEventListener('click', (ev) => {
+      const btn = (ev.target as HTMLElement).closest<HTMLElement>('[data-onboarding-action]');
+      if (!btn) return;
+      switch (btn.dataset.onboardingAction) {
+        case 'skip':
+          this.onboardingLocalOverride.skipped = true;
+          this.callbacks.onSetOnboardingSkipped?.(true);
+          break;
+        case 'minimize':
+          this.onboardingLocalOverride.minimized = true;
+          this.callbacks.onSetOnboardingMinimized?.(true);
+          break;
+        case 'reopen':
+          this.onboardingLocalOverride.skipped = false;
+          this.onboardingLocalOverride.minimized = false;
+          this.callbacks.onSetOnboardingSkipped?.(false);
+          this.callbacks.onSetOnboardingMinimized?.(false);
+          break;
+        case 'restart':
+          this.onboardingLocalOverride.skipped = false;
+          this.onboardingLocalOverride.minimized = false;
+          this.callbacks.onSetOnboardingSkipped?.(false);
+          this.callbacks.onSetOnboardingMinimized?.(false);
+          this.callbacks.onRestartGuide?.();
+          break;
+        default:
+          return;
+      }
+      this.lastOnboardingStripKey = '';
+      if (this.lastSnapshotForOnboarding) {
+        this.renderOnboardingStripIfNeeded(this.lastSnapshotForOnboarding);
+      }
     });
   }
 
@@ -807,8 +859,54 @@ export class GameHud {
     }
 
     this.renderStoryPillIfNeeded(snapshot, selection);
+    this.renderOnboardingStripIfNeeded(snapshot);
     this.renderDrawerIfNeeded(snapshot, selection);
     this.renderInspectorIfNeeded(snapshot, selection);
+  }
+
+  /** Compact five-step first-shift guide. Never touches engine state directly. */
+  private renderOnboardingStripIfNeeded(snapshot: SimulationSnapshot): void {
+    this.lastSnapshotForOnboarding = snapshot;
+    const guide = snapshot.onboardingGuide;
+    const complete = isOnboardingComplete(guide);
+    const skipped = this.onboardingLocalOverride.skipped ?? guide.skipped;
+    const minimized = this.onboardingLocalOverride.minimized ?? guide.minimized;
+    const step = getActiveOnboardingStep(guide, {
+      inDrivingMode: false,
+      pickupName: 'Harare Central Rank',
+      destinationName: snapshot.routes[0]?.name ?? 'Mbare Musika Terminus',
+    });
+    const paused = skipped || minimized;
+    const visible = !complete && (Boolean(step) || paused);
+    this.onboardingStripEl.classList.toggle('hidden', !visible);
+    if (!visible) {
+      this.lastOnboardingStripKey = '';
+      return;
+    }
+
+    const key = `${complete}|${skipped}|${minimized}|${step?.id ?? ''}|${step?.title ?? ''}|${step?.hint ?? ''}`;
+    if (key === this.lastOnboardingStripKey) return;
+    this.lastOnboardingStripKey = key;
+
+    if (paused || !step) {
+      this.onboardingStripEl.classList.add('paused');
+      this.onboardingStripEl.innerHTML = `
+        <span class="onboarding-kicker">FIRST SHIFT GUIDE</span>
+        <strong>Your guide is tucked away</strong>
+        <button class="onboarding-mini-btn" data-onboarding-action="reopen" data-testid="btn-onboarding-reopen">Reopen guide</button>
+        <button class="onboarding-mini-btn" data-onboarding-action="restart" data-testid="btn-onboarding-restart">Start again</button>
+      `;
+      return;
+    }
+
+    this.onboardingStripEl.classList.remove('paused');
+    this.onboardingStripEl.innerHTML = `
+      <span class="onboarding-step-label" data-testid="onboarding-step-label">Step ${step.stepNumber}/${step.totalSteps}</span>
+      <strong>${step.title}</strong>
+      <span class="onboarding-step-hint" data-testid="onboarding-step-hint">${step.hint}</span>
+      <button class="onboarding-mini-btn" data-onboarding-action="minimize" data-testid="btn-onboarding-minimize" aria-label="Minimize guide">Minimize</button>
+      <button class="onboarding-mini-btn" data-onboarding-action="skip" data-testid="btn-onboarding-skip" aria-label="Skip guide">Skip</button>
+    `;
   }
 
   public openStoryDrawer(subTab: StorySubTab = 'chapter'): void {
@@ -1246,7 +1344,7 @@ export class GameHud {
                     </div>
 
                     <div class="staff-resolved-section" data-testid="campaign-arc-roadmap">
-                      <h4>12-Chapter Harare Campaign Arc (Acts I–IV Playable)</h4>
+                      <h4>A twelve-chapter Harare story</h4>
                       ${HARARE_STORY_CHAPTERS.map((ch) => {
                         const done = st.claimedChapterIds.includes(ch.chapterNumber);
                         const active = !st.storyCompleted && st.currentChapterNumber === ch.chapterNumber;
@@ -1370,7 +1468,7 @@ export class GameHud {
         <div class="panel-header">
           <div>
             <h3>Active Harare Fleet</h3>
-            <span class="panel-sub">${snapshot.fleet.length} Kombis · ${localCount} Local 3D · ${offscreenCount} Off-Screen</span>
+            <span class="panel-sub">${snapshot.fleet.length} kombis · ${localCount} on Harare streets · ${offscreenCount} out on the highway</span>
           </div>
           <button class="close-btn" data-close-drawer aria-label="Close">×</button>
         </div>
@@ -1381,8 +1479,8 @@ export class GameHud {
 
           <div class="drawer-subtabs subtabs-4" role="tablist" data-testid="fleet-filter-tabs">
             <button class="subtab-btn ${this.activeFleetFilter === 'all' ? 'active' : ''}" data-fleet-filter="all" data-testid="fleet-filter-all">All (${snapshot.fleet.length})</button>
-            <button class="subtab-btn ${this.activeFleetFilter === 'local' ? 'active' : ''}" data-fleet-filter="local" data-testid="fleet-filter-local">3D (${localCount})</button>
-            <button class="subtab-btn ${this.activeFleetFilter === 'offscreen' ? 'active' : ''}" data-fleet-filter="offscreen" data-testid="fleet-filter-offscreen">Hwy (${offscreenCount})</button>
+            <button class="subtab-btn ${this.activeFleetFilter === 'local' ? 'active' : ''}" data-fleet-filter="local" data-testid="fleet-filter-local">In town (${localCount})</button>
+            <button class="subtab-btn ${this.activeFleetFilter === 'offscreen' ? 'active' : ''}" data-fleet-filter="offscreen" data-testid="fleet-filter-offscreen">Highway (${offscreenCount})</button>
             <button class="subtab-btn ${this.activeFleetFilter === 'alerts' ? 'active' : ''}" data-fleet-filter="alerts" data-testid="fleet-filter-alerts">Alerts (${alertsCount})</button>
           </div>
 
@@ -1397,8 +1495,8 @@ export class GameHud {
                       const isSelected = selection.kind === 'vehicle' && selection.id === v.id;
                       const isOffscreen = v.metropolitan?.simTier === 'offscreen_corridor';
                       const tierText = isOffscreen
-                        ? `Hwy · ETA ${Math.max(1, Math.round(v.metropolitan?.etaSimMinutes ?? 1))}m`
-                        : 'Local 3D';
+                        ? `Highway · back in ${Math.max(1, Math.round(v.metropolitan?.etaSimMinutes ?? 1))} min`
+                        : 'In Harare';
                       return `
                         <button class="fleet-row ${isSelected ? 'selected' : ''}" data-select-vehicle="${v.id}" data-testid="fleet-row-${v.id}">
                           <span class="livery-chip" style="background:${v.customization.primaryColor}; border-color:${v.customization.stripeColor}"></span>
@@ -1602,7 +1700,7 @@ export class GameHud {
                   <div class="city-transport-strip">
                     <div><span>Districts</span><strong>${metro.unlockedDistrictIds.length}/16</strong></div>
                     <div><span>On Highway</span><strong>${offscreenNow} live</strong></div>
-                    <div><span>Off-Screen</span><strong>${metro.totalOffscreenTripsCompleted} trips</strong></div>
+                    <div><span>Highway trips</span><strong>${metro.totalOffscreenTripsCompleted} completed</strong></div>
                     <div><span>Logged</span><strong>${Math.round(metro.totalOffscreenKmLogged)} km</strong></div>
                   </div>
 
@@ -1616,8 +1714,8 @@ export class GameHud {
                       ${svgNodes}
                     </svg>
                     <div class="metro-legend-row">
-                      <span><i class="legend-dot" style="background:#579B4B"></i>Local 3D</span>
-                      <span><i class="legend-dot" style="background:#F59E0B"></i>Off-Screen Hwy</span>
+                      <span><i class="legend-dot" style="background:#579B4B"></i>Driving in Harare</span>
+                      <span><i class="legend-dot" style="background:#F59E0B"></i>Out on the highway</span>
                       <span><i class="legend-dot" style="background:#475569"></i>Locked</span>
                     </div>
                   </div>
@@ -2917,7 +3015,7 @@ export class GameHud {
                           <span class="staff-role-pill role-conductor">${snapshot.company.tierTitle}</span>
                         </div>
                         <p class="route-desc">
-                          Mode: ${snapshot.company.campaignMode === 'fresh_beta' ? 'Closed Beta Campaign' : 'Classic Sandbox'} · Driving Rank: ${snapshot.drivingMasterySummary.overallRankTitle}
+                          Campaign: ${snapshot.company.campaignMode === 'fresh_beta' ? 'Story campaign' : 'Free play'} · Driving rank: ${snapshot.drivingMasterySummary.overallRankTitle}
                         </p>
                         <div class="staff-controls-row">
                           <button class="mini-dispatch-btn" data-open-new-campaign="1" data-testid="btn-open-new-campaign">New Campaign / Switch Slot</button>
@@ -2934,7 +3032,7 @@ export class GameHud {
                               <p class="route-desc">
                                 ${
                                   slot.exists
-                                    ? `Cash US$${Math.round(slot.cash ?? 0).toLocaleString()} · ${slot.fleetCount ?? 0} Kombi(s) · ${slot.tierTitle ?? 'Operator'} · V${slot.schemaVersion ?? 12}`
+                                    ? `Cash US$${Math.round(slot.cash ?? 0).toLocaleString()} · ${slot.fleetCount ?? 0} kombi(s) · ${slot.tierTitle ?? 'Operator'}`
                                     : 'No saved empire in this slot yet.'
                                 }
                               </p>
@@ -2997,10 +3095,10 @@ export class GameHud {
                         return `
                           <div class="staff-card" data-testid="beta-telemetry-controls">
                             <div class="staff-card-head">
-                              <strong>Closed Beta Diagnostics (Opt-In)</strong>
+                              <strong>Share Diagnostics (Optional)</strong>
                               <span class="staff-role-pill ${consent ? 'role-conductor' : ''}" data-testid="telemetry-consent-badge">${consent ? `ON · ${count} events` : 'OFF'}</span>
                             </div>
-                            <p class="route-desc">Anonymous local milestone log (zero email, password, or personal data). Helps diagnose balance &amp; save issues during Closed Beta.</p>
+                            <p class="route-desc">A local log of game milestones only — no email, password, or personal details. It helps us smooth out the road ahead.</p>
                             <div class="staff-controls-row">
                               <button class="${consent ? 'mini-jump-btn' : 'mini-dispatch-btn'}" data-toggle-telemetry="1" data-testid="btn-toggle-telemetry">${consent ? 'Disable & Clear' : 'Opt In to Diagnostics'}</button>
                               <button class="mini-jump-btn" data-export-diagnostics="1" data-testid="btn-export-diagnostics">Export JSON</button>
@@ -3218,7 +3316,7 @@ export class GameHud {
 
           <div class="installed-summary">
             <span>Location: <b>${vehicle.metropolitan?.currentLocationLabel ?? vehicle.currentRoadName}</b></span>
-            <span>Sim Tier: <b>${vehicle.metropolitan?.simTier === 'offscreen_corridor' ? `Off-Screen Hwy (ETA ${Math.max(1, Math.round(vehicle.metropolitan.etaSimMinutes))}m)` : 'Local 3D Harare'}</b></span>
+            <span>Running: <b>${vehicle.metropolitan?.simTier === 'offscreen_corridor' ? `out on the highway (back in ${Math.max(1, Math.round(vehicle.metropolitan.etaSimMinutes))} min)` : 'on Harare streets'}</b></span>
             <span>Wheels: <b>${wheelsLabel}</b></span>
             <span>Roof: <b>${roofLabel}</b> · <b>${bumperLabel}</b></span>
           </div>
