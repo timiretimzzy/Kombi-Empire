@@ -1651,4 +1651,3 @@ export function computeWorldLockedTerrainUvOffset(
     v: -groundSnapZ / tileWorldMeters,
   };
 }
-

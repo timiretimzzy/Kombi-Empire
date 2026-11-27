@@ -304,6 +304,9 @@ All 4 lanes code strictly against the contracts below. **No lane may break or si
 - **Worker Ownership:** Single Integration Owner (coordinator — zero concurrent writers during Phase 3/5).
 - **Files Allowed to Change:**
   - `src/main.ts`
+  - `src/game/simulation/engine.ts` *(post-merge integration correction: FB-007 player-facing transit-label copy only; no simulation behaviour changes)*
+  - `src/game/ui/drivingHud.ts` *(post-merge integration correction: FB-001 correct stop status when the kombi is full at its pickup origin; no simulation mutation)*
+  - `src/style.css` *(post-merge integration correction: FB-006 coarse-pointer drawer must not cover the top control row; no simulation mutation)*
   - `tests/browser/ke_play1_usability_qa.spec.ts` *(new)*
   - `docs/reports/screenshots/ke-play1/before_*.png` *(restored verbatim from `wip/ke-play1-pre-ops1`)*
   - `docs/reports/screenshots/ke-play1/after_*.png` *(new)*

@@ -118,6 +118,13 @@ declare global {
       exitDrivingMode: () => void;
       isDrivingMode: () => boolean;
       getDrivingSession: () => HarareDrivingSession | null;
+      getDrivingPoi: (id: string) => {
+        id: string;
+        name: string;
+        x: number;
+        z: number;
+        kind: string;
+      } | null;
       setDrivingCamera: (mode: DrivingCameraMode) => void;
       triggerDrivingInteract: () => { ok: boolean; message: string };
       setDrivingTestInput: (input: Partial<DrivingControlInput> | null) => void;
@@ -456,6 +463,22 @@ class KombiEmpireApp {
         this.engine.dismissStoryOnboarding();
         this.forceHudUpdate();
       },
+      onMarkOnboardingStep: (stepId) => {
+        this.engine.markOnboardingStep(stepId);
+        this.forceHudUpdate();
+      },
+      onSetOnboardingSkipped: (skipped) => {
+        this.engine.setOnboardingSkipped(skipped);
+        this.forceHudUpdate();
+      },
+      onSetOnboardingMinimized: (minimized) => {
+        this.engine.setOnboardingMinimized(minimized);
+        this.forceHudUpdate();
+      },
+      onRestartGuide: () => {
+        this.engine.restartOnboardingGuide();
+        this.forceHudUpdate();
+      },
       onRepairVehicle: (vehicleId) => {
         const res = this.engine.repairVehicle(vehicleId);
         if (res.ok) {
@@ -600,8 +623,8 @@ class KombiEmpireApp {
         this.telemetry.setConsent(granted);
         this.hud.showToast(
           granted
-            ? 'Opt-in Closed Beta diagnostics enabled (local, anonymous).'
-            : 'Beta diagnostics disabled and local log cleared.'
+            ? 'Thanks — trip insights stay on this device.'
+            : 'Trip insights switched off; local notes cleared.'
         );
       },
       onExportDiagnostics: () => {
@@ -835,6 +858,28 @@ class KombiEmpireApp {
           2400
         );
         this.audio.playDispatchHorn();
+      },
+      onRestartGuide: () => {
+        this.engine.restartOnboardingGuide();
+        this.forceHudUpdate();
+      },
+      onMarkOnboardingStep: (stepId) => {
+        this.engine.markOnboardingStep(stepId);
+        this.forceHudUpdate();
+      },
+      onSetOnboardingSkipped: (skipped) => {
+        this.engine.setOnboardingSkipped(skipped);
+        this.forceHudUpdate();
+      },
+      onSetOnboardingMinimized: (minimized) => {
+        this.engine.setOnboardingMinimized(minimized);
+        this.forceHudUpdate();
+      },
+      onSetDrivingAssist: () => {
+        this.forceHudUpdate();
+      },
+      onSetMinimapMode: () => {
+        // Orientation is a UI-local preference persisted by DrivingHud; no simulation state to mutate.
       },
     });
 
@@ -1544,6 +1589,12 @@ class KombiEmpireApp {
       exitDrivingMode: () => this.exitDrivingMode(),
       isDrivingMode: () => this.drivingSession !== null,
       getDrivingSession: () => this.drivingSession,
+      getDrivingPoi: (id) => {
+        const poi = HARARE_OPEN_WORLD.pois.find((candidate) => candidate.id === id);
+        return poi
+          ? { id: poi.id, name: poi.name, x: poi.x, z: poi.z, kind: poi.kind }
+          : null;
+      },
       setDrivingCamera: (mode) => {
         this.drivingScene?.setCameraMode(mode);
       },

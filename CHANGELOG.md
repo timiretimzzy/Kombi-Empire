@@ -11,6 +11,29 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Established `docs/ops/` policies: `01_ORCHESTRATION_POLICY.md`, `02_INDEPENDENT_VERIFICATION_PROTOCOL.md`, `03_PRODUCT_QUALITY_GATES.md` (11 gates), `04_MILESTONE_REPORT_TEMPLATES.md` (5 templates & 5 distinct lifecycle states), `05_BETA_FEEDBACK_LOOP.md`, `BETA_FEEDBACK_REGISTER.md` (`FB-001`–`FB-007`), and `06_DOC_RECONCILIATION_AUDIT.md` (`R1`–`R9`).
 - Demonstrated the operating system live via a 3-lane read-only specialist audit of outstanding `KE-PLAY1` RC3 defects (`docs/reports/KE-PLAY1_INVESTIGATION_REPORT.md`) and a two-pass independent read-only `pro`-model verification review (`Pass 1: FAIL` catching 3 defects → remediated → `Pass 2: PASS`, logged in `docs/reports/KE-OPS1_VERIFICATION_REPORT.md` and `docs/reports/KE-OPS1_ENGINEERING_OPERATING_SYSTEM_REPORT.md`).
 
+## [Unreleased] — `KE-PLAY1`: First-Shift Gameplay Usability, Turn-by-Turn Navigation & Harare World Consistency (Verified Locally · Not Deployed)
+
+### Fixed (`FB-001`–`FB-007`)
+- **Passenger destinations & conservation (`FB-001`):** Boarding at a rank/bus stop now creates an explicit `ActivePassengerTrip` with origin/destination POIs; GPS follows onboard passengers, wrong stops are refused with `canExecute: false`, fares are paid only on valid drop-off, and `passengerState.accounting` reconciles with `verifyPassengerConservation().diff === 0` across board/top-up/alight/orphaned-queue paths.
+- **First-shift clarity (`FB-002`):** Added pure-TS 5-step `onboardingGuide`, persistent Management/Driving objective strip, skip/minimize/restart controls, and save-safe completion for veteran Day 1+ profiles.
+- **Driving confidence (`FB-003`):** Progressive keyboard steering, `Assisted`/`Standard` modes with steering sensitivity `0.60–1.40`, `0.28 s` brake-to-stop cushion before Reverse, forgiving tangent guardrail slide, persisted local preferences, and an on-demand Controls/Assist drawer.
+- **Road stability (`FB-004`):** Depth/precision tiers, opposing `polygonOffset`, junction-trimmed yellow lines, continuous world-arc-length white dashes, sunken intersections, and world-locked terrain UV eliminate shimmer and the scrolling-ground artifact without changing `graphicsQuality.ts` budgets.
+- **Map correspondence (`FB-005`):** Heading-Up/North-Up minimap with rotating compass, `280 m` map radius inside a `420 m` minimum road-chunk radius, deterministic long-segment clipping, and shared `+X East / -Z North / +Z South` chirality across minimap, 3D scene, and route guidance.
+- **HUD clarity & mobile (`FB-006`):** 3-tier visibility hierarchy, auto-fading toasts (`3.6 s`), docked prompt clear of the kombi, compact minimap, and coarse-pointer drawer offset that no longer covers top controls on `390×844`.
+- **Copy hygiene (`FB-007`):** Rewrote player-facing story, contract, HUD, account, launch-modal, transit, and telemetry strings so internal terms (`Off-Screen`, `TERTIARY`, `Local 3D`, `Sim Tier`, `Schema V12`, `Route Recon`, `Story Contract`, `zero PII`, etc.) no longer leak into gameplay.
+
+### Added & Verified
+- Pure-TS `navigationGuidance.ts` with `TurnManeuverKind`, off-route detection `> 38 m`, `1.8 s` reroute cooldown, and U-turn handling; `tests/browser/ke_play1_usability_qa.spec.ts` covers the entire fresh-campaign passenger journey on Chromium, Firefox, and mobile.
+- Four isolated lane sessions (`gameplay-designer`, `driving-engineer`, `world-integrity-auditor`, `ui-ux-auditor`) merged through a single integration owner into `src/main.ts`, with independent read-only verification.
+- `npm run typecheck` exit `0`; `npm run build` exit `0`; full Vitest `42 passed / 1 skipped` files and `176 passed / 1 skipped` tests; Playwright `12 passed` functional/draw-call suite and `3 passed` KE-BETA5 sustained benchmark/soak suite.
+- Management Mode steady draw calls remain `< 120` (Chromium `97/114`, Firefox `97/114`, mobile `95/96`). KE-BETA5 Chromium Balanced improved to `93 DC / 55.9 FPS` and Low to `76 DC / 56.3 FPS` versus `98 DC / 52 FPS` baseline.
+- Independent `technical-qa-verifier` verdict: **`PASS`** with zero deleted/skipped/weakened assertions, zero pure-TS code leaks, Save V12 + legacy `V1..V12` compatibility intact, and no `server/`, dependency, telemetry, audio, or `graphicsQuality.ts` changes. See `docs/reports/KE-PLAY1_VERIFICATION_REPORT.md`.
+
+### Safeguards & Honest Status
+- **Human Validated:** `PENDING` — [KE-PLAY1_HUMAN_VALIDATION_REPORT.md](docs/reports/KE-PLAY1_HUMAN_VALIDATION_REPORT.md) requires `4/5` unaided first-time testers; `0/5` evidenced so far. Feedback items are `FIXED — AWAITING HUMAN RETEST`, not closed.
+- **Deployed:** `NO` — no live cutover, no RC tag, no Product Owner authorization, and no release-auditor gate. `G4` audio remains N/A (`KE-SOUND1` suspended); `G11` deployment remains blocked.
+- Final consistency report: `docs/reports/KE-PLAY1_GAMEPLAY_USABILITY_AND_WORLD_CONSISTENCY_REPORT.md`.
+
 ## [0.9.0-rc.3] — `KE-WEB1`: Public Landing Page Rewrite, Build Identity Reconciliation & `/play/` Route Hardening
 
 ### Changed & Deployed Live (`https://timire.co.zw/kombi-empire/`)

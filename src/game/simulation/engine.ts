@@ -2981,7 +2981,7 @@ export class SimulationEngine {
       const hwyName = distMeta?.arterialHighway ?? 'Harare Arterial';
       metro.currentDistrictId = route.district;
       metro.currentLocationLabel = `${hwyName} (${remainingKm.toFixed(1)} km left)`;
-      vehicle.currentRoadName = `${hwyName} · Off-Screen (ETA ${Math.ceil(metro.etaSimMinutes)}m)`;
+      vehicle.currentRoadName = `${hwyName} · on the highway (ETA ${Math.ceil(metro.etaSimMinutes)} min)`;
 
       if (metro.offscreenProgressKm >= offscreenKm - 1e-4) {
         this.metropolitanWorld.totalOffscreenTripsCompleted += 1;
@@ -3073,10 +3073,10 @@ export class SimulationEngine {
         metro.currentDistrictId = route.district;
         const hwyName = distMeta?.arterialHighway ?? 'Harare Arterial';
         metro.currentLocationLabel = `${hwyName} → ${route.destinationName}`;
-        vehicle.currentRoadName = `${hwyName} · Off-Screen`;
+        vehicle.currentRoadName = `${hwyName} · on the highway`;
         this.pushNotification(
           'operations',
-          `${vehicle.name} exited inner Harare onto ${hwyName} bound for ${route.destinationName} (${offscreenKm.toFixed(1)} km off-screen).`
+          `${vehicle.name} is on ${hwyName} toward ${route.destinationName} (${offscreenKm.toFixed(1)} km on the highway).`
         );
         return;
       }

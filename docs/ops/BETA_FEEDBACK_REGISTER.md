@@ -6,7 +6,7 @@
 ---
 
 ### `FB-001` — Passengers Can Be Loaded Without Clear Directions to Their Destinations
-- **Status:** `ROOT CAUSE VERIFIED (RC3)` — Assigned to `KE-PLAY1`
+- **Status:** `FIXED — AWAITING HUMAN RETEST` — `KE-PLAY1` engineering verification `PASS` (2026-11-28); uncoached human retest pending
 - **Description:** Players can board commuters at a rank or bus stop without being told where those passengers are going, how to get there, or where drop-off is valid.
 - **Reproduction Steps:**
   1. Launch `v0.9.0-rc.3` (`/play/`), start a fresh campaign, and click `Drive`.
@@ -23,7 +23,7 @@
 ---
 
 ### `FB-002` — New Players Do Not Know What They Are Supposed to Do Next
-- **Status:** `ROOT CAUSE VERIFIED (RC3)` — Assigned to `KE-PLAY1`
+- **Status:** `FIXED — AWAITING HUMAN RETEST` — `KE-PLAY1` engineering verification `PASS` (2026-11-28); uncoached human retest pending
 - **Description:** After starting a new campaign, players are dropped into Harare with no clear step-by-step first-shift objective linking Management Mode, Driving Mode, passenger pickup, delivery, and fleet growth.
 - **Reproduction Steps:**
   1. Open `/play/` in a fresh browser profile (no local saves).
@@ -40,7 +40,7 @@
 ---
 
 ### `FB-003` — Driving Is Too Difficult Without Instruction or Assist
-- **Status:** `ROOT CAUSE VERIFIED (RC3)` — Assigned to `KE-PLAY1`
+- **Status:** `FIXED — AWAITING HUMAN RETEST` — `KE-PLAY1` engineering verification `PASS` (2026-11-28); uncoached human retest pending
 - **Description:** Keyboard steering feels twitchy, braking transitions abruptly into reverse, roadside impacts bounce violently, and there is no accessible controls reference or beginner driving assist.
 - **Reproduction Steps:**
   1. Enter Driving Mode in `v0.9.0-rc.3`.
@@ -56,7 +56,7 @@
 ---
 
 ### `FB-004` — Yellow and White Road Markings Visually Shimmer and Appear to Move
-- **Status:** `ROOT CAUSE VERIFIED (RC3)` — Assigned to `KE-PLAY1`
+- **Status:** `FIXED — AWAITING HUMAN RETEST` — `KE-PLAY1` engineering verification `PASS` (2026-11-28); uncoached human retest pending
 - **Description:** While driving down Harare roads, yellow edge lines and white center markings appear unstable and seem to crawl or move along the road.
 - **Reproduction Steps:**
   1. Enter Driving Mode in Harare CBD on `v0.9.0-rc.3`.
@@ -72,7 +72,7 @@
 ---
 
 ### `FB-005` — Minimap / Map Does Not Reliably Correspond to the Roads Players See
-- **Status:** `ROOT CAUSE VERIFIED (RC3)` — Assigned to `KE-PLAY1`
+- **Status:** `FIXED — AWAITING HUMAN RETEST` — `KE-PLAY1` engineering verification `PASS` (2026-11-28); uncoached human retest pending
 - **Description:** Intersections and left/right turns on the minimap do not intuitively match what the player sees through the windshield, and some roads shown on the minimap are absent in 3D on Low/Balanced presets.
 - **Reproduction Steps:**
   1. Enter Driving Mode on Balanced/Low preset and drive South or East in Harare CBD.
@@ -88,7 +88,7 @@
 ---
 
 ### `FB-006` — Driving HUD Is Overloaded With Text and Competing Overlays
-- **Status:** `ROOT CAUSE VERIFIED (RC3)` — Assigned to `KE-PLAY1`
+- **Status:** `FIXED — AWAITING HUMAN RETEST` — `KE-PLAY1` engineering verification `PASS` (2026-11-28); uncoached human retest pending
 - **Description:** Top action buttons wrap into multiple rows, raw OSM tags (`TERTIARY · ONE-WAY`), permanent keyhints, sticky never-fading toasts, verbose contract pills, and centered prompts clutter the driving view (especially on mobile).
 - **Reproduction Steps:**
   1. Enter Driving Mode on desktop (`1366×820`) and mobile (`390×844`) in `v0.9.0-rc.3`.
@@ -104,7 +104,7 @@
 ---
 
 ### `FB-007` — Visible Writing Reads Like Internal Dev Notes or Generic AI Filler
-- **Status:** `ROOT CAUSE VERIFIED (RC3)` — Assigned to `KE-PLAY1`
+- **Status:** `FIXED — AWAITING HUMAN RETEST` — `KE-PLAY1` engineering verification `PASS` (2026-11-28); uncoached human retest pending
 - **Description:** Players see internal GIS/engine terms (`REAL HARARE OSM`, `TERTIARY`, `Local 3D`, `Off-Screen`, `Sim Tier`, `Schema V12`, `Classic Sandbox`, `DAY 1 STARTING REALITY (NO HANDOUTS)`) and mechanical/meta copy (`Route Recon`, `Emergency Honest Work`, `Completes X's redemption arc`, `zero PII`).
 - **Reproduction Steps:**
   1. Inspect Campaign Launch Modal, Management Mode Fleet/Routes/Story/Inspector/Saves tabs, Account Modal, and Driving Mode HUD in `v0.9.0-rc.3`.

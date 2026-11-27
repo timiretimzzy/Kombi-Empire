@@ -710,11 +710,18 @@ export class DrivingHud {
       prompt?.kind === 'alight_passengers' &&
       prompt.poi.id === trip.destinationPoiId &&
       prompt.canExecute;
-    if (prompt?.kind === 'wrong_stop' || (prompt?.kind === 'alight_passengers' && !prompt.canExecute)) {
+    const atOrigin = prompt?.poi.id === trip.originPoiId;
+    const wrongStop =
+      (prompt?.kind === 'wrong_stop' && !atOrigin) ||
+      (prompt?.kind === 'alight_passengers' && !prompt.canExecute && !atOrigin);
+    if (wrongStop) {
       this.elTripStatus.textContent = `Wrong stop — ${trip.destinationName} is your drop-off`;
       this.elTripStatus.classList.add('wrong-stop');
     } else if (atDestination) {
       this.elTripStatus.textContent = `At ${trip.destinationName} — press E to drop off`;
+      this.elTripStatus.classList.add('correct-stop');
+    } else if (atOrigin) {
+      this.elTripStatus.textContent = `Boarded at ${trip.originName} · headed to ${trip.destinationName}`;
       this.elTripStatus.classList.add('correct-stop');
     } else {
       this.elTripStatus.textContent = `Drop-off at ${trip.destinationName}`;
