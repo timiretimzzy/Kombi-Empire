@@ -3,6 +3,15 @@
 All notable changes to **Kombi Empire** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased] — `KE-BETA6`: Desktop Closed-Beta Staging Templates, Native PostgreSQL Drill Automation & Operations Pack (`v0.9.0-rc.2` Frozen @ `eb36dca`)
+
+### Operational Readiness (Zero Changes to Frozen `v0.9.0-rc.2` Application Code)
+- Verified bit-for-bit reproducibility of frozen **`v0.9.0-rc.2` (`eb36dca`, `dirty=false`)** (`clientBuildSha256=d94dcd74fafb...`, `backendBuildSha256=1f9970ab1dfe...`).
+- Added isolated Linux staging deployment templates under `ops/staging/` (`kombi-empire-staging.env.example`, `nginx-kombi-empire-staging.conf.template`, `kombi-empire-staging.service.template`) aligned strictly to `server/src/config.ts` (`TRUST_PROXY=true`, `COOKIE_SECURE=true`, `EXPOSE_DEV_TOKENS=false`, `kombi_empire_staging` DB isolation).
+- Added reproducible 14-step native Linux PostgreSQL `pg_dump --format=custom` / `pg_restore --clean --if-exists` drill automation (`scripts/staging/run_native_pg_backup_restore_drill.sh` + `scripts/staging/verify_drill_http.mjs`, syntax-verified via `node --check`).
+- Added turnkey Desktop Closed-Beta Operations & Session Playbook (`docs/release/KE-BETA6_DESKTOP_BETA_OPERATIONS_PACK.md`) and standalone Physical Android Manual Qualification Checklist (`docs/release/KE-BETA6_PHYSICAL_ANDROID_CHECKLIST.md`).
+- Published `docs/reports/KE-BETA6_DESKTOP_CLOSED_BETA_ACTIVATION_REPORT.md` — **Status: `BLOCKED`** strictly on external resources (isolated Linux staging host authorization, 4–6 desktop human testers, and separate physical Android hardware track). Public production (`https://timire.co.zw/kombi-empire`) remains untouched and strictly **ON HOLD**.
+
 ## [0.9.0-rc.2] — `KE-BETA5`: Driving Mode GPU Instancing, Live PostgreSQL 17.2 Validation & External Beta Qualification (`ADR-022`)
 
 ### Added & Optimized

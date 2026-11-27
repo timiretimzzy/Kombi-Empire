@@ -1,0 +1,38 @@
+# Kombi Empire — Isolated Staging Systemd Unit Template (`KE-BETA6` / `v0.9.0-rc.2`)
+# ==================================================================================
+# Install to `/etc/systemd/system/kombi-empire-staging.service`
+# Enable & start:
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now kombi-empire-staging.service
+# Health check:
+#   curl -fsS http://127.0.0.1:4010/api/health
+# Logs:
+#   journalctl -u kombi-empire-staging.service -f
+
+[Unit]
+Description=Kombi Empire Closed-Beta Staging API (v0.9.0-rc.2)
+After=network-online.target postgresql.service
+Wants=network-online.target postgresql.service
+
+[Service]
+Type=simple
+User=kombi-staging
+Group=kombi-staging
+WorkingDirectory=/opt/kombi-empire-staging/current
+EnvironmentFile=/etc/kombi-empire-staging/.env
+ExecStart=/usr/bin/node /opt/kombi-empire-staging/current/dist-server/index.js
+Restart=on-failure
+RestartSec=5s
+
+# Process sandboxing & file descriptor limits
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/opt/kombi-empire-staging/current
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=kombi-empire-staging
+
+[Install]
+WantedBy=multi-user.target
