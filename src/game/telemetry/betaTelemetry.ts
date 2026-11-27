@@ -70,7 +70,7 @@ export interface DiagnosticBundle {
 
 const TELEMETRY_STORAGE_KEY = 'kombi_empire_beta_telemetry_v1';
 const MAX_QUEUED_EVENTS = 250;
-export const RC_GAME_VERSION = '0.9.0-rc.2';
+export const RC_GAME_VERSION = '0.9.0-rc.3';
 
 function generatePseudoSessionId(): string {
   const rand = Math.random().toString(36).slice(2, 10);

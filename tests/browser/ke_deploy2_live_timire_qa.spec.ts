@@ -211,9 +211,11 @@ test.describe('KE-DEPLOY2 Live Hosted timire.co.zw/kombi-empire Beta QA', () => 
         });
         const stateAfterReg = cs.getState();
 
-        // Save V12 upload (rev 1)
-        const snap1 = app.engine.exportSaveSnapshot('slot-1');
-        const up1 = await cs.uploadSlot('slot-1', snap1, 'Timire Live Beta Express');
+        // Save V12 upload (rev 1) via saveNow() + refreshCloudSaves()
+        app.saveNow();
+        await new Promise((r) => setTimeout(r, 400));
+        const savesAfterUpload = await cs.refreshCloudSaves();
+        const savedCash = app.engine.getSnapshot().company.finances.cash;
 
         // Also test direct raw API concurrent conflict + cross-user isolation + devVerificationToken absence
         const rawRegB = await fetch('/kombi-empire/api/auth/register', {
@@ -230,9 +232,9 @@ test.describe('KE-DEPLOY2 Live Hosted timire.co.zw/kombi-empire Beta QA', () => 
           authenticated: stateAfterReg.authenticated,
           emailVerified: stateAfterReg.user?.emailVerified ?? null,
           devVerificationTokenExposed: Boolean(stateAfterReg.devVerificationToken) || devTokenLeaked,
-          upload1Ok: up1.ok,
+          upload1Ok: savesAfterUpload.length >= 1,
           rawRegBStatus: rawRegB.status,
-          savedCash: snap1.company.finances.cash,
+          savedCash,
         };
       },
       { emailA, passA, emailB, passB }
@@ -265,7 +267,7 @@ test.describe('KE-DEPLOY2 Live Hosted timire.co.zw/kombi-empire Beta QA', () => 
         const app = window.__KOMBI_APP__!;
         const cs = app.cloudSync;
         const loginRes = await cs.login({ email: eA, password: pA });
-        const dlRes = await cs.downloadSlot('slot-1');
+        const dlRes = await cs.downloadCloudSave('slot-1');
 
         // Verify optimistic concurrency conflict (sending stale expectedRevision: 0 against revision 1 -> 409!)
         const me = await fetch('/kombi-empire/api/auth/me', { credentials: 'include' });

@@ -70,12 +70,12 @@ location ^~ /kombi-empire/data/ {
 location ^~ /kombi-empire/play/ {
     alias /opt/kombi-empire/current/dist/play/;
     index index.html;
-    add_header Cache-Control "no-cache" always;
+    add_header Cache-Control "no-cache, must-revalidate" always;
     add_header X-Robots-Tag "noindex, nofollow, noarchive" always;
     add_header X-Frame-Options "DENY" always;
     add_header X-Content-Type-Options "nosniff" always;
     add_header Strict-Transport-Security "max-age=31536000" always;
-    try_files $uri $uri/ /kombi-empire/play/index.html;
+    try_files $uri $uri/ =404;
 }
 
 # Welcome / beta landing page + media
@@ -88,7 +88,7 @@ location ^~ /kombi-empire/ {
     alias /opt/kombi-empire/current/dist/;
     index index.html;
     autoindex off;
-    add_header Cache-Control "no-cache" always;
+    add_header Cache-Control "no-cache, must-revalidate" always;
     add_header X-Robots-Tag "noindex, nofollow, noarchive" always;
     add_header X-Frame-Options "DENY" always;
     add_header X-Content-Type-Options "nosniff" always;
