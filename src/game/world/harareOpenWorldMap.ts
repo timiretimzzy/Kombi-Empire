@@ -1316,3 +1316,339 @@ export function computeHarareNavRoute(
     roadNames,
   };
 }
+
+// =========================================================================
+// PURE-TS 3D ROAD CHUNK COVERAGE, POLYLINE CLIPPING & Y-TIERING HELPERS (KE-PLAY1)
+// =========================================================================
+
+/**
+ * Guaranteed minimum 3D road chunk coverage radius (meters).
+ * Exceeds the 280 m minimap radius including its 280 * sqrt(2) ≈ 396 m square corners,
+ * so no road visible on the minimap ever vanishes in 3D across Low, Balanced, or High presets.
+ */
+export const MIN_ROAD_CHUNK_RADIUS_METERS = 420;
+
+export interface RoadChunkCoord {
+  cx: number;
+  cz: number;
+  key: string;
+}
+
+export interface ClippedPolylinePiece {
+  points: { x: number; z: number }[];
+  startArcMeters: number;
+  endArcMeters: number;
+}
+
+/**
+ * Returns all `(cx, cz)` road chunks of size `chunkSize` whose AABB intersects the circle
+ * of radius `Math.max(MIN_ROAD_CHUNK_RADIUS_METERS, activeRadiusMeters)` around `(px, pz)`.
+ * Uses exact circle-vs-AABB distance so every point within the coverage radius (including
+ * minimap corners at 396 m) is 100% guaranteed to belong to an active chunk.
+ */
+export function getRequiredRoadChunkCoords(
+  px: number,
+  pz: number,
+  chunkSize: number,
+  activeRadiusMeters: number
+): RoadChunkCoord[] {
+  const effectiveRadius = Math.max(MIN_ROAD_CHUNK_RADIUS_METERS, activeRadiusMeters);
+  const centerCx = Math.floor(px / chunkSize);
+  const centerCz = Math.floor(pz / chunkSize);
+  const cellRadius = Math.ceil(effectiveRadius / chunkSize) + 1;
+  const radiusSq = effectiveRadius * effectiveRadius;
+  const coords: RoadChunkCoord[] = [];
+
+  for (let dx = -cellRadius; dx <= cellRadius; dx += 1) {
+    for (let dz = -cellRadius; dz <= cellRadius; dz += 1) {
+      const cx = centerCx + dx;
+      const cz = centerCz + dz;
+      const minX = cx * chunkSize;
+      const maxX = minX + chunkSize;
+      const minZ = cz * chunkSize;
+      const maxZ = minZ + chunkSize;
+      const nearestX = Math.max(minX, Math.min(px, maxX));
+      const nearestZ = Math.max(minZ, Math.min(pz, maxZ));
+      const ddx = nearestX - px;
+      const ddz = nearestZ - pz;
+      if (ddx * ddx + ddz * ddz < radiusSq) {
+        coords.push({ cx, cz, key: `${cx},${cz}` });
+      }
+    }
+  }
+  return coords;
+}
+
+/**
+ * Liang–Barsky clipping of a single edge `(ax, az) -> (bx, bz)` against `[minX, maxX] × [minZ, maxZ]`,
+ * with deterministic half-open ownership along `maxX` and `maxZ` boundaries so boundary-coincident
+ * edges are owned by exactly one chunk (zero double-drawn overlap across chunk seams).
+ */
+function clipEdgeToRectHalfOpen(
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number,
+  minX: number,
+  maxX: number,
+  minZ: number,
+  maxZ: number
+): [number, number] | null {
+  if (ax === bx && ax === maxX) return null;
+  if (az === bz && az === maxZ) return null;
+
+  const dx = bx - ax;
+  const dz = bz - az;
+  let t0 = 0;
+  let t1 = 1;
+
+  const p0 = -dx;
+  const q0 = ax - minX;
+  const p1 = dx;
+  const q1 = maxX - ax;
+  const p2 = -dz;
+  const q2 = az - minZ;
+  const p3 = dz;
+  const q3 = maxZ - az;
+
+  const ps = [p0, p1, p2, p3];
+  const qs = [q0, q1, q2, q3];
+
+  for (let i = 0; i < 4; i += 1) {
+    const p = ps[i];
+    const q = qs[i];
+    if (Math.abs(p) < 1e-12) {
+      if (q < 0) return null;
+    } else {
+      const r = q / p;
+      if (p < 0) {
+        if (r > t1) return null;
+        if (r > t0) t0 = r;
+      } else {
+        if (r < t0) return null;
+        if (r < t1) t1 = r;
+      }
+    }
+  }
+
+  if (t1 - t0 < 1e-6) return null;
+  return [t0, t1];
+}
+
+/**
+ * Clips a road polyline cleanly to a chunk rectangle `[minX, maxX] × [minZ, maxZ]`,
+ * preserving exact cumulative world arc-length (`startArcMeters` / `endArcMeters`) from
+ * the start of the full polyline so asphalt UVs and dashed lane markings stay 100%
+ * seamless across chunk boundaries with zero double-drawn overlap and zero missing long roads.
+ */
+export function clipPolylineToRect(
+  pts: readonly { x: number; z: number }[],
+  minX: number,
+  maxX: number,
+  minZ: number,
+  maxZ: number
+): ClippedPolylinePiece[] {
+  if (pts.length < 2) return [];
+  const pieces: ClippedPolylinePiece[] = [];
+  let curPts: { x: number; z: number }[] | null = null;
+  let curStartArc = 0;
+  let curEndArc = 0;
+  let arc = 0;
+
+  const flush = () => {
+    if (curPts && curPts.length >= 2 && curEndArc - curStartArc >= 0.05) {
+      pieces.push({
+        points: curPts,
+        startArcMeters: curStartArc,
+        endArcMeters: curEndArc,
+      });
+    }
+    curPts = null;
+  };
+
+  for (let i = 0; i < pts.length - 1; i += 1) {
+    const a = pts[i];
+    const b = pts[i + 1];
+    const edgeLen = Math.hypot(b.x - a.x, b.z - a.z);
+    if (edgeLen < 1e-4) continue;
+
+    const clip = clipEdgeToRectHalfOpen(a.x, a.z, b.x, b.z, minX, maxX, minZ, maxZ);
+    if (!clip) {
+      flush();
+      arc += edgeLen;
+      continue;
+    }
+
+    const [t0, t1] = clip;
+    const clippedLen = (t1 - t0) * edgeLen;
+    if (clippedLen < 0.02) {
+      flush();
+      arc += edgeLen;
+      continue;
+    }
+
+    const p0 = { x: a.x + (b.x - a.x) * t0, z: a.z + (b.z - a.z) * t0 };
+    const p1 = { x: a.x + (b.x - a.x) * t1, z: a.z + (b.z - a.z) * t1 };
+    const pieceArc0 = arc + t0 * edgeLen;
+    const pieceArc1 = arc + t1 * edgeLen;
+
+    if (curPts && t0 <= 1e-5) {
+      const prev = curPts[curPts.length - 1];
+      if (Math.hypot(prev.x - p0.x, prev.z - p0.z) <= 0.05) {
+        curPts.push(p1);
+        curEndArc = pieceArc1;
+      } else {
+        flush();
+        curPts = [p0, p1];
+        curStartArc = pieceArc0;
+        curEndArc = pieceArc1;
+      }
+    } else {
+      flush();
+      curPts = [p0, p1];
+      curStartArc = pieceArc0;
+      curEndArc = pieceArc1;
+    }
+
+    if (t1 < 1 - 1e-5) {
+      flush();
+    }
+
+    arc += edgeLen;
+  }
+
+  flush();
+  return pieces;
+}
+
+/**
+ * Trims `trimMeters` cleanly from both ends of a polyline so yellow edge lines stop cleanly
+ * at junction aprons instead of overlapping and Z-fighting across intersections.
+ */
+export function trimPolylineEndpoints(
+  pts: readonly { x: number; z: number }[],
+  trimMeters: number
+): { x: number; z: number }[] {
+  if (pts.length < 2 || trimMeters <= 0.1) return pts.map((p) => ({ x: p.x, z: p.z }));
+  const cum: number[] = [0];
+  for (let i = 1; i < pts.length; i += 1) {
+    cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z));
+  }
+  const total = cum[cum.length - 1];
+  if (total <= trimMeters * 2.15) return [];
+
+  const sampleAt = (dist: number): { x: number; z: number } => {
+    for (let i = 0; i < pts.length - 1; i += 1) {
+      if (dist <= cum[i + 1]) {
+        const span = Math.max(1e-4, cum[i + 1] - cum[i]);
+        const t = Math.max(0, Math.min(1, (dist - cum[i]) / span));
+        return {
+          x: pts[i].x + (pts[i + 1].x - pts[i].x) * t,
+          z: pts[i].z + (pts[i + 1].z - pts[i].z) * t,
+        };
+      }
+    }
+    return { x: pts[pts.length - 1].x, z: pts[pts.length - 1].z };
+  };
+
+  const startDist = trimMeters;
+  const endDist = total - trimMeters;
+  const out: { x: number; z: number }[] = [sampleAt(startDist)];
+  for (let i = 1; i < pts.length - 1; i += 1) {
+    if (cum[i] > startDist + 0.25 && cum[i] < endDist - 0.25) {
+      out.push({ x: pts[i].x, z: pts[i].z });
+    }
+  }
+  out.push(sampleAt(endDist));
+  return out;
+}
+
+/**
+ * Deterministic, strictly monotonic road-class Y elevation (meters):
+ *   motorway (0.038) > trunk (0.034) > primary (0.030) > secondary (0.026)
+ *   > tertiary (0.022) > residential (0.018) > service (0.015) > unpaved (0.012)
+ *   > sunken intersection filler disc top (0.010).
+ *
+ * Adds a deterministic +0.001 m micro-tiebreaker for predominantly North–South segments
+ * so perpendicular same-class intersections (e.g. CBD grid crossings) never share an
+ * identical Y plane, while preserving strict monotonicity across all road classes.
+ */
+export function getRoadSurfaceElevation(
+  osmHighway: string,
+  roadClass: OpenRoadClass,
+  surfaceType: string,
+  points?: readonly { x: number; z: number }[]
+): number {
+  const isUnpaved =
+    surfaceType === 'unpaved' ||
+    surfaceType === 'dirt' ||
+    surfaceType === 'gravel' ||
+    surfaceType === 'earth';
+  if (isUnpaved) return 0.012;
+
+  let baseY: number;
+  switch (osmHighway) {
+    case 'motorway':
+    case 'motorway_link':
+      baseY = 0.038;
+      break;
+    case 'trunk':
+    case 'trunk_link':
+      baseY = 0.034;
+      break;
+    case 'primary':
+    case 'primary_link':
+      baseY = 0.030;
+      break;
+    case 'secondary':
+    case 'secondary_link':
+      baseY = 0.026;
+      break;
+    case 'tertiary':
+    case 'tertiary_link':
+      baseY = 0.022;
+      break;
+    case 'residential':
+    case 'unclassified':
+    case 'living_street':
+      baseY = 0.018;
+      break;
+    case 'service':
+      baseY = 0.015;
+      break;
+    default:
+      if (roadClass === 'highway') baseY = 0.034;
+      else if (roadClass === 'cbd_avenue' || roadClass === 'arterial') baseY = 0.026;
+      else if (roadClass === 'suburban') baseY = 0.022;
+      else if (roadClass === 'rank_access') baseY = 0.015;
+      else baseY = 0.018;
+      break;
+  }
+
+  let axisTieBreak = 0;
+  if (points && points.length >= 2) {
+    const first = points[0];
+    const last = points[points.length - 1];
+    if (Math.abs(last.z - first.z) > Math.abs(last.x - first.x)) {
+      axisTieBreak = 0.001;
+    }
+  }
+  return baseY + axisTieBreak;
+}
+
+/**
+ * Computes the exact Three.js `CanvasTexture.offset` `(u, v)` that keeps a `PlaneGeometry`
+ * rotated by `rotation.x = -Math.PI / 2` and positioned at `(groundSnapX, y, groundSnapZ)`
+ * 100% world-locked (zero terrain UV sliding while driving or across 200 m snap steps).
+ */
+export function computeWorldLockedTerrainUvOffset(
+  groundSnapX: number,
+  groundSnapZ: number,
+  tileWorldMeters: number
+): { u: number; v: number } {
+  return {
+    u: groundSnapX / tileWorldMeters,
+    v: -groundSnapZ / tileWorldMeters,
+  };
+}
+
