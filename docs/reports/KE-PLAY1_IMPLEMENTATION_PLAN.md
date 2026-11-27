@@ -138,21 +138,22 @@ All 4 lanes code strictly against the contracts below. **No lane may break or si
      3. Else if `activeContract` is active & unfailed → `activeContract.targetPoiId`.
      4. Else → route destination or CBD rank.
    - **`TurnByTurnGuidance` DTO (`src/game/driving/navigationGuidance.ts`):**
-     ```ts
-     export type NavigationManeuver =
+
+   > **Coordinator-approved amendment (2026-11-27):** Lane B exports `TurnManeuverKind` with `turn_left` / `turn_right` (not `left` / `right`) and represents rerouting via `offRoute: true` + `deviationMeters` instead of a separate `rerouting` maneuver. UI consumers bind to `icon`, `headline`, `subline` and `offRoute`, so no consumer change is required.
+      ```ts
+     export type TurnManeuverKind =
        | 'straight'
        | 'slight_left'
-       | 'left'
+       | 'turn_left'
        | 'sharp_left'
        | 'slight_right'
-       | 'right'
+       | 'turn_right'
        | 'sharp_right'
        | 'u_turn'
-       | 'arrive'
-       | 'rerouting';
+       | 'arrive';
 
      export interface TurnByTurnGuidance {
-       maneuver: NavigationManeuver;
+       maneuver: TurnManeuverKind;
        icon: string;
        headline: string;
        subline: string;
