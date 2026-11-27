@@ -92,6 +92,10 @@ import {
   type PassengerSimulationState,
   type VehiclePassengerManifest,
 } from '../simulation/passengerSystem';
+import {
+  cloneOnboardingGuideState,
+  type OnboardingGuideState,
+} from '../simulation/onboardingGuide';
 import type {
   CommuterRankState,
   CompanyProfile,
@@ -127,6 +131,8 @@ export interface SaveSnapshotV12 {
   compliance: ComplianceSystemState;
   zimbabweChaos: ZimbabweChaosState;
   drivingStats: DrivingCareerStats;
+  /** KE-PLAY1 additive optional onboarding progress (100% backward compatible with existing V12 saves) */
+  onboardingGuide?: OnboardingGuideState;
   placedStructures: PlacedStructure[];
   notifications: SimNotification[];
   passengerState: PassengerSimulationState;
@@ -237,6 +243,7 @@ export function createSaveSnapshot(
     compliance: snap.compliance,
     zimbabweChaos: snap.zimbabweChaos,
     drivingStats: snap.drivingStats,
+    onboardingGuide: snap.onboardingGuide,
     placedStructures: snap.placedStructures,
     notifications: snap.notifications,
     passengerState: snap.passengerState,
@@ -648,6 +655,16 @@ export function deserializeSnapshot(rawJson: string): SaveSnapshotV11 {
     ? (candidate.placedStructures as PlacedStructure[])
     : [];
 
+  const companyProfile = candidate.company as Partial<CompanyProfile>;
+  const hasPriorProgress =
+    restoredDay > 1 ||
+    (companyProfile.finances?.lifetimeRevenue ?? 0) > 0 ||
+    migratedDrivingStats.totalDrivingPassengers > 0;
+  const migratedOnboardingGuide = cloneOnboardingGuideState(
+    candidate.onboardingGuide as Partial<OnboardingGuideState> | undefined,
+    hasPriorProgress
+  );
+
   return {
     schemaVersion: SAVE_SCHEMA_VERSION,
     savedAtIso:
@@ -675,6 +692,7 @@ export function deserializeSnapshot(rawJson: string): SaveSnapshotV11 {
     compliance: migratedCompliance,
     zimbabweChaos: migratedZimChaos,
     drivingStats: migratedDrivingStats,
+    onboardingGuide: migratedOnboardingGuide,
     placedStructures,
     notifications: Array.isArray(candidate.notifications)
       ? (candidate.notifications as SimNotification[])

@@ -161,7 +161,7 @@ export class CampaignLaunchModal {
       <div class="cl-card" data-testid="campaign-launch-card">
         <div class="cl-header">
           <div>
-            <div class="cl-kicker">HARARE, ZIMBABWE · 06:00 AM · CLOSED BETA</div>
+            <div class="cl-kicker">HARARE, ZIMBABWE · 06:00 AM</div>
             <h1 class="cl-title">KOMBI EMPIRE</h1>
             <p class="cl-premise">
               Auntie Mai Rudo drops Uncle Tendai’s worn <strong>1998 Toyota HiAce H100</strong> keys into your palm at Bay 1.
@@ -256,7 +256,7 @@ export class CampaignLaunchModal {
                     <small>${
                       s.exists
                         ? `${s.companyName ?? 'Saved Company'} · US$${Math.round(s.cash ?? 0).toLocaleString()} · ${s.fleetCount ?? 1} kombi(s)`
-                        : 'Clean fresh start — zero inherited progress'
+                        : 'Empty slot — ready for a new company'
                     }</small>
                   </button>
                 `;
@@ -265,7 +265,7 @@ export class CampaignLaunchModal {
             </div>
 
             <div class="cl-start-summary">
-              <div class="cl-label">DAY 1 STARTING REALITY (NO HANDOUTS)</div>
+              <div class="cl-label">DAY 1 STARTING FLEET</div>
               <ul>
                 <li><b>1 Kombi:</b> 1998 Toyota HiAce H100 ("First Light")</li>
                 <li><b>1 Route:</b> Mbare Musika ↔ Harare CBD (Bay 1)</li>

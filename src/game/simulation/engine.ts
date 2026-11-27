@@ -270,6 +270,13 @@ import {
   type PassengerSimulationState,
   type QueueMetricsSummary,
 } from './passengerSystem';
+import {
+  cloneOnboardingGuideState,
+  createInitialOnboardingGuideState,
+  markOnboardingStepComplete,
+  type OnboardingGuideState,
+  type OnboardingStepId,
+} from './onboardingGuide';
 import { TRANSPORT_SIM_CONFIG } from './transportConfig';
 import type {
   CampaignMode,
@@ -367,6 +374,7 @@ export interface SimulationSnapshot {
   /** ADR-013 / KE-BETA1 Open-World Driving career stats, mastery & active driven vehicle ID */
   drivingStats: DrivingCareerStats;
   drivingMasterySummary: DrivingMasteryLevels;
+  onboardingGuide: OnboardingGuideState;
   storyRelationshipPerks: StoryRelationshipPerks;
   playerDrivenVehicleId: string | null;
   placedStructures: PlacedStructure[];
@@ -444,6 +452,7 @@ export class SimulationEngine {
   private complianceState: ComplianceSystemState;
   private zimbabweChaosState: ZimbabweChaosState;
   private drivingStats: DrivingCareerStats;
+  private onboardingGuide: OnboardingGuideState;
   private playerDrivenVehicleId: string | null = null;
   private placedStructures: PlacedStructure[];
   private pedestrians: PedestrianAgent[];
@@ -549,6 +558,7 @@ export class SimulationEngine {
       options?.seed ? options.seed + 2424 : 20262424
     );
     this.drivingStats = createInitialDrivingCareerStats();
+    this.onboardingGuide = createInitialOnboardingGuideState(!isFreshBeta);
     this.placedStructures = [];
 
     this.company = {
@@ -855,6 +865,22 @@ export class SimulationEngine {
 
   public dismissStoryOnboarding(): void {
     this.storyState.onboardingDismissed = true;
+  }
+
+  public markOnboardingStep(stepId: OnboardingStepId): boolean {
+    return markOnboardingStepComplete(this.onboardingGuide, stepId, this.clock.getDay());
+  }
+
+  public setOnboardingSkipped(skipped: boolean): void {
+    this.onboardingGuide.skipped = skipped;
+  }
+
+  public setOnboardingMinimized(minimized: boolean): void {
+    this.onboardingGuide.minimized = minimized;
+  }
+
+  public restartOnboardingGuide(): void {
+    this.onboardingGuide = createInitialOnboardingGuideState(false);
   }
 
   public unlockDistrict(districtId: MetropolitanDistrictId): DistrictUnlockResult {
@@ -2137,6 +2163,7 @@ export class SimulationEngine {
       zimbabweChaos: cloneZimbabweChaosState(this.zimbabweChaosState),
       drivingStats: cloneDrivingCareerStats(this.drivingStats),
       drivingMasterySummary: this.getDrivingMasterySummary(),
+      onboardingGuide: cloneOnboardingGuideState(this.onboardingGuide),
       storyRelationshipPerks: computeStoryRelationshipPerks(this.storyState),
       campaignConsequences: computeCampaignConsequences(this.storyState),
       playerDrivenVehicleId: this.playerDrivenVehicleId,
@@ -2204,6 +2231,7 @@ export class SimulationEngine {
     compliance?: ComplianceSystemState;
     zimbabweChaos?: ZimbabweChaosState;
     drivingStats?: DrivingCareerStats;
+    onboardingGuide?: OnboardingGuideState;
     placedStructures: PlacedStructure[];
     notifications: SimNotification[];
     passengerState?: PassengerSimulationState;
@@ -2298,6 +2326,11 @@ export class SimulationEngine {
     this.drivingStats = payload.drivingStats
       ? cloneDrivingCareerStats(payload.drivingStats)
       : createInitialDrivingCareerStats();
+    const hasProgress =
+      this.clock.getDay() > 1 ||
+      this.company.finances.lifetimeRevenue > 0 ||
+      this.drivingStats.totalDrivingPassengers > 0;
+    this.onboardingGuide = cloneOnboardingGuideState(payload.onboardingGuide, hasProgress);
     this.playerDrivenVehicleId = null;
     this.company.tierTitle = getTierSpecById(this.progression.currentTierId).title;
     evaluateCorridorMarkets({
@@ -3824,6 +3857,8 @@ export class SimulationEngine {
     poiKind: 'rank_bay' | 'bus_stop';
     routeId: string | null;
     stopName: string;
+    mode?: 'board' | 'alight' | 'exchange';
+    destinationStopName?: string;
   }): {
     ok: boolean;
     boarded: number;
@@ -3835,13 +3870,14 @@ export class SimulationEngine {
     if (!vehicle) {
       return { ok: false, boarded: 0, alighted: 0, fareEarned: 0, message: 'Vehicle not found.' };
     }
+    const mode = params.mode ?? 'exchange';
     const effectiveRouteId = params.routeId ?? vehicle.assignedRouteId ?? 'mbare-cbd';
     const farePerPax = this.getRouteFare(effectiveRouteId);
 
-    // 1. Alight any currently onboard passengers (completes leg cleanly in company ledger!)
+    // 1. Alight currently onboard passengers (only when mode is 'alight' or legacy 'exchange')
     let alighted = 0;
     let fareEarned = 0;
-    if (vehicle.passengersOnBoard > 0) {
+    if ((mode === 'alight' || mode === 'exchange') && vehicle.passengersOnBoard > 0) {
       alighted = vehicle.passengersOnBoard;
       fareEarned = roundCurrency(alighted * farePerPax);
       vehicle.passengersOnBoard = 0;
@@ -3870,44 +3906,64 @@ export class SimulationEngine {
       this.applyCashChange(
         'fare_revenue',
         fareEarned,
-        `Driven kombi ${vehicle.name}: ${alighted} pax alighted at ${params.stopName}`,
+        `Driven kombi ${vehicle.name}: ${alighted} passengers dropped off at ${params.stopName}`,
         vehicle.id
       );
-    }
-
-    // 2. Board fresh commuters up to vehicle capacity
-    const availableSeats = Math.max(0, vehicle.capacity - vehicle.passengersOnBoard);
-    const boarded = Math.min(availableSeats, Math.max(6, Math.round(vehicle.capacity * 0.85)));
-    if (boarded > 0) {
-      const nowSimMin = (this.clock.getDay() - 1) * 1440 + this.clock.getMinuteOfDay();
-      vehicle.passengersOnBoard += boarded;
-      vehicle.manifest = {
-        ...createEmptyManifest(),
-        onboardCohorts: [
-          {
-            id: `drv_cohort_${this.clock.getDay()}_${Math.round(this.clock.getMinuteOfDay())}`,
-            routeId: effectiveRouteId,
-            direction: params.poiKind === 'rank_bay' ? 'outbound' : 'return',
-            originNodeId: params.poiKind === 'rank_bay' ? 'cbd_bay_1' : 'term_suburb',
-            destinationNodeId: params.poiKind === 'rank_bay' ? 'term_suburb' : 'cbd_bay_1',
-            count: boarded,
-            createdAtTotalSimMin: nowSimMin,
-            waitingSimMinutes: 0,
-            patienceSimMinutes: 55,
-            maxWillingFare: farePerPax + 1,
-            fareLockedPerPax: farePerPax,
-            state: 'onboard',
-          },
-        ],
-        boardingQueue: [],
-        alightingQueue: [],
+      this.markOnboardingStep('deliver_passengers');
+    } else if (mode === 'alight') {
+      return {
+        ok: false,
+        boarded: 0,
+        alighted: 0,
+        fareEarned: 0,
+        message: 'No passengers onboard to drop off.',
       };
     }
 
+    // 2. Board fresh commuters (only when mode is 'board' or legacy 'exchange')
+    let boarded = 0;
+    if (mode === 'board' || mode === 'exchange') {
+      const availableSeats = Math.max(0, vehicle.capacity - vehicle.passengersOnBoard);
+      boarded = mode === 'board'
+        ? availableSeats
+        : Math.min(availableSeats, Math.max(6, Math.round(vehicle.capacity * 0.85)));
+      if (boarded > 0) {
+        const nowSimMin = (this.clock.getDay() - 1) * 1440 + this.clock.getMinuteOfDay();
+        vehicle.passengersOnBoard += boarded;
+        vehicle.manifest = {
+          ...createEmptyManifest(),
+          onboardCohorts: [
+            {
+              id: `drv_cohort_${this.clock.getDay()}_${Math.round(this.clock.getMinuteOfDay())}`,
+              routeId: effectiveRouteId,
+              direction: params.poiKind === 'rank_bay' ? 'outbound' : 'return',
+              originNodeId: params.poiKind === 'rank_bay' ? 'cbd_bay_1' : 'term_suburb',
+              destinationNodeId: params.poiKind === 'rank_bay' ? 'term_suburb' : 'cbd_bay_1',
+              count: boarded,
+              createdAtTotalSimMin: nowSimMin,
+              waitingSimMinutes: 0,
+              patienceSimMinutes: 55,
+              maxWillingFare: farePerPax + 1,
+              fareLockedPerPax: farePerPax,
+              state: 'onboard',
+            },
+          ],
+          boardingQueue: [],
+          alightingQueue: [],
+        };
+        this.markOnboardingStep('board_passengers');
+      }
+    }
+
+    const destSuffix = params.destinationStopName ? ` heading to ${params.destinationStopName}` : '';
     const msg =
-      alighted > 0
-        ? `${params.stopName}: ${alighted} pax alighted (+US$${fareEarned.toFixed(2)}), ${boarded} boarded!`
-        : `${params.stopName}: Boarded ${boarded}/${vehicle.capacity} commuters (US$${farePerPax.toFixed(2)}/pax).`;
+      mode === 'alight'
+        ? `Delivered ${alighted} passengers at ${params.stopName} (+US$${fareEarned.toFixed(2)}).`
+        : mode === 'board'
+          ? `Boarded ${boarded}/${vehicle.capacity} passengers${destSuffix}. Follow the amber GPS route.`
+          : alighted > 0
+            ? `${params.stopName}: ${alighted} passengers dropped off (+US$${fareEarned.toFixed(2)}), ${boarded} boarded.`
+            : `${params.stopName}: Boarded ${boarded}/${vehicle.capacity} passengers${destSuffix}.`;
     this.pushNotification('operations', msg);
     return { ok: true, boarded, alighted, fareEarned, message: msg };
   }

@@ -51,6 +51,7 @@ import {
 import type { SaveSlotId, SaveSlotSummary } from '../persistence/storage';
 import type { SelectionState3D as SelectionState } from '../rendering/three/selection/raycastSelector';
 import type { SimulationSnapshot } from '../simulation/engine';
+import { getActiveOnboardingStep } from '../simulation/onboardingGuide';
 import {
   countManifestAlighting,
   countManifestBoarding,
@@ -186,6 +187,8 @@ export interface HudCallbacks {
   onSetTelemetryConsent?: (granted: boolean) => void;
   onExportDiagnostics?: () => void;
   onClearTelemetry?: () => void;
+  onSkipOnboarding?: () => void;
+  onRestartOnboarding?: () => void;
 }
 
 export interface CelebrationPayload {
@@ -234,6 +237,7 @@ export class GameHud {
   private inspectorEl!: HTMLElement;
   private buildBannerEl!: HTMLElement;
   private storyPillEl!: HTMLElement;
+  private onboardingBarEl!: HTMLElement;
   private celebrationEl!: HTMLElement;
   private cashDeltaSlotEl!: HTMLElement;
   private navButtons!: Map<NavTab, HTMLButtonElement>;
@@ -246,6 +250,7 @@ export class GameHud {
   private lastDrawerKey = '';
   private lastInspectorKey = '';
   private lastStoryPillKey = '';
+  private lastOnboardingBarKey = '';
   private lastPausedState: boolean | null = null;
   private lastCashWhole: number | null = null;
 
@@ -457,6 +462,7 @@ export class GameHud {
       </header>
 
       <div class="build-mode-banner hidden" id="hud-build-banner" data-testid="hud-build-banner"></div>
+      <div class="hud-onboarding-bar hidden" id="hud-onboarding-bar" data-testid="hud-onboarding-bar"></div>
       <div class="hud-celebration-banner hidden" id="hud-celebration-banner" data-testid="hud-celebration-banner" role="status" aria-live="polite"></div>
       <div class="hud-story-pill hidden" id="hud-story-pill" data-testid="hud-story-pill"></div>
       <div class="save-toast" id="hud-save-toast" role="status" aria-live="polite"></div>
@@ -563,6 +569,7 @@ export class GameHud {
     this.drawerEl = this.root.querySelector('#hud-drawer')!;
     this.inspectorEl = this.root.querySelector('#hud-inspector')!;
     this.buildBannerEl = this.root.querySelector('#hud-build-banner')!;
+    this.onboardingBarEl = this.root.querySelector('#hud-onboarding-bar')!;
     this.celebrationEl = this.root.querySelector('#hud-celebration-banner')!;
     this.storyPillEl = this.root.querySelector('#hud-story-pill')!;
     this.saveStatusEl = this.root.querySelector('#hud-save-toast')!;
@@ -833,6 +840,7 @@ export class GameHud {
     selection: SelectionState
   ): void {
     const story = snapshot.storyState;
+    this.renderOnboardingBarIfNeeded(snapshot);
     const hideForOverlay =
       this.activeTab !== 'city' ||
       this.buildBannerState.active ||
@@ -887,6 +895,48 @@ export class GameHud {
       ?.addEventListener('click', () => {
         this.callbacks.onDismissOnboarding();
       });
+  }
+
+  private renderOnboardingBarIfNeeded(snapshot: SimulationSnapshot): void {
+    const step = getActiveOnboardingStep(snapshot.onboardingGuide, {
+      inDrivingMode: false,
+    });
+    const hide =
+      !step ||
+      snapshot.onboardingGuide.minimized ||
+      this.buildBannerState.active ||
+      this.activeTab !== 'city';
+    if (hide || !step) {
+      if (!this.onboardingBarEl.classList.contains('hidden')) {
+        this.onboardingBarEl.classList.add('hidden');
+      }
+      this.lastOnboardingBarKey = 'hidden';
+      return;
+    }
+    const key = `${step.id}|${step.stepNumber}`;
+    if (key === this.lastOnboardingBarKey) return;
+    this.lastOnboardingBarKey = key;
+
+    this.onboardingBarEl.classList.remove('hidden');
+    this.onboardingBarEl.innerHTML = `
+      <span class="onb-step-badge">STEP ${step.stepNumber}/${step.totalSteps}</span>
+      <div class="onb-copy">
+        <strong>${step.title}</strong>
+        <span>${step.hint}</span>
+      </div>
+      ${
+        step.id !== 'return_manage'
+          ? `<button type="button" class="mini-dispatch-btn" id="btn-onb-drive-now" data-testid="btn-onb-drive-now">Drive Now</button>`
+          : ''
+      }
+      <button type="button" class="onb-hide-btn" id="btn-onb-skip" data-testid="btn-onb-skip" title="Hide guide">Skip</button>
+    `;
+    this.onboardingBarEl
+      .querySelector('#btn-onb-drive-now')
+      ?.addEventListener('click', () => this.callbacks.onEnterDrivingMode());
+    this.onboardingBarEl
+      .querySelector('#btn-onb-skip')
+      ?.addEventListener('click', () => this.callbacks.onSkipOnboarding?.());
   }
 
   public openStaffDrawer(subTab: StaffSubTab = 'roster'): void {
@@ -1048,7 +1098,7 @@ export class GameHud {
                   </div>
                   <p class="story-brief-text">"${dynamicBrief}"</p>
                   <div class="story-tip-box">
-                    <strong>Harare Ops Guide:</strong> ${chapter.onboardingTip}
+                    <strong>Tip:</strong> ${chapter.onboardingTip}
                   </div>
 
                   <div class="staff-card ${decisionResolved ? '' : 'incident-open'}" data-testid="story-decision-card">
@@ -1370,7 +1420,7 @@ export class GameHud {
         <div class="panel-header">
           <div>
             <h3>Active Harare Fleet</h3>
-            <span class="panel-sub">${snapshot.fleet.length} Kombis · ${localCount} Local 3D · ${offscreenCount} Off-Screen</span>
+            <span class="panel-sub">${snapshot.fleet.length} Kombis · ${localCount} In City · ${offscreenCount} On Highway</span>
           </div>
           <button class="close-btn" data-close-drawer aria-label="Close">×</button>
         </div>
@@ -1381,8 +1431,8 @@ export class GameHud {
 
           <div class="drawer-subtabs subtabs-4" role="tablist" data-testid="fleet-filter-tabs">
             <button class="subtab-btn ${this.activeFleetFilter === 'all' ? 'active' : ''}" data-fleet-filter="all" data-testid="fleet-filter-all">All (${snapshot.fleet.length})</button>
-            <button class="subtab-btn ${this.activeFleetFilter === 'local' ? 'active' : ''}" data-fleet-filter="local" data-testid="fleet-filter-local">3D (${localCount})</button>
-            <button class="subtab-btn ${this.activeFleetFilter === 'offscreen' ? 'active' : ''}" data-fleet-filter="offscreen" data-testid="fleet-filter-offscreen">Hwy (${offscreenCount})</button>
+            <button class="subtab-btn ${this.activeFleetFilter === 'local' ? 'active' : ''}" data-fleet-filter="local" data-testid="fleet-filter-local">In City (${localCount})</button>
+            <button class="subtab-btn ${this.activeFleetFilter === 'offscreen' ? 'active' : ''}" data-fleet-filter="offscreen" data-testid="fleet-filter-offscreen">Highway (${offscreenCount})</button>
             <button class="subtab-btn ${this.activeFleetFilter === 'alerts' ? 'active' : ''}" data-fleet-filter="alerts" data-testid="fleet-filter-alerts">Alerts (${alertsCount})</button>
           </div>
 
@@ -1602,7 +1652,7 @@ export class GameHud {
                   <div class="city-transport-strip">
                     <div><span>Districts</span><strong>${metro.unlockedDistrictIds.length}/16</strong></div>
                     <div><span>On Highway</span><strong>${offscreenNow} live</strong></div>
-                    <div><span>Off-Screen</span><strong>${metro.totalOffscreenTripsCompleted} trips</strong></div>
+                    <div><span>Highway Trips</span><strong>${metro.totalOffscreenTripsCompleted}</strong></div>
                     <div><span>Logged</span><strong>${Math.round(metro.totalOffscreenKmLogged)} km</strong></div>
                   </div>
 
@@ -1616,8 +1666,8 @@ export class GameHud {
                       ${svgNodes}
                     </svg>
                     <div class="metro-legend-row">
-                      <span><i class="legend-dot" style="background:#579B4B"></i>Local 3D</span>
-                      <span><i class="legend-dot" style="background:#F59E0B"></i>Off-Screen Hwy</span>
+                      <span><i class="legend-dot" style="background:#579B4B"></i>In City</span>
+                      <span><i class="legend-dot" style="background:#F59E0B"></i>Highway Route</span>
                       <span><i class="legend-dot" style="background:#475569"></i>Locked</span>
                     </div>
                   </div>
@@ -2917,7 +2967,7 @@ export class GameHud {
                           <span class="staff-role-pill role-conductor">${snapshot.company.tierTitle}</span>
                         </div>
                         <p class="route-desc">
-                          Mode: ${snapshot.company.campaignMode === 'fresh_beta' ? 'Closed Beta Campaign' : 'Classic Sandbox'} · Driving Rank: ${snapshot.drivingMasterySummary.overallRankTitle}
+                          Mode: ${snapshot.company.campaignMode === 'fresh_beta' ? 'Story Campaign' : 'Free Play'} · Driver Rank: ${snapshot.drivingMasterySummary.overallRankTitle}
                         </p>
                         <div class="staff-controls-row">
                           <button class="mini-dispatch-btn" data-open-new-campaign="1" data-testid="btn-open-new-campaign">New Campaign / Switch Slot</button>
@@ -2934,7 +2984,7 @@ export class GameHud {
                               <p class="route-desc">
                                 ${
                                   slot.exists
-                                    ? `Cash US$${Math.round(slot.cash ?? 0).toLocaleString()} · ${slot.fleetCount ?? 0} Kombi(s) · ${slot.tierTitle ?? 'Operator'} · V${slot.schemaVersion ?? 12}`
+                                    ? `Cash US$${Math.round(slot.cash ?? 0).toLocaleString()} · ${slot.fleetCount ?? 0} Kombi(s) · ${slot.tierTitle ?? 'Operator'}`
                                     : 'No saved empire in this slot yet.'
                                 }
                               </p>
@@ -3218,7 +3268,7 @@ export class GameHud {
 
           <div class="installed-summary">
             <span>Location: <b>${vehicle.metropolitan?.currentLocationLabel ?? vehicle.currentRoadName}</b></span>
-            <span>Sim Tier: <b>${vehicle.metropolitan?.simTier === 'offscreen_corridor' ? `Off-Screen Hwy (ETA ${Math.max(1, Math.round(vehicle.metropolitan.etaSimMinutes))}m)` : 'Local 3D Harare'}</b></span>
+            <span>Route Zone: <b>${vehicle.metropolitan?.simTier === 'offscreen_corridor' ? `On Highway Route (ETA ${Math.max(1, Math.round(vehicle.metropolitan.etaSimMinutes))}m)` : 'Operating in Harare'}</b></span>
             <span>Wheels: <b>${wheelsLabel}</b></span>
             <span>Roof: <b>${roofLabel}</b> · <b>${bumperLabel}</b></span>
           </div>

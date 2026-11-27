@@ -607,6 +607,15 @@ class KombiEmpireApp {
       onExportDiagnostics: () => {
         this.downloadDiagnosticJson();
       },
+      onSkipOnboarding: () => {
+        this.engine.setOnboardingSkipped(true);
+        this.forceHudUpdate();
+        void this.saveGameToSlot('autosave', false);
+      },
+      onRestartOnboarding: () => {
+        this.engine.restartOnboardingGuide();
+        this.forceHudUpdate();
+      },
       onClearTelemetry: () => {
         this.telemetry.clearAllData();
         this.hud.showToast('Cleared local diagnostic events.');
@@ -775,7 +784,19 @@ class KombiEmpireApp {
       onHornStart: () => {
         this.audio.playDispatchHorn();
       },
+      onToggleMap: () => {
+        this.drivingHud.toggleMapDrawer();
+        this.audio.playClick();
+      },
+      onToggleHelp: () => {
+        this.drivingHud.toggleControlsDrawer();
+        this.audio.playClick();
+      },
       onExitDriving: () => {
+        if (this.drivingHud.closeOpenDrawersIfAny()) {
+          this.audio.playClick();
+          return;
+        }
         this.exitDrivingMode();
       },
     });
@@ -835,6 +856,19 @@ class KombiEmpireApp {
           2400
         );
         this.audio.playDispatchHorn();
+      },
+      onUpdateDrivingAssist: (prefs) => {
+        this.drivingSession?.setDrivingAssist({
+          assistMode: prefs.assistMode,
+          steeringSensitivity: prefs.steeringSensitivity,
+        });
+      },
+      onSkipOnboarding: () => {
+        this.engine.setOnboardingSkipped(true);
+        void this.saveGameToSlot('autosave', false);
+      },
+      onRestartOnboarding: () => {
+        this.engine.restartOnboardingGuide();
       },
     });
 
@@ -1673,6 +1707,11 @@ class KombiEmpireApp {
       this.drivingSession.dispose();
     }
     this.drivingSession = new HarareDrivingSession(this.engine, targetVehicle.id);
+    const savedDrivingPrefs = this.drivingHud.getPreferences();
+    this.drivingSession.setDrivingAssist({
+      assistMode: savedDrivingPrefs.assistMode,
+      steeringSensitivity: savedDrivingPrefs.steeringSensitivity,
+    });
     if (!this.drivingScene) {
       this.drivingScene = new HarareDrivingScene(
         assets,
@@ -1698,6 +1737,10 @@ class KombiEmpireApp {
 
   private exitDrivingMode(): void {
     if (!this.drivingSession) return;
+    const snapBeforeExit = this.engine.getSnapshot();
+    if (snapBeforeExit.onboardingGuide.completedSteps.includes('deliver_passengers')) {
+      this.engine.markOnboardingStep('return_manage');
+    }
     this.audio.stopDrivingEngine();
     this.audio.stopRainAmbience();
     this.drivingSession.dispose();

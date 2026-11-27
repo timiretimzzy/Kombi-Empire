@@ -162,7 +162,7 @@ export class AccountModal {
 
     const migrationNote = hasLocal
       ? `<div class="ke-acct-callout"><strong>Guest Empire Detected:</strong> Your local Harare progress will automatically upload to your account after you register or sign in — nothing is lost.</div>`
-      : `<div class="ke-acct-callout">Play offline as a Guest anytime, or create a free self-hosted account to continue your Harare empire seamlessly between phone and desktop.</div>`;
+      : `<div class="ke-acct-callout">Play offline as a Guest anytime, or create a free operator account to continue your Harare empire across phone and desktop.</div>`;
 
     const modeSwitcher = `
       <div class="ke-acct-subtabs">
@@ -310,7 +310,7 @@ export class AccountModal {
           <div class="ke-acct-row" data-testid="cloud-save-row-${esc(s.slotId)}">
             <div>
               <strong>${esc(s.companyName)}</strong> <span class="ke-pill-neutral">${esc(s.slotId)} · Rev ${s.revision}</span>
-              <div class="ke-acct-meta">Day ${s.gameDay} · US$${Math.round(s.cash).toLocaleString()} · ${s.fleetCount} kombis · Schema V${s.schemaVersion}</div>
+              <div class="ke-acct-meta">Day ${s.gameDay} · US$${Math.round(s.cash).toLocaleString()} · ${s.fleetCount} kombis</div>
             </div>
             <div class="ke-acct-row-btns">
               <button class="ke-btn-secondary" data-load-cloud-slot="${esc(s.slotId)}" data-testid="btn-load-cloud-${esc(s.slotId)}">Load</button>

@@ -15,6 +15,8 @@ export interface DrivingInputCallbacks {
   onIndicator: (side: 'left' | 'right' | 'hazards') => void;
   onRecover: () => void;
   onHornStart: () => void;
+  onToggleMap?: () => void;
+  onToggleHelp?: () => void;
   onExitDriving: () => void;
 }
 
@@ -22,6 +24,10 @@ export class DrivingInputController {
   private readonly keys = new Set<string>();
   private readonly callbacks: DrivingInputCallbacks;
   private active = false;
+
+  // Progressive keyboard steering state so short taps make gentle, predictable lane corrections
+  private kbSteerSmooth = 0;
+  private lastPollTimeMs = 0;
 
   // Touch control state (driven by mobile Driving HUD overlay)
   private touchThrottle = 0;
@@ -46,6 +52,8 @@ export class DrivingInputController {
     this.active = active;
     if (!active) {
       this.keys.clear();
+      this.kbSteerSmooth = 0;
+      this.lastPollTimeMs = 0;
       this.resetTouch();
     }
   }
@@ -90,7 +98,27 @@ export class DrivingInputController {
     const kbBrake = this.keys.has('KeyS') || this.keys.has('ArrowDown') ? 1 : 0;
     const kbSteerLeft = this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0;
     const kbSteerRight = this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0;
-    const kbSteer = kbSteerLeft - kbSteerRight; // +1 = left (CCW), -1 = right (CW)
+    const kbSteerRaw = kbSteerLeft - kbSteerRight; // +1 = left (CCW), -1 = right (CW)
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const dt = this.lastPollTimeMs > 0 ? Math.min(0.05, Math.max(0.004, (nowMs - this.lastPollTimeMs) / 1000)) : 1 / 60;
+    this.lastPollTimeMs = nowMs;
+    if (kbSteerRaw !== 0) {
+      const rampSpeed = Math.sign(kbSteerRaw) !== Math.sign(this.kbSteerSmooth) && Math.abs(this.kbSteerSmooth) > 0.05 ? 7.2 : 3.8;
+      const step = rampSpeed * dt;
+      if (this.kbSteerSmooth < kbSteerRaw) {
+        this.kbSteerSmooth = Math.min(kbSteerRaw, this.kbSteerSmooth + step);
+      } else {
+        this.kbSteerSmooth = Math.max(kbSteerRaw, this.kbSteerSmooth - step);
+      }
+    } else {
+      const returnStep = 7.8 * dt;
+      if (Math.abs(this.kbSteerSmooth) <= returnStep) {
+        this.kbSteerSmooth = 0;
+      } else {
+        this.kbSteerSmooth -= Math.sign(this.kbSteerSmooth) * returnStep;
+      }
+    }
+    const kbSteer = this.kbSteerSmooth;
     const kbHandbrake = this.keys.has('Space');
     const kbHorn = this.keys.has('KeyH');
 
@@ -133,7 +161,7 @@ export class DrivingInputController {
     const steer =
       Math.abs(this.touchSteer) > 0.05
         ? this.touchSteer
-        : kbSteer !== 0
+        : Math.abs(kbSteer) > 0.01
           ? kbSteer
           : padSteer;
 
@@ -206,9 +234,19 @@ export class DrivingInputController {
       case 'KeyH':
         this.callbacks.onHornStart();
         break;
+      case 'KeyM':
+        if (this.callbacks.onToggleMap) {
+          this.callbacks.onToggleMap();
+        } else {
+          this.callbacks.onExitDriving();
+        }
+        break;
+      case 'Slash':
+      case 'F1':
+        this.callbacks.onToggleHelp?.();
+        break;
       case 'Tab':
       case 'Escape':
-      case 'KeyM':
         this.callbacks.onExitDriving();
         break;
     }

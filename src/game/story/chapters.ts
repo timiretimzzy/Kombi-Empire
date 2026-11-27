@@ -534,7 +534,7 @@ export const HARARE_STORY_CHAPTERS: readonly StoryChapterDef[] = [
       },
       {
         id: 'obj_ch4_offscreen',
-        label: 'Complete 2+ Greater Harare off-screen highway legs',
+        label: 'Complete 2+ Greater Harare highway trips',
         kind: 'offscreen_trips',
         target: 2,
       },
@@ -1451,7 +1451,7 @@ export const HARARE_STORY_CHAPTERS: readonly StoryChapterDef[] = [
     arcTier: 'playable_complete',
     monthLabel: 'Month 12',
     title: 'The Legacy of Harare',
-    subtitle: 'Claim your Earned 12-Month Harare Legacy & enter Endless Sandbox',
+    subtitle: 'Claim your 12-Month Harare Legacy & enter Endless Mode',
     leadSpeakerId: 'mai_rudo',
     openingBrief:
       'Auntie Mai Rudo smiles across a bustling Level 3 Central Rank as morning sun hits the jacarandas: "Twelve months ago you started at Bay 1 with one brass key and Uncle Tendai’s name. Today the city measures what you actually built — claim the Legacy Charter your record has earned."',
@@ -1473,7 +1473,7 @@ export const HARARE_STORY_CHAPTERS: readonly StoryChapterDef[] = [
       },
     ],
     onboardingTip:
-      'Select an EARNED Legacy Charter (unlocked by your actual campaign record), operate 8+ kombis across 14+ districts, and unlock Endless Harare Sandbox!',
+      'Choose a Legacy Charter earned from your campaign record, run 8+ kombis across 14+ districts, and unlock Endless Mode.',
     decision: {
       id: 'dec_ch12_final_legacy',
       chapterNumber: 12,
