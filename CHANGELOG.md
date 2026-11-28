@@ -9,6 +9,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Restored `.drv-top-actions` wrapping and made `.drv-btn` size to its label with centred, non-shrinking text. RC4 had changed the top action row to `flex-wrap: nowrap`, compressing buttons such as MAP, Camera, Lights, Recover, Map Mode and Assist below their text width and visibly misaligning labels.
 - RC4 remains preserved as the immediate rollback release; no simulation, save, backend, asset, or dependency changes are included in this hotfix. `G10 Human Validation` remains `PENDING`.
 
+### Deployed (2026-11-28)
+- Product Owner authorized immediate correction of the live HUD regression. Independent `release-auditor` verdict `PASS` with `PROCEED WITH CUTOVER: YES`; clean build `30225f8` (`clientBuildSha256=77dad783…`, save schema `V12`).
+- Fresh RC4 + `kombi_empire_beta` PostgreSQL backups were verified at `/var/backups/kombi-empire-beta/ke-rc5-cutover-20261128T044104Z/`; RC3 and RC4 release directories remain intact.
+- `/opt/kombi-empire/current` now points atomically to `0.9.0-rc.5`; `kombi-empire-api.service` is active; live anonymous HTTPS manifest reports `0.9.0-rc.5` with no Basic Auth and preserved `noindex`/HSTS/security headers.
+- Live full asset/browser load was slowed by the local route to the host (≈90 s for a 300 KB texture), so geometry was verified against the hash-matched deployed artifact via route mirroring at `1366×820` and `412×839`: all seven HUD buttons fit their labels with `overflowPx=0` and zero console errors. `G10 Human Validation` remains `PENDING`.
+
 ## [0.9.0-rc.4] — `KE-PLAY1`: Authorized Public Beta Release Candidate
 
 ### Release Preparation (Clean Build from Verified Integration)
