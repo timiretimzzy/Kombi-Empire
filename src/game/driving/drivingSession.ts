@@ -115,6 +115,7 @@ export interface DrivingAudioPulseEvents {
   potholeHit: boolean;
   collisionHit: boolean;
   wrongWayAlert: boolean;
+  checkpointReached: boolean;
 }
 
 export interface DrivingSessionSummary {
@@ -255,6 +256,7 @@ export class HarareDrivingSession {
     potholeHit: false,
     collisionHit: false,
     wrongWayAlert: false,
+    checkpointReached: false,
   };
 
   private readonly bridge: DrivingBusinessBridge;
@@ -816,6 +818,7 @@ export class HarareDrivingSession {
     this.lastAudioPulses.potholeHit = false;
     this.lastAudioPulses.collisionHit = false;
     this.lastAudioPulses.wrongWayAlert = false;
+    this.lastAudioPulses.checkpointReached = false;
 
     for (const [id, cd] of this.checkpointCooldowns.entries()) {
       const next = cd - dt;
@@ -953,6 +956,7 @@ export class HarareDrivingSession {
     const nearby = findNearbyHararePoi(this.physics.x, this.physics.z, 2);
     if (nearby && nearby.kind === 'zrp_checkpoint' && !this.checkpointCooldowns.has(nearby.id)) {
       this.checkpointCooldowns.set(nearby.id, 45);
+      this.lastAudioPulses.checkpointReached = true;
       const res = this.bridge.evaluateDrivingZrpCheckpoint({
         vehicleId: this.vehicleId,
         speedKmh: this.physics.wrongWay ? this.physics.speedLimitKmh + 30 : this.physics.speedKmh,

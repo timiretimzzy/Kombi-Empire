@@ -43,7 +43,8 @@ import {
   HCOA_TIER_SPECS,
   type AssociationActionId,
 } from '../politics/associationEngine';
-import type { AudioMixSettings } from '../audio/harareAudio';
+import type { AudioMixPatch, AudioMixSettings } from '../audio/audioTypes';
+import { DEFAULT_AUDIO_MIX } from '../audio/audioSettings';
 import {
   GRAPHICS_QUALITY_PRESETS,
   type GraphicsQualityPreset,
@@ -188,7 +189,7 @@ export interface HudCallbacks {
   onOpenNewCampaign?: () => void;
   onRestoreBackupSlot?: (slotId: SaveSlotId) => Promise<void>;
   getAudioMix?: () => AudioMixSettings;
-  onUpdateAudioMix?: (patch: Partial<AudioMixSettings>) => void;
+  onUpdateAudioMix?: (patch: AudioMixPatch) => void;
   getGraphicsQuality?: () => GraphicsQualityPreset;
   onSetGraphicsQuality?: (preset: GraphicsQualityPreset) => void;
   getTelemetryConsent?: () => boolean;
@@ -3064,8 +3065,12 @@ export class GameHud {
                               <span class="staff-role-pill">${mix.muted ? 'Muted' : 'Active'}</span>
                             </div>
                             <label class="audio-slider-row"><span>Master</span><input type="range" min="0" max="100" value="${Math.round(mix.masterVolume * 100)}" data-audio-slider="masterVolume" /></label>
-                            <label class="audio-slider-row"><span>UI &amp; World SFX</span><input type="range" min="0" max="100" value="${Math.round(mix.sfxVolume * 100)}" data-audio-slider="sfxVolume" /></label>
-                            <label class="audio-slider-row"><span>Diesel Engine</span><input type="range" min="0" max="100" value="${Math.round(mix.engineVolume * 100)}" data-audio-slider="engineVolume" /></label>
+                            <label class="audio-slider-row"><span>Engine &amp; Vehicle</span><input type="range" min="0" max="100" value="${Math.round(mix.engineVolume * 100)}" data-audio-slider="engineVolume" /></label>
+                            <label class="audio-slider-row"><span>Traffic &amp; Pass-bys</span><input type="range" min="0" max="100" value="${Math.round(mix.trafficVolume * 100)}" data-audio-slider="trafficVolume" /></label>
+                            <label class="audio-slider-row"><span>Crowd &amp; Environment</span><input type="range" min="0" max="100" value="${Math.round(mix.crowdEnvironmentVolume * 100)}" data-audio-slider="crowdEnvironmentVolume" /></label>
+                            <label class="audio-slider-row"><span>Effects &amp; Foley</span><input type="range" min="0" max="100" value="${Math.round(mix.effectsVolume * 100)}" data-audio-slider="effectsVolume" /></label>
+                            <label class="audio-slider-row"><span>Voices</span><input type="range" min="0" max="100" value="${Math.round(mix.voiceVolume * 100)}" data-audio-slider="voiceVolume" /></label>
+                            <button class="mini-dispatch-btn" data-audio-reset data-testid="btn-audio-reset">Restore default mix</button>
                           </div>
                         `;
                       })()}
@@ -3141,11 +3146,23 @@ export class GameHud {
         .querySelectorAll<HTMLInputElement>('[data-audio-slider]')
         .forEach((slider) => {
           slider.addEventListener('input', () => {
-            const key = slider.dataset.audioSlider as 'masterVolume' | 'sfxVolume' | 'engineVolume';
+            const key = slider.dataset.audioSlider as Exclude<keyof AudioMixSettings, 'muted' | 'sfxVolume'>;
             const val = Number(slider.value) / 100;
             this.callbacks.onUpdateAudioMix?.({ [key]: val });
           });
         });
+      this.drawerEl.querySelector<HTMLButtonElement>('[data-audio-reset]')?.addEventListener('click', () => {
+        this.callbacks.onUpdateAudioMix?.({
+          masterVolume: DEFAULT_AUDIO_MIX.masterVolume,
+          engineVolume: DEFAULT_AUDIO_MIX.engineVolume,
+          trafficVolume: DEFAULT_AUDIO_MIX.trafficVolume,
+          crowdEnvironmentVolume: DEFAULT_AUDIO_MIX.crowdEnvironmentVolume,
+          effectsVolume: DEFAULT_AUDIO_MIX.effectsVolume,
+          voiceVolume: DEFAULT_AUDIO_MIX.voiceVolume,
+        });
+        this.lastDrawerKey = '';
+        this.renderDrawerIfNeeded(snapshot, selection);
+      });
       this.drawerEl
         .querySelectorAll<HTMLButtonElement>('[data-graphics-preset]')
         .forEach((btn) => {

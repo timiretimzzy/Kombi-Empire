@@ -1,5 +1,14 @@
 import './style.css';
 import { HarareAudioEngine } from './game/audio/harareAudio';
+import { AudioDirector } from './game/audio/audioDirector';
+import { zoneKindForDistrict } from './game/audio/audioProfiles';
+import type {
+  AudioFrameState,
+  AudioSurfaceClass,
+  AudioTrafficSample,
+  AudioVehicleId,
+  AudioZoneSample,
+} from './game/audio/audioTypes';
 import type { RotationDeg } from './game/construction/manager';
 import { createSaveSnapshot } from './game/persistence/serializer';
 import {
@@ -22,6 +31,7 @@ import type { MetropolitanDistrictId } from './game/world/metropolitanHarare';
 import { getRouteById } from './game/routes/harareRoutes';
 import { SimulationEngine } from './game/simulation/engine';
 import type { SimSpeed } from './game/simulation/types';
+import type { SimulationSnapshot } from './game/simulation/engine';
 import { GarageModal, type GarageSlotTab } from './game/ui/garageModal';
 import { GameHud } from './game/ui/hud';
 import { WorldFeedbackOverlay } from './game/ui/worldFeedbackOverlay';
@@ -35,7 +45,7 @@ import {
   streamHarareOsmSectorsAround,
   type DrivingCameraMode,
 } from './game/rendering/three/driving/harareDrivingScene';
-import { HARARE_OPEN_WORLD } from './game/world/harareOpenWorldMap';
+import { findNearbyHararePoi, HARARE_OPEN_WORLD } from './game/world/harareOpenWorldMap';
 import { AccountModal } from './game/ui/accountModal';
 import {
   CampaignLaunchModal,
@@ -142,6 +152,12 @@ declare global {
       getTelemetryConsent: () => boolean;
       setTelemetryConsent: (granted: boolean) => void;
       getDiagnosticBundle: () => ReturnType<BetaTelemetryManager['buildDiagnosticBundle']>;
+      // KE-SOUND1 audio hooks (presentation-only; never mutate simulation state)
+      getAudioMix: () => ReturnType<AudioDirector['getMixSettings']>;
+      setAudioMix: (patch: Parameters<AudioDirector['updateMixSettings']>[0]) => ReturnType<AudioDirector['updateMixSettings']>;
+      getAudioDiagnostics: () => ReturnType<AudioDirector['getDiagnostics']>;
+      /** Presentation-only test hook: emit one cue through the real anti-repeat path. */
+      emitAudioCue: (event: Parameters<AudioDirector['emit']>[0]) => void;
     };
   }
 }
@@ -156,7 +172,7 @@ class KombiEmpireApp {
   private readonly campaignLaunchModal: CampaignLaunchModal;
   private readonly cloudSync: CloudSyncClient;
   private activeSaveSlotId: SaveSlotId = getActiveSaveSlotId();
-  private readonly audio: HarareAudioEngine;
+  private readonly audio: AudioDirector;
   private readonly worldFeedback: WorldFeedbackOverlay;
   private readonly telemetry = new BetaTelemetryManager();
   private graphicsQuality: GraphicsQualityPreset = loadGraphicsQualityPreset();
@@ -167,6 +183,7 @@ class KombiEmpireApp {
   private drivingScene: HarareDrivingScene | null = null;
   private drivingSession: HarareDrivingSession | null = null;
   private drivingTestInputOverride: Partial<DrivingControlInput> | null = null;
+  private lastHornInput = false;
 
   // KE-D13 Live Operational Feedback Diff Trackers (purely visual, never mutate simulation)
   private lastVehicleRevById = new Map<string, number>();
@@ -211,7 +228,8 @@ class KombiEmpireApp {
 
     this.canvas = canvas;
     this.engine = new SimulationEngine();
-    this.audio = new HarareAudioEngine();
+    this.audio = new AudioDirector(new HarareAudioEngine());
+    this.audio.attachGestureUnlock([window, document]);
     this.threeScene = new HarareThreeScene(canvas);
     this.worldFeedback = new WorldFeedbackOverlay(hudRoot);
 
@@ -781,7 +799,8 @@ class KombiEmpireApp {
       },
       onToggleEngine: () => {
         this.drivingSession?.toggleEngine();
-        this.audio.playClick();
+        if (this.drivingSession?.physics.engineRunning) this.audio.playEngineStart();
+        else this.audio.playEngineStop();
       },
       onToggleHeadlights: () => {
         this.drivingSession?.toggleHeadlights();
@@ -796,7 +815,8 @@ class KombiEmpireApp {
         this.audio.playAlert();
       },
       onHornStart: () => {
-        this.audio.playDispatchHorn();
+        // Horn is emitted from the polled input edge in the frame loop so
+        // keyboard, touch and automated test overrides share one source.
       },
       onExitDriving: () => {
         this.exitDrivingMode();
@@ -837,7 +857,8 @@ class KombiEmpireApp {
       },
       onToggleEngine: () => {
         this.drivingSession?.toggleEngine();
-        this.audio.playClick();
+        if (this.drivingSession?.physics.engineRunning) this.audio.playEngineStart();
+        else this.audio.playEngineStop();
       },
       onSelectMission: (missionId) => {
         if (this.drivingSession?.selectMission(missionId)) {
@@ -1657,6 +1678,10 @@ class KombiEmpireApp {
       getTelemetryConsent: () => this.telemetry.isConsentGranted(),
       setTelemetryConsent: (granted) => this.telemetry.setConsent(granted),
       getDiagnosticBundle: () => this.buildDiagnosticBundle(),
+      getAudioMix: () => this.audio.getMixSettings(),
+      setAudioMix: (patch) => this.audio.updateMixSettings(patch),
+      getAudioDiagnostics: () => this.audio.getDiagnostics(),
+      emitAudioCue: (event) => this.audio.emit(event),
     };
   }
 
@@ -1706,6 +1731,92 @@ class KombiEmpireApp {
     this.hud.showToast('Downloaded anonymized diagnostic JSON snapshot.');
   }
 
+  /**
+   * KE-SOUND1 presentation adapter: translate live simulation/world/camera state
+   * into audio-only data. Never mutates simulation state.
+   */
+  private buildAudioFrame(
+    snapshot: SimulationSnapshot,
+    input: DrivingControlInput
+  ): AudioFrameState {
+    const session = this.drivingSession!;
+    const physics = session.physics;
+    const clamp = (v: number, lo = 0, hi = 1): number => Math.max(lo, Math.min(hi, v));
+    const perspective =
+      this.drivingScene &&
+      (this.drivingScene.cameraMode === 'cockpit' || this.drivingScene.cameraMode === 'hood')
+        ? 'interior'
+        : 'exterior';
+
+    let nearestRankDistance = Number.POSITIVE_INFINITY;
+    for (const poi of HARARE_OPEN_WORLD.pois) {
+      if (poi.kind !== 'rank_bay' && poi.kind !== 'bus_stop') continue;
+      const distance = Math.hypot(physics.x - poi.x, physics.z - poi.z);
+      if (distance < nearestRankDistance) nearestRankDistance = distance;
+    }
+    const rankProximity = Number.isFinite(nearestRankDistance)
+      ? clamp(1 - nearestRankDistance / 170)
+      : 0;
+    const nearbyPoi = findNearbyHararePoi(physics.x, physics.z, 150);
+    const waitingPassengers =
+      snapshot.rank?.bays?.reduce((sum, bay) => sum + bay.waitingPassengers, 0) ?? 0;
+
+    let surfaceClass: AudioSurfaceClass = 'asphalt';
+    if (!physics.onRoad) surfaceClass = 'offroad';
+    else if (physics.surfaceFriction < 0.55) surfaceClass = 'rough';
+    else if (physics.surfaceFriction < 0.78) surfaceClass = 'gravel';
+
+    const nearbyTraffic: AudioTrafficSample[] = session.traffic.agents
+      .map((car) => ({
+        id: car.id,
+        x: car.x,
+        z: car.z,
+        headingRad: car.headingRad,
+        speedKmh: car.speedMs * 3.6,
+        distanceMeters: Math.hypot(physics.x - car.x, physics.z - car.z),
+      }))
+      .filter((car) => car.distanceMeters <= 110)
+      .sort((a, b) => a.distanceMeters - b.distanceMeters)
+      .slice(0, 12);
+
+    const zone: AudioZoneSample = {
+      districtId: physics.districtId,
+      districtName: physics.districtId,
+      zoneKind:
+        nearbyPoi?.kind === 'rank_bay' ? 'rank' : zoneKindForDistrict(physics.districtId),
+      roadClass: physics.osmHighway,
+      surfaceClass,
+      surfaceFriction: physics.surfaceFriction,
+      onRoad: physics.onRoad,
+      rankProximity,
+      rankWaitingPassengers: waitingPassengers,
+      nearbyPoiKind: nearbyPoi?.kind,
+    };
+
+    return {
+      active: true,
+      // Audio profiles are keyed by vehicle archetype, not fleet instance id.
+      vehicleId: (session.getVehicle().archetypeId as AudioVehicleId) ?? 'old_hiace',
+      engineRunning: physics.engineRunning,
+      rpm: physics.rpm,
+      throttle: clamp(input.throttle),
+      speedKmh: physics.speedKmh,
+      gear: physics.gear,
+      braking: physics.braking,
+      handbrakeEngaged: physics.handbrakeEngaged,
+      reversing: physics.reversing,
+      perspective,
+      isRaining: Boolean(snapshot.zimbabweChaos?.season?.rainyWeather),
+      minuteOfDay: snapshot.clock.minuteOfDay,
+      position: { x: physics.x, z: physics.z, headingRad: physics.headingRad },
+      passengersOnBoard:
+        snapshot.fleet.find((vehicle) => vehicle.id === session.vehicleId)?.passengersOnBoard ?? 0,
+      chassisBounceVel: physics.chassisBounceVel,
+      zone,
+      nearbyTraffic,
+    };
+  }
+
   private enterDrivingMode(vehicleId?: string): boolean {
     const assets = this.threeScene.getAssets();
     if (!assets) return false;
@@ -1742,15 +1853,14 @@ class KombiEmpireApp {
     this.hud.setHidden(true);
     this.drivingHud.setVisible(true);
     this.drivingInput.setActive(true);
-    this.audio.playEngineStart();
+    this.audio.enterDrivingMode(targetVehicle.archetypeId as AudioVehicleId);
     this.telemetry.recordEvent('mode_switched', { mode: 'driving', vehicleId: targetVehicle.id });
     return true;
   }
 
   private exitDrivingMode(): void {
     if (!this.drivingSession) return;
-    this.audio.stopDrivingEngine();
-    this.audio.stopRainAmbience();
+    this.audio.exitDrivingMode();
     this.drivingSession.dispose();
     this.drivingSession = null;
     this.drivingScene?.releaseStreamedChunks();
@@ -1768,8 +1878,18 @@ class KombiEmpireApp {
     if (!this.drivingSession) {
       return { ok: false, message: 'Not in driving mode.' };
     }
+    const promptKind = this.drivingSession.getNearbyPrompt()?.kind ?? null;
     const res = this.drivingSession.executeNearbyInteraction();
-    if (res.ok) this.audio.playCoin();
+    if (res.ok) {
+      switch (promptKind) {
+        case 'board_passengers': this.audio.emit({ id: 'passenger_board' }); break;
+        case 'alight_passengers': this.audio.emit({ id: 'passenger_alight' }); break;
+        case 'refuel': this.audio.emit({ id: 'refuel' }); break;
+        case 'repair': this.audio.emit({ id: 'repair' }); break;
+        case 'checkpoint': this.audio.emit({ id: 'checkpoint' }); break;
+        default: this.audio.playCoin(); break;
+      }
+    }
     return res;
   }
 
@@ -1833,16 +1953,14 @@ class KombiEmpireApp {
         : polled;
       this.drivingSession.step(mergedInput, dtSeconds);
       const pulses = this.drivingSession.lastAudioPulses;
-      if (pulses.gearChanged) this.audio.playGearShift();
-      if (pulses.potholeHit) this.audio.playPotholeThump();
-      if (pulses.collisionHit) this.audio.playCollisionImpact();
-      if (pulses.wrongWayAlert) this.audio.playWrongWayBeep();
-      this.audio.updateDrivingEngine(
-        this.drivingSession.physics.rpm,
-        mergedInput.throttle,
-        this.drivingSession.physics.engineRunning
-      );
-      this.audio.updateRainAmbience(Boolean(snapshot.zimbabweChaos?.season?.rainyWeather));
+      if (pulses.gearChanged) this.audio.emit({ id: 'gear_shift' });
+      if (pulses.potholeHit) this.audio.emit({ id: 'pothole_hit' });
+      if (pulses.collisionHit) this.audio.emit({ id: 'collision_impact' });
+      if (pulses.wrongWayAlert) this.audio.emit({ id: 'wrong_way' });
+      if (pulses.checkpointReached) this.audio.emit({ id: 'checkpoint' });
+      if (mergedInput.horn && !this.lastHornInput) this.audio.emit({ id: 'horn', intensity: 1 });
+      this.lastHornInput = mergedInput.horn;
+      this.audio.update(this.buildAudioFrame(snapshot, mergedInput), dtSeconds);
       this.drivingScene.setAspect(window.innerWidth, window.innerHeight);
       this.drivingScene.update(this.drivingSession, snapshot, dtSeconds);
       drivingUpdateMs = performance.now() - drvStart;

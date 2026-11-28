@@ -3,6 +3,27 @@
 All notable changes to **Kombi Empire** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased] — `KE-SOUND1`: Simulation-Driven Harare Soundscape (Local Only · Not Deployed)
+
+### Added & Implemented
+- Added a presentation-only `AudioDirector` facade (`src/game/audio/audioDirector.ts`, `audioTypes.ts`, `audioProfiles.ts`) that translates live simulation, driving physics, rank/POI, civilian traffic, weather and camera state into engine, road, traffic, crowd/environment and weather layers with anti-repeat cue routing. No authoritative simulation state, cash ledger, passenger conservation logic or Save V12 schema was changed.
+- Extended `HarareAudioEngine` (`src/game/audio/harareAudio.ts`) with six buses (`master`, `engine`, `traffic`, `crowdEnvironment`, `effects`, `voice`), gesture unlock, optional stereo panning, bounded active voices (`28`), asset-loop replacement, diagnostics and deterministic cleanup; procedural layers remain the fallback for every curated asset.
+- Added five vehicle archetype profiles with distinct H100/H200/Quantum engine character and six Harare zone profiles mapped across all 16 districts. Fixed a real integration bug where the engine profile had been selected by fleet instance ID instead of `archetypeId` (`src/main.ts:1796-1799`).
+- Replaced the three legacy Saves sliders with six labelled, keyboard-accessible mix controls plus mute and `Restore default mix` (`src/game/ui/hud.ts:3062-3073`). Settings persist in device-level `kombi_empire_audio_settings_v2` with RC5 key migration and rollback coherence (`src/game/audio/audioSettings.ts:11-127`); campaign saves are untouched.
+- Catalogued and hashed the complete local Sonniss GDC 2026 source bundle (`347/347` WAVs, `8,024,641,900` source bytes, XLSX `1:1` reconciliation) and processed `13` licensed, traceable candidates to `48 kHz / 16-bit` (`18,912,572` bytes) as optional enhancements. No raw bundle redistribution, alternate library, AI voice, fake accent or foreign-language walla was shipped.
+- Documented Shona/English code-switching scripts, consent requirements and the exact prohibition on synthetic voices in `docs/reports/KE-SOUND1_RECORDING_SPECIFICATION.md`. The `voice` bus exists, but `voiceAssetsEnabled = false` and no voice asset is active.
+
+### Tested Locally
+- `npm run typecheck` exit `0`; focused audio Vitest `15/15` including the `sfxVolume` patch-alias regression. Pre-remediation full Vitest passed `189 / 1 skipped`; post-remediation full rerun was environment-limited by host CPU saturation (`100%` across five samples) and is recorded as `NOT TESTED` as a clean gate, not hidden or asserted away.
+- `npm run build` exit `0`; manifest `0.9.0-rc.5 @ c9d1811`, client SHA-256 `f304832a3682…`, backend SHA-256 `1390eb8b20f2…`, `461` files.
+- `npx playwright test tests/browser/ke_sound1_audio_demos.spec.ts`: `24 passed (5.1m)` across Chromium, Firefox and mobile-viewport Chrome for demos A–H (vehicle identities, engine/road, zones, traffic pass-by, cockpit/exterior, rain, gameplay cues, mix/persistence/mobile).
+- Focused regression subset passed all Chromium cases with Management Mode `97/114` desktop and `95/96` mobile steady draw calls; five long-running Firefox/mobile legacy cases timed out and are recorded honestly as `NOT TESTED`, not hidden or asserted away. Full `npm run test:browser` remains not green as a single harness because legacy specs open the game at `/` while the current landing page occupies `/` (`/play/` is the game route).
+
+### Safeguards & Honest Status
+- **Verified:** `PASS` from the independent read-only `technical-qa-verifier` re-review after both CONDITIONAL findings were closed (`sfxVolume` alias normalisation and ADR lifecycle wording). Model separation was unavailable (same Big Pickle model), and full-suite/browser items remain `NOT TESTED`. Evidence: `docs/reports/KE-SOUND1_VERIFICATION_REPORT.md`.
+- **Human Validated:** `PENDING` — no human listening pass, no loop-seam/spectral review and no uncoached Product Owner playtest. All 13 curated assets remain `PENDING — technical candidate only`.
+- **Deployed:** `NO`. RC5 remains live and untouched; deployment was not authorized and no server, Nginx, PostgreSQL or DNS change was made. Details: `docs/reports/KE-SOUND1_AUDIO_PRODUCTION_AND_IMPLEMENTATION_REPORT.md`.
+
 ## [0.9.0-rc.5] — `KE-PLAY1`: Driving HUD Button Layout Hotfix
 
 ### Fixed (Live RC4 Regression)

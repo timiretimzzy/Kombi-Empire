@@ -148,3 +148,32 @@ Every runtime dependency, dev dependency, 3D model (31 `.glb` assets + editable 
 | `public/assets/models/buildings/bldg_harare_arcaded_shops.glb` | `assets/source/blender/buildings/bldg_harare_arcaded_shops.blend` | Harare Commercial Architecture | 235.9 KB / 3,200 tris | CBD, Mbare, Highfield, Chitungwiza colonnade verandah shopfronts | Passed (`qa_architecture_and_commuters.png`, `04_driving_cbd_day_chase.png`) |
 | `public/assets/models/buildings/bldg_highveld_compound.glb` | `assets/source/blender/buildings/bldg_highveld_compound.blend` | Zimbabwean Residential Compound | 110.9 KB / 1,420 tris | Highfield, Glen View, Budiriro, Borrowdale, Chitungwiza precast durawall compounds | Passed (`qa_architecture_and_commuters.png`, `09_driving_high_density_glenview.png`) |
 | `public/assets/models/characters/char_commuter_rigged.glb` | `assets/source/blender/characters/char_commuter_rigged.blend` | Upgraded Rigged Commuter | 112.3 KB / 2,972 tris | Management Mode animated pedestrians + Driving Mode rank/bus-stop commuter groups | Passed (`qa_architecture_and_commuters.png`) |
+
+## KE-SOUND1 — Curated Game Audio (Licensed Source Subset, Locally Processed)
+
+**No new runtime or dev dependency was added.** Audio uses browser-native Web Audio. The only approved source library is `C:\Users\TIMIRE\Downloads\Sonniss.com-GDC2026-GameAudioBundle`, which stays outside Git. Licence: `Sonniss GDC 2026 License PDF p.1–2`; `Readme.txt:25` — royalty-free commercial game use and modification without attribution. Restrictions: no standalone raw sale/redistribution, no AI training/style development, no sublicensing, no authorship claim over original recordings. Full 347-row source census: `docs/reports/KE-SOUND1_AUDIO_INVENTORY.csv`; exact source/output SHA-256 and processing record: `docs/reports/KE-SOUND1_PROCESSED_ASSET_PROVENANCE.csv`.
+
+All `13` rows below are **technical candidates only**. Audition status is `PENDING — technical candidate only; no human audition performed`. They are optional enhancements; procedural Web Audio layers remain the fallback.
+
+| Production ID | Runtime file | Inventory ID / contributor / library | Output format | Loop | Intended use | Audition |
+| --- | --- | --- | --- | --- | --- | --- |
+| `bed/cabin_city_drive` | `public/audio/beds/cabin_city_drive_loop.wav` | `SON-0218` / InMotionAudio / Car Interior Driving Ambience | 48 kHz / 16-bit / stereo / 12.000 s | yes | Generic in-cabin city bed; not an H100/H200/Quantum engine recording | PENDING |
+| `bed/urban_courtyard` | `public/audio/beds/urban_courtyard_loop.wav` | `SON-0189` / Epic Stock Media / Public Spaces - Urban Life Exteriors | 48 kHz / 16-bit / stereo / 14.000 s | yes | Rank/CBD/residential distant activity bed, non-dialogue | PENDING |
+| `bed/industrial_street` | `public/audio/beds/industrial_street_loop.wav` | `SON-0188` / Epic Stock Media / Public Spaces - Urban Life Exteriors | 48 kHz / 16-bit / stereo / 12.000 s | yes | Southerton industrial street bed | PENDING |
+| `bed/rain_exterior` | `public/audio/beds/rain_exterior_loop.wav` | `SON-0326` / The Noisery / City Rain | 48 kHz / 16-bit / stereo / 16.000 s | yes | Exterior seasonal rain with distant traffic | PENDING |
+| `bed/rain_interior` | `public/audio/beds/rain_interior_loop.wav` | `SON-0272` / Jake Fielding / Interior Wind Rain and Storms | 48 kHz / 16-bit / stereo / 12.000 s | yes | Interior rain-on-window bed | PENDING |
+| `bed/wind_rattle` | `public/audio/beds/wind_rattle_loop.wav` | `SON-0328` / The Noisery / City Rain | 48 kHz / 16-bit / stereo / 10.000 s | yes | Wind/metal rattle for storms and industrial zones | PENDING |
+| `cue/traffic_passby` | `public/audio/cues/traffic_passby.wav` | `SON-0314` / SoundBits / Pass-By - Trains, Trucks & Cars 2 | 48 kHz / 16-bit / stereo / 7.000 s | no | Civilian multi-car pass-by one-shot | PENDING |
+| `cue/truck_passby` | `public/audio/cues/truck_passby.wav` | `SON-0317` / SoundBits / Pass-By - Trains, Trucks & Cars 2 | 48 kHz / 16-bit / stereo / 4.000 s | no | Heavy goods vehicle pass-by one-shot | PENDING |
+| `cue/car_door` | `public/audio/cues/car_door.wav` | `SON-0303` / SoundBits / Cars - Mad Mustang Mercury | 48 kHz / 16-bit / mono / 2.800 s | no | Boarding/alighting door Foley | PENDING |
+| `cue/pedal_brake` | `public/audio/cues/pedal_brake.wav` | `SON-0304` / SoundBits / Cars - Mad Mustang Mercury | 48 kHz / 16-bit / stereo / 2.100 s | no | Generic pedal/brake Foley, not model-specific | PENDING |
+| `cue/thunder` | `public/audio/cues/thunder.wav` | `SON-0273` / Jake Fielding / Interior Wind Rain and Storms | 48 kHz / 16-bit / stereo / 6.000 s | no | Interior thunder rumble one-shot | PENDING |
+| `cue/dial_click` | `public/audio/cues/dial_click.wav` | `SON-0044` / 344 Audio / Car Foley Vol. 1 | 48 kHz / 16-bit / stereo / 1.500 s | no | Cabin dial/climate interaction accent | PENDING |
+| `cue/switch_click` | `public/audio/cues/switch_click.wav` | `SON-0046` / 344 Audio / Car Foley Vol. 1 | 48 kHz / 16-bit / stereo / 0.500 s | no | Lighting/headlight switch Foley | PENDING |
+
+Additional KE-SOUND1 audio records:
+
+- **First-party procedural layers and profiles:** `src/game/audio/{audioProfiles,harareAudio,audioDirector}.ts` — original presentation-layer synthesis; no third-party asset, no AI voice, no simulation mutation.
+- **Excluded source material:** all `Nigerian Walla` and `South African Walla` rows and every unreviewed row in `KE-SOUND1_AUDIO_INVENTORY.csv` are not shipped.
+- **Voice material:** none recorded or integrated. Draft Shona/English scripts and consent requirements are in `docs/reports/KE-SOUND1_RECORDING_SPECIFICATION.md`. Status: `PENDING`.
+- **LocalSettings:** `kombi_empire_audio_settings_v2` is device-level presentation state outside Save V12; RC5 keys `kombi_empire_audio_muted` and `kombi_empire_audio_mix` are kept coherent for rollback.
