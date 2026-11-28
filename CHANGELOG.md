@@ -3,7 +3,12 @@
 All notable changes to **Kombi Empire** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased] — `KE-SOUND1`: Simulation-Driven Harare Soundscape (Local Only · Not Deployed)
+## [0.9.0-rc.6] — `KE-SOUND1`: Simulation-Driven Harare Soundscape (Release Candidate)
+
+### Release Preparation (2026-11-28)
+- Product Owner explicitly authorized deployment to the existing public beta URLs with the instruction "push to my site and let's test" (session of 2026-11-28). This is written release authorization for this exact `ke-sound1` integration (code commit `212bfe5`).
+- Version promoted from `0.9.0-rc.5` to `0.9.0-rc.6` before the clean release build; RC5 remains intact as the immediate rollback release at `/opt/kombi-empire/releases/0.9.0-rc.5/`.
+- Build target is `VITE_BASE_PATH=/kombi-empire/ npm run build` so all bundled HTML/asset URLs stay under the live `/kombi-empire/` subpath; no server, Nginx, PostgreSQL, DNS, dependency or Save V12 schema change is included.
 
 ### Added & Implemented
 - Added a presentation-only `AudioDirector` facade (`src/game/audio/audioDirector.ts`, `audioTypes.ts`, `audioProfiles.ts`) that translates live simulation, driving physics, rank/POI, civilian traffic, weather and camera state into engine, road, traffic, crowd/environment and weather layers with anti-repeat cue routing. No authoritative simulation state, cash ledger, passenger conservation logic or Save V12 schema was changed.
@@ -22,7 +27,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Safeguards & Honest Status
 - **Verified:** `PASS` from the independent read-only `technical-qa-verifier` re-review after both CONDITIONAL findings were closed (`sfxVolume` alias normalisation and ADR lifecycle wording). Model separation was unavailable (same Big Pickle model), and full-suite/browser items remain `NOT TESTED`. Evidence: `docs/reports/KE-SOUND1_VERIFICATION_REPORT.md`.
 - **Human Validated:** `PENDING` — no human listening pass, no loop-seam/spectral review and no uncoached Product Owner playtest. All 13 curated assets remain `PENDING — technical candidate only`.
-- **Deployed:** `NO`. RC5 remains live and untouched; deployment was not authorized and no server, Nginx, PostgreSQL or DNS change was made. Details: `docs/reports/KE-SOUND1_AUDIO_PRODUCTION_AND_IMPLEMENTATION_REPORT.md`.
+- **Deployed:** `PENDING CUTOVER` at release-cut time. RC5 remains live and untouched; the Product Owner has now authorized cutover and the `release-auditor` gate plus upload/verification evidence are recorded in `docs/reports/KE-SOUND1_DEPLOYMENT_REPORT.md`. Pre-cutover milestone detail: `docs/reports/KE-SOUND1_AUDIO_PRODUCTION_AND_IMPLEMENTATION_REPORT.md`.
 
 ## [0.9.0-rc.5] — `KE-PLAY1`: Driving HUD Button Layout Hotfix
 
