@@ -20,7 +20,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Tested Locally
 - `npm run typecheck` exit `0`; focused audio Vitest `15/15` including the `sfxVolume` patch-alias regression. Pre-remediation full Vitest passed `189 / 1 skipped`; post-remediation full rerun was environment-limited by host CPU saturation (`100%` across five samples) and is recorded as `NOT TESTED` as a clean gate, not hidden or asserted away.
-- `npm run build` exit `0`; manifest `0.9.0-rc.5 @ c9d1811`, client SHA-256 `f304832a3682…`, backend SHA-256 `1390eb8b20f2…`, `461` files.
+- `VITE_BASE_PATH=/kombi-empire/ npm run build` exit `0`; clean release manifest `0.9.0-rc.6 @ 3c32ee5` (`git.dirty:false`), client SHA-256 `42094779abc0…`, backend SHA-256 `1390eb8b20f2…`, `461` files / `57,504,396` bytes; both HTML entrypoints reference `/kombi-empire/assets/`.
 - `npx playwright test tests/browser/ke_sound1_audio_demos.spec.ts`: `24 passed (5.1m)` across Chromium, Firefox and mobile-viewport Chrome for demos A–H (vehicle identities, engine/road, zones, traffic pass-by, cockpit/exterior, rain, gameplay cues, mix/persistence/mobile).
 - Focused regression subset passed all Chromium cases with Management Mode `97/114` desktop and `95/96` mobile steady draw calls; five long-running Firefox/mobile legacy cases timed out and are recorded honestly as `NOT TESTED`, not hidden or asserted away. Full `npm run test:browser` remains not green as a single harness because legacy specs open the game at `/` while the current landing page occupies `/` (`/play/` is the game route).
 
