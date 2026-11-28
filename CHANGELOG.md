@@ -3,6 +3,15 @@
 All notable changes to **Kombi Empire** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.9.0-rc.4] — `KE-PLAY1`: Authorized Public Beta Release Candidate
+
+### Release Preparation (Clean Build from Verified Integration)
+- Product Owner explicitly authorized deployment of the completed KE-PLAY1 build to the existing public beta URLs; `G10 Human Validation` remains `PENDING` because real tester sessions are the purpose of the release.
+- Reconstructed Git state: latest complete integration is `a49abf3` (`fix(KE-PLAY1): complete first-shift journey and Harare world consistency`), which supersedes the historical `84c66bb` reference and contains all four lanes plus later integration fixes.
+- Audited local and external worktrees: Codex Lane D `24c6a33` is an older pre-integration snapshot; the uncommitted Gemini Lane B `vehiclePhysics.ts`/`navigationGuidance.ts` files are a superseded experimental variant whose verified equivalents (including off-route reroute handling in `drivingSession.ts` and assisted driving settings) are present in `a49abf3`. No useful approved work is stranded.
+- Removed the stale nested `.worktrees/lane-b` worktree; its branch commit `102daa0` remains in history as an ancestor of `a49abf3`, and the main working tree is clean before the release build.
+- Bumped package version from `0.9.0-rc.3` to `0.9.0-rc.4`; RC3 is preserved as the rollback release.
+
 ## [Unreleased] — `KE-OPS1`: Kombi Empire Multi-Agent Engineering Operating System (`v0.9.0-rc.3` Baseline Preserved)
 
 ### Process & Governance Infrastructure (Zero Application Source Code Changes · Not Deployed)
@@ -31,7 +40,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Safeguards & Honest Status
 - **Human Validated:** `PENDING` — [KE-PLAY1_HUMAN_VALIDATION_REPORT.md](docs/reports/KE-PLAY1_HUMAN_VALIDATION_REPORT.md) requires `4/5` unaided first-time testers; `0/5` evidenced so far. Feedback items are `FIXED — AWAITING HUMAN RETEST`, not closed.
-- **Deployed:** `NO` — no live cutover, no RC tag, no Product Owner authorization, and no release-auditor gate. `G4` audio remains N/A (`KE-SOUND1` suspended); `G11` deployment remains blocked.
+- **Deployed:** `NO` at the time this KE-PLAY1 report was written — no live cutover, no RC tag, no Product Owner authorization, and no release-auditor gate. This status is historical and is superseded by the `0.9.0-rc.4` section above and the final deployment report. `G4` audio remains N/A (`KE-SOUND1` suspended).
 - Final consistency report: `docs/reports/KE-PLAY1_GAMEPLAY_USABILITY_AND_WORLD_CONSISTENCY_REPORT.md`.
 
 ## [0.9.0-rc.3] — `KE-WEB1`: Public Landing Page Rewrite, Build Identity Reconciliation & `/play/` Route Hardening
