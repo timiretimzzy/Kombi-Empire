@@ -121,3 +121,7 @@ Generated screenshots and perf JSON from these browser runs were restored to the
 1. Record the final independent verification `PASS` in `docs/reports/KE-SOUND1_VERIFICATION_REPORT.md` (done) and preserve all `NOT TESTED` limitations.
 2. Human listening and uncoached driving review using `KE-SOUND1_RECORDING_SPECIFICATION.md` and demos A–H; record honest `PASS`/`FAIL` per cue family.
 3. Only after human acceptance, request Product Owner deployment authorization and a separate `release-auditor` gate. Commit locally on `ke-sound1`; do not push or deploy as part of this milestone.
+
+## 8. Post-milestone deployment update (2026-11-28) — supersedes Section 5 G11 and Section 6 `Deployed`
+
+This report records the state at milestone acceptance (`G11 NO DEPLOY`, `Deployed NO`). The Product Owner subsequently authorized live cutover with the instruction "push to my site and let's test". A separate `release-auditor` gate returned `PASS` / `RELEASE AUTHORIZED: YES` / `PROCEED WITH CUTOVER: YES` (plus a re-audit after a Windows CRLF manifest correction), and `v0.9.0-rc.6` was deployed to `https://timire.co.zw/kombi-empire/` at `2026-11-28T10:14:43Z` with RC5 preserved for rollback. The authoritative deployment evidence is `docs/reports/KE-SOUND1_DEPLOYMENT_REPORT.md`. `G10 Human Validation` remains `PENDING`.
