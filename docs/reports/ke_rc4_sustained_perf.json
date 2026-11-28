@@ -1,0 +1,234 @@
+{
+  "chromium": {
+    "project": "chromium",
+    "browserName": "chromium",
+    "capturedAtIso": "2026-11-28T02:51:00.508Z",
+    "initialHeapMb": 64.69,
+    "balancedCbd60s": {
+      "durationSec": 60.01,
+      "frames": 3260,
+      "avgFps": 54.5,
+      "onePercentLowFps": 20.2,
+      "avgFrameMs": 18.36,
+      "p95FrameMs": 33.2,
+      "p99FrameMs": 49.5,
+      "maxFrameMs": 150,
+      "avgDrawCalls": 92,
+      "maxDrawCalls": 96,
+      "avgTriangles": 224124,
+      "geometries": 191,
+      "textures": 68,
+      "jsHeapUsedMb": 101.84,
+      "instancedBuildings": 40,
+      "instancedProps": 10
+    },
+    "lowCbd60s": {
+      "durationSec": 60.03,
+      "frames": 3197,
+      "avgFps": 53.4,
+      "onePercentLowFps": 20,
+      "avgFrameMs": 18.72,
+      "p95FrameMs": 32.5,
+      "p99FrameMs": 49.9,
+      "maxFrameMs": 1331.3,
+      "avgDrawCalls": 77,
+      "maxDrawCalls": 78,
+      "avgTriangles": 98215,
+      "geometries": 191,
+      "textures": 68,
+      "jsHeapUsedMb": 76.07,
+      "instancedBuildings": 10,
+      "instancedProps": 9
+    },
+    "soakCycles": [
+      {
+        "cycle": 1,
+        "district": "cbd",
+        "drivingHeapMb": 77.29,
+        "postExitHeapMb": 81.1,
+        "drivingGeos": 191,
+        "postExitGeos": 167,
+        "postExitTex": 68,
+        "postExitActiveChunks": 0
+      },
+      {
+        "cycle": 2,
+        "district": "mbare",
+        "drivingHeapMb": 77.91,
+        "postExitHeapMb": 82.28,
+        "drivingGeos": 205,
+        "postExitGeos": 180,
+        "postExitTex": 68,
+        "postExitActiveChunks": 0
+      },
+      {
+        "cycle": 3,
+        "district": "glen_view",
+        "drivingHeapMb": 92.23,
+        "postExitHeapMb": 96.01,
+        "drivingGeos": 213,
+        "postExitGeos": 184,
+        "postExitTex": 69,
+        "postExitActiveChunks": 0
+      },
+      {
+        "cycle": 4,
+        "district": "borrowdale",
+        "drivingHeapMb": 92.48,
+        "postExitHeapMb": 96.15,
+        "drivingGeos": 204,
+        "postExitGeos": 184,
+        "postExitTex": 69,
+        "postExitActiveChunks": 0
+      },
+      {
+        "cycle": 5,
+        "district": "chitungwiza",
+        "drivingHeapMb": 119.91,
+        "postExitHeapMb": 123.99,
+        "drivingGeos": 201,
+        "postExitGeos": 184,
+        "postExitTex": 69,
+        "postExitActiveChunks": 0
+      },
+      {
+        "cycle": 6,
+        "district": "avondale",
+        "drivingHeapMb": 118.89,
+        "postExitHeapMb": 122.95,
+        "drivingGeos": 206,
+        "postExitGeos": 188,
+        "postExitTex": 70,
+        "postExitActiveChunks": 0
+      }
+    ]
+  },
+  "firefox": {
+    "project": "firefox",
+    "browserName": "firefox",
+    "capturedAtIso": "2026-11-28T02:54:03.489Z",
+    "initialHeapMb": null,
+    "balancedCbd60s": {
+      "durationSec": 60.05,
+      "frames": 1553,
+      "avgFps": 26,
+      "onePercentLowFps": 11,
+      "avgFrameMs": 38.44,
+      "p95FrameMs": 64.78,
+      "p99FrameMs": 90.66,
+      "maxFrameMs": 808.7,
+      "avgDrawCalls": 94,
+      "maxDrawCalls": 96,
+      "avgTriangles": 225396,
+      "geometries": 191,
+      "textures": 68,
+      "jsHeapUsedMb": null,
+      "instancedBuildings": 40,
+      "instancedProps": 10
+    },
+    "lowCbd60s": {
+      "durationSec": 60.06,
+      "frames": 1758,
+      "avgFps": 29.4,
+      "onePercentLowFps": 12.3,
+      "avgFrameMs": 33.97,
+      "p95FrameMs": 66.66,
+      "p99FrameMs": 81.08,
+      "maxFrameMs": 266.64,
+      "avgDrawCalls": 78,
+      "maxDrawCalls": 78,
+      "avgTriangles": 98572,
+      "geometries": 191,
+      "textures": 68,
+      "jsHeapUsedMb": null,
+      "instancedBuildings": 10,
+      "instancedProps": 9
+    },
+    "soakCycles": [
+      {
+        "cycle": 1,
+        "district": "cbd",
+        "drivingHeapMb": null,
+        "postExitHeapMb": null,
+        "drivingGeos": 191,
+        "postExitGeos": 167,
+        "postExitTex": 68,
+        "postExitActiveChunks": 0
+      },
+      {
+        "cycle": 2,
+        "district": "mbare",
+        "drivingHeapMb": null,
+        "postExitHeapMb": null,
+        "drivingGeos": 205,
+        "postExitGeos": 180,
+        "postExitTex": 68,
+        "postExitActiveChunks": 0
+      }
+    ]
+  },
+  "mobile-viewport-chrome": {
+    "project": "mobile-viewport-chrome",
+    "browserName": "chromium",
+    "capturedAtIso": "2026-11-28T02:58:53.318Z",
+    "initialHeapMb": 55.8,
+    "balancedCbd60s": {
+      "durationSec": 20.02,
+      "frames": 1105,
+      "avgFps": 55.6,
+      "onePercentLowFps": 29,
+      "avgFrameMs": 17.98,
+      "p95FrameMs": 33,
+      "p99FrameMs": 34.5,
+      "maxFrameMs": 66.7,
+      "avgDrawCalls": 74,
+      "maxDrawCalls": 74,
+      "avgTriangles": 177676,
+      "geometries": 166,
+      "textures": 64,
+      "jsHeapUsedMb": 101.4,
+      "instancedBuildings": 29,
+      "instancedProps": 10
+    },
+    "lowCbd60s": {
+      "durationSec": 20.01,
+      "frames": 1145,
+      "avgFps": 57.7,
+      "onePercentLowFps": 29.7,
+      "avgFrameMs": 17.34,
+      "p95FrameMs": 18.3,
+      "p99FrameMs": 33.7,
+      "maxFrameMs": 216.7,
+      "avgDrawCalls": 64,
+      "maxDrawCalls": 66,
+      "avgTriangles": 83489,
+      "geometries": 166,
+      "textures": 64,
+      "jsHeapUsedMb": 99.83,
+      "instancedBuildings": 8,
+      "instancedProps": 9
+    },
+    "soakCycles": [
+      {
+        "cycle": 1,
+        "district": "cbd",
+        "drivingHeapMb": 110.51,
+        "postExitHeapMb": 90.43,
+        "drivingGeos": 166,
+        "postExitGeos": 152,
+        "postExitTex": 66,
+        "postExitActiveChunks": 0
+      },
+      {
+        "cycle": 2,
+        "district": "mbare",
+        "drivingHeapMb": 117.69,
+        "postExitHeapMb": 98.14,
+        "drivingGeos": 181,
+        "postExitGeos": 165,
+        "postExitTex": 66,
+        "postExitActiveChunks": 0
+      }
+    ]
+  }
+}
