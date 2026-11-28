@@ -3,6 +3,12 @@
 All notable changes to **Kombi Empire** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.9.0-rc.5] — `KE-PLAY1`: Driving HUD Button Layout Hotfix
+
+### Fixed (Live RC4 Regression)
+- Restored `.drv-top-actions` wrapping and made `.drv-btn` size to its label with centred, non-shrinking text. RC4 had changed the top action row to `flex-wrap: nowrap`, compressing buttons such as MAP, Camera, Lights, Recover, Map Mode and Assist below their text width and visibly misaligning labels.
+- RC4 remains preserved as the immediate rollback release; no simulation, save, backend, asset, or dependency changes are included in this hotfix. `G10 Human Validation` remains `PENDING`.
+
 ## [0.9.0-rc.4] — `KE-PLAY1`: Authorized Public Beta Release Candidate
 
 ### Release Preparation (Clean Build from Verified Integration)

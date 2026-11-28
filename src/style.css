@@ -4102,12 +4102,15 @@ body,
   pointer-events: auto;
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 8px;
-  flex-wrap: nowrap;
+  row-gap: 6px;
+  flex-wrap: wrap;
   min-width: 0;
   flex: 0 1 auto;
 }
 .drv-money-chip {
+  flex: 0 0 auto;
   background: rgba(24, 30, 36, 0.88);
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 8px;
@@ -4130,6 +4133,11 @@ body,
 }
 
 .drv-btn {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
   min-height: 44px;
   min-width: 44px;
   background: rgba(24, 30, 36, 0.9);
