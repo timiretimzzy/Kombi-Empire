@@ -4145,6 +4145,10 @@ export class SimulationEngine {
     speedKmh: number;
     speedLimitKmh: number;
     checkpointName: string;
+    /** First observation: no speeding fine, but compliance documents are still checked. */
+    speedWarningOnly?: boolean;
+    /** 1-based repeat speeding offence count from the deterministic observer. */
+    speedingOffenceCount?: number;
   }): {
     passed: boolean;
     fineUsd: number;
@@ -4170,6 +4174,9 @@ export class SimulationEngine {
 
     const isCompliant = summary.violations.length === 0;
     const speeding = params.speedKmh > params.speedLimitKmh + 12;
+    // Direct callers (and future lanes) default to the first-observation caution;
+    // a citation must be explicitly requested with a repeat offence count.
+    const warningOnly = params.speedWarningOnly ?? true;
     if (!speeding && isCompliant) {
       if (!this.drivingStats.mastery) {
         this.drivingStats.mastery = createInitialDrivingMasteryState();
@@ -4187,7 +4194,22 @@ export class SimulationEngine {
       return { passed: true, fineUsd: 0, reputationDelta: repGain, message: msg };
     }
 
-    const fineUsd = roundCurrency((speeding ? 35 : 0) + (!isCompliant ? 45 : 0));
+    // KE-LIFE1: a first speeding observation is a caution, never an automatic
+    // fine. Compliance papers are still checked. Repeat offences escalate
+    // deterministically through the single existing cash-change path.
+    if (speeding && warningOnly && isCompliant) {
+      const msg = `${params.checkpointName}: ZRP caution — slow to ${Math.round(params.speedLimitKmh)} km/h; the next observed offence carries a fine.`;
+      this.pushNotification('operations', msg);
+      return { passed: true, fineUsd: 0, reputationDelta: 0, message: msg };
+    }
+
+    const offenceIndex = Math.max(1, Math.floor(params.speedingOffenceCount ?? 1));
+    const speedFineSchedule = [35, 55, 85] as const;
+    const speedFineUsd = speeding && !warningOnly
+      ? speedFineSchedule[Math.min(offenceIndex - 1, speedFineSchedule.length - 1)]
+      : 0;
+    const complianceFineUsd = isCompliant ? 0 : 45;
+    const fineUsd = roundCurrency(speedFineUsd + complianceFineUsd);
     if (fineUsd > 0) {
       this.applyCashChange(
         'compliance',
@@ -4201,15 +4223,18 @@ export class SimulationEngine {
         'compliance_violation'
       );
     }
+    const offenceNote = speeding && !warningOnly ? `, offence ${offenceIndex}` : '';
     const reason = [
-      speeding ? `speeding (${Math.round(params.speedKmh)} in ${params.speedLimitKmh} zone)` : '',
+      speeding && !warningOnly
+        ? `speeding (${Math.round(params.speedKmh)} in ${params.speedLimitKmh} zone${offenceNote})`
+        : '',
       !isCompliant ? 'expired/defective VID/ZINARA compliance' : '',
     ]
       .filter(Boolean)
       .join(' & ');
     const msg = `${params.checkpointName}: Fined US$${fineUsd} for ${reason}.`;
     this.pushNotification('event', msg);
-    return { passed: false, fineUsd, reputationDelta: -1.5, message: msg };
+    return { passed: false, fineUsd, reputationDelta: fineUsd > 0 ? -1.5 : 0, message: msg };
   }
 
   public completeDrivingContract(params: {

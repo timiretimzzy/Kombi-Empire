@@ -21,6 +21,14 @@ import {
 } from './navigationGuidance';
 import { HarareOpenWorldTrafficAI } from './openWorldTraffic';
 import {
+  createInitialSpeedEnforcementState,
+  observeSpeedEnforcement,
+  type SpeedEnforcementDecision,
+  type SpeedEnforcementSource,
+  type SpeedEnforcementState,
+} from './speedEnforcement';
+import type { WorldActivityProfile } from './worldActivityTypes';
+import {
   createInitialDrivingState,
   DEFAULT_DRIVING_ASSIST_SETTINGS,
   recoverVehicleToNearestRoad,
@@ -118,6 +126,15 @@ export interface DrivingAudioPulseEvents {
   checkpointReached: boolean;
 }
 
+/** KE-LIFE1 result of an observed speeding caution/citation. */
+export interface DrivingSpeedObservationResult {
+  kind: 'caution' | 'citation';
+  sourceId: string;
+  offenceCount: number;
+  fineUsd: number;
+  message: string;
+}
+
 export interface DrivingSessionSummary {
   vehicleId: string;
   vehicleName: string;
@@ -135,6 +152,9 @@ export interface DrivingSessionSummary {
   fuelSpentThisSession: number;
   repairSpentThisSession: number;
   finesIncurredThisSession: number;
+  /** KE-LIFE1 deterministic enforcement counters (session-only telemetry). */
+  speedingCautionsThisSession: number;
+  speedingCitationsThisSession: number;
   navTargetName: string;
   navDistanceMeters: number;
   navRoadDistanceMeters: number;
@@ -200,6 +220,8 @@ export interface DrivingBusinessBridge {
     speedKmh: number;
     speedLimitKmh: number;
     checkpointName: string;
+    speedWarningOnly?: boolean;
+    speedingOffenceCount?: number;
   }): {
     passed: boolean;
     fineUsd: number;
@@ -270,6 +292,11 @@ export class HarareDrivingSession {
   private finesIncurredThisSession = 0;
   private lastNotification: string | null = null;
   private checkpointCooldowns = new Map<string, number>();
+  /** KE-LIFE1 enforcement state is session-only; persistent save data is untouched. */
+  private sessionElapsedSeconds = 0;
+  private speedEnforcement = createInitialSpeedEnforcementState();
+  private pendingSpeedAlert = false;
+  private isStepping = false;
   private legTargetMode: 'destination' | 'cbd_rank' = 'destination';
   private lastNavComputePos = { x: NaN, z: NaN };
   private lastNavTargetId = '';
@@ -809,15 +836,135 @@ export class HarareDrivingSession {
     });
   }
 
+  /**
+   * KE-LIFE1: explicit, deterministic observation seam for visible mobile ZRP
+   * patrols. Lane B/F call this only when a patrol is actually present; the
+   * session never fines a speeding player automatically on every frame.
+   */
+  public observeMobilePatrolSpeeding(params: {
+    sourceId?: string;
+    sourceName?: string;
+    activity?: Pick<WorldActivityProfile, 'enforcementPresence'>;
+  } = {}): DrivingSpeedObservationResult | null {
+    const source: SpeedEnforcementSource = {
+      id: params.sourceId ?? `mobile_zrp_${this.physics.districtId}`,
+      name: params.sourceName ?? `ZRP patrol (${this.physics.roadName || 'Harare road'})`,
+      kind: 'mobile_patrol',
+    };
+    const decision = this.observeSpeedEnforcementSource(source, params.activity);
+    return decision ? this.applySpeedEnforcementDecision(decision, source) : null;
+  }
+
+  /** Read-only session enforcement counters for HUD/tests; never serialised. */
+  public getSpeedEnforcementStatus(): Readonly<SpeedEnforcementState> {
+    return { ...this.speedEnforcement };
+  }
+
+  private getEnforcementSpeedKmh(): number {
+    return this.physics.wrongWay
+      ? this.physics.speedLimitKmh + 30
+      : this.physics.speedKmh;
+  }
+
+  private observeSpeedEnforcementSource(
+    source: SpeedEnforcementSource,
+    activity?: Pick<WorldActivityProfile, 'enforcementPresence'>
+  ): SpeedEnforcementDecision | null {
+    return observeSpeedEnforcement({
+      state: this.speedEnforcement,
+      source,
+      speedKmh: this.getEnforcementSpeedKmh(),
+      speedLimitKmh: this.physics.speedLimitKmh,
+      elapsedSeconds: this.sessionElapsedSeconds,
+      activity,
+    });
+  }
+
+  private applySpeedEnforcementDecision(
+    decision: SpeedEnforcementDecision,
+    source: SpeedEnforcementSource
+  ): DrivingSpeedObservationResult {
+    const res = this.bridge.evaluateDrivingZrpCheckpoint({
+      vehicleId: this.vehicleId,
+      speedKmh: this.getEnforcementSpeedKmh(),
+      speedLimitKmh: this.physics.speedLimitKmh,
+      checkpointName: source.name,
+      speedWarningOnly: decision.kind === 'caution',
+      speedingOffenceCount: decision.kind === 'citation' ? decision.offenceCount : 0,
+    });
+    if (res.fineUsd > 0) {
+      this.finesIncurredThisSession += res.fineUsd;
+    }
+    const message = res.fineUsd > 0
+      ? `${decision.message} ${res.message}`
+      : decision.message;
+    this.lastNotification = message;
+    // Existing alert pulse is reused so the current audio director already
+    // signals an alert without touching out-of-lane main.ts/audio files.
+    // KE-SOUND1 remains suspended; no new sound asset or system is introduced.
+    // Observations made during step() must be deferred; observations made by
+    // a caller after step() pulse immediately and must not repeat next frame.
+    // Integration contract: call this after step() (as main.ts consumes pulses)
+    // or from inside step(); calling before step() would be reset with the
+    // other per-frame pulses and is intentionally unsupported.
+    if (this.isStepping) {
+      this.pendingSpeedAlert = true;
+    } else {
+      this.lastAudioPulses.wrongWayAlert = true;
+    }
+    return {
+      kind: decision.kind,
+      sourceId: decision.sourceId,
+      offenceCount: decision.offenceCount,
+      fineUsd: res.fineUsd,
+      message,
+    };
+  }
+
+  private evaluateFixedZrpCheckpoint(poi: HarareWorldPoi): void {
+    const source: SpeedEnforcementSource = {
+      id: poi.id,
+      name: poi.name,
+      kind: 'fixed_zrp',
+    };
+    this.checkpointCooldowns.set(poi.id, 45);
+    this.lastAudioPulses.checkpointReached = true;
+
+    const decision = this.observeSpeedEnforcementSource(source);
+    if (decision) {
+      this.applySpeedEnforcementDecision(decision, source);
+      return;
+    }
+
+    // No new observed offence: still evaluate compliance at the physical post.
+    // `speedWarningOnly` also suppresses duplicate citations when another
+    // enforcement source recently triggered the shared observer cooldown.
+    const res = this.bridge.evaluateDrivingZrpCheckpoint({
+      vehicleId: this.vehicleId,
+      speedKmh: this.getEnforcementSpeedKmh(),
+      speedLimitKmh: this.physics.speedLimitKmh,
+      checkpointName: poi.name,
+      speedWarningOnly: true,
+      speedingOffenceCount: 0,
+    });
+    if (res.fineUsd > 0) {
+      this.finesIncurredThisSession += res.fineUsd;
+    }
+    this.lastNotification = res.message;
+  }
+
   public step(input: DrivingControlInput, dtSeconds: number): void {
     const vehicle = this.getVehicle();
     const dt = Math.max(0.001, Math.min(0.05, dtSeconds));
+    this.isStepping = true;
+    this.sessionElapsedSeconds += dt;
 
     // Reset per-frame audio pulse events
     this.lastAudioPulses.gearChanged = false;
     this.lastAudioPulses.potholeHit = false;
     this.lastAudioPulses.collisionHit = false;
-    this.lastAudioPulses.wrongWayAlert = false;
+    this.lastAudioPulses.wrongWayAlert = this.pendingSpeedAlert;
+    this.pendingSpeedAlert = false;
     this.lastAudioPulses.checkpointReached = false;
 
     for (const [id, cd] of this.checkpointCooldowns.entries()) {
@@ -952,21 +1099,12 @@ export class HarareDrivingSession {
       this.lastNotification = 'Off route — recalculating GPS directions.';
     }
 
-    // Automatic ZRP / VID roadside checkpoint evaluation
+    // KE-LIFE1 ZRP / VID roadside checkpoint evaluation. The physical post
+    // still triggers compliance checks, but speeding fines now flow through
+    // the deterministic caution -> escalation observer.
     const nearby = findNearbyHararePoi(this.physics.x, this.physics.z, 2);
     if (nearby && nearby.kind === 'zrp_checkpoint' && !this.checkpointCooldowns.has(nearby.id)) {
-      this.checkpointCooldowns.set(nearby.id, 45);
-      this.lastAudioPulses.checkpointReached = true;
-      const res = this.bridge.evaluateDrivingZrpCheckpoint({
-        vehicleId: this.vehicleId,
-        speedKmh: this.physics.wrongWay ? this.physics.speedLimitKmh + 30 : this.physics.speedKmh,
-        speedLimitKmh: this.physics.speedLimitKmh,
-        checkpointName: nearby.name,
-      });
-      if (res.fineUsd > 0) {
-        this.finesIncurredThisSession += res.fineUsd;
-      }
-      this.lastNotification = res.message;
+      this.evaluateFixedZrpCheckpoint(nearby);
     }
 
     // Check active driving contract arrival & constraints
@@ -1000,6 +1138,7 @@ export class HarareDrivingSession {
         }
       }
     }
+    this.isStepping = false;
   }
 
   public flushTelemetryToEngine(): void {
@@ -1317,6 +1456,8 @@ export class HarareDrivingSession {
       fuelSpentThisSession: Number(this.fuelSpentThisSession.toFixed(2)),
       repairSpentThisSession: Number(this.repairSpentThisSession.toFixed(2)),
       finesIncurredThisSession: Number(this.finesIncurredThisSession.toFixed(2)),
+      speedingCautionsThisSession: this.speedEnforcement.cautionCount,
+      speedingCitationsThisSession: this.speedEnforcement.citationCount,
       navTargetName: navTarget.name,
       navDistanceMeters: Math.round(Math.hypot(dx, dz)),
       navRoadDistanceMeters:
