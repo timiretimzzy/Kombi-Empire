@@ -328,9 +328,12 @@ body,
   .kpi-cash {
     min-width: 132px;
   }
-  .kpi-value,
-  .kpi-cash .kpi-value {
+  .kpi-value {
     font-size: 18px;
+  }
+  /* KE-VD1 cash remains the primary readable figure at compact desktop widths. */
+  .kpi-cash .kpi-value {
+    font-size: 20px;
   }
   .hud-action-btn {
     padding: 0 10px;
@@ -4103,33 +4106,39 @@ body,
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 8px;
+  gap: 6px;
   row-gap: 6px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   min-width: 0;
-  flex: 0 1 auto;
-}
-.drv-money-chip {
   flex: 0 0 auto;
-  background: rgba(24, 30, 36, 0.88);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 8px;
-  padding: 5px 11px;
+}
+/* KE-LIFE1 road-first signal: the road and enforcement state share one compact column. */
+.drv-nav-signal {
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
-  line-height: 1.15;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
 }
-.drv-money-chip span {
-  font-family: var(--font-mono);
-  font-size: 13px;
-  font-weight: 700;
-  color: #e9a13b;
-}
-.drv-money-chip small {
+.drv-enforcement {
   font-family: var(--font-mono);
   font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1.1;
+  max-width: 96px;
+  text-align: center;
   color: #aab5c0;
+}
+.drv-enforcement.caution { color: #e9a13b; }
+.drv-enforcement.citation { color: #fca5a5; }
+.drv-enforcement.clear { color: #aab5c0; }
+
+.drv-road-action {
+  min-height: 44px;
+  padding: 7px 10px;
+  font-size: 12px;
+  letter-spacing: 0.03em;
 }
 
 .drv-btn {
@@ -4271,23 +4280,23 @@ body,
   margin-top: 4px;
   letter-spacing: 0.04em;
 }
-
-.drv-keyhints {
-  display: flex;
-  gap: 12px;
-  flex-wrap: wrap;
-  justify-content: center;
-  background: rgba(24, 30, 36, 0.78);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 999px;
-  padding: 6px 14px;
-  font-size: 11px;
-  color: #c6cfd8;
-}
-.drv-keyhints b {
-  color: #e9a13b;
+.drv-context-hint {
+  align-self: flex-end;
+  margin-bottom: 10px;
+  margin-right: auto;
+  max-width: min(420px, calc(100vw - 490px));
+  padding: 6px 12px;
+  border-left: 3px solid #e9a13b;
+  border-radius: 4px;
+  background: rgba(24, 30, 36, 0.86);
+  color: #f6f1e6;
   font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-align: left;
 }
+.drv-context-hint.hidden { display: none; }
 
 .drv-cluster {
   pointer-events: auto;
@@ -4484,8 +4493,8 @@ body,
   .driving-hud {
     padding: 10px 10px 12px;
   }
-  .drv-keyhints,
-  .drv-contract-pill {
+  .drv-contract-pill,
+  .drv-context-hint {
     display: none !important;
   }
   .drv-topbar {
@@ -4528,12 +4537,16 @@ body,
   .drv-top-actions {
     width: 100%;
     justify-content: space-between;
-    gap: 5px;
-    flex-wrap: wrap;
+    gap: 4px;
+    flex-wrap: nowrap;
   }
   .drv-btn {
     padding: 6px 8px;
     font-size: 12px;
+  }
+  .drv-road-action {
+    padding: 6px 7px;
+    font-size: 11px;
   }
   .drv-toast {
     font-size: 11px;
@@ -4651,6 +4664,28 @@ body,
   font-size: 17px;
   color: #e9a13b;
   letter-spacing: 0.04em;
+}
+/* Cash and clock move off the road and into the on-demand dispatch drawer. */
+.drv-drawer-status {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin: -4px 0 12px;
+  padding: 6px 9px;
+  border-left: 3px solid #e9a13b;
+  background: rgba(255, 255, 255, 0.05);
+}
+.drv-drawer-status span {
+  font-family: var(--font-mono);
+  font-size: 15px;
+  font-weight: 700;
+  color: #e9a13b;
+}
+.drv-drawer-status small {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: #aab5c0;
 }
 .drv-drawer-section {
   margin-bottom: 14px;
