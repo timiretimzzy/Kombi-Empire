@@ -1,0 +1,44 @@
+{
+  "milestone": "KE-LIFE1",
+  "baselineCommit": "337ed2387e8cab8932504e21f3a3f25f8a89a8a1",
+  "source": "tests/browser/perf_drawcalls.spec.ts @ chromium",
+  "log": "docs/evidence/ke-life1-baseline/logs/playwright_baseline.log",
+  "initialScene": {
+    "steadyDrawCalls": 97,
+    "shadowPassDrawCalls": 140,
+    "lastDrawCalls": 97,
+    "triangles": 202453,
+    "geometries": 90,
+    "textures": 52,
+    "totalVisibleMeshes": 97,
+    "totalShadowCasters": 43
+  },
+  "developedRankL3": {
+    "rankLevel": 3,
+    "operationalStructures": 4,
+    "steadyDrawCalls": 114,
+    "shadowPassDrawCalls": 163,
+    "lastDrawCalls": 114,
+    "triangles": 206185,
+    "geometries": 104,
+    "textures": 60,
+    "totalVisibleMeshes": 111,
+    "totalShadowCasters": 49,
+    "groups": [
+      { "name": "HarareRouteOverlay3D", "visibleMeshes": 7, "shadowCasters": 0 },
+      { "name": "HarareGround3D", "visibleMeshes": 11, "shadowCasters": 1 },
+      { "name": "HarareSliceEnvironment3D", "visibleMeshes": 23, "shadowCasters": 22 },
+      { "name": "PlayerInfrastructureBatched3D", "visibleMeshes": 14, "shadowCasters": 13 },
+      { "name": "ModularKombi_kombi-1", "visibleMeshes": 11, "shadowCasters": 2 },
+      { "name": "ModularKombi_kombi-3", "visibleMeshes": 11, "shadowCasters": 1 },
+      { "name": "HararePedestrians3D", "visibleMeshes": 15, "shadowCasters": 8 },
+      { "name": "HarareAmbientTraffic3D", "visibleMeshes": 8, "shadowCasters": 0 },
+      { "name": "ModularKombi_kombi-2", "visibleMeshes": 11, "shadowCasters": 2 }
+    ]
+  },
+  "budget": {
+    "initialSteadyDrawCallsLessThan120": true,
+    "developedSteadyDrawCallsLessThan120": true,
+    "developedLastDrawCallsLessThan120": true
+  }
+}

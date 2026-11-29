@@ -1,0 +1,181 @@
+{
+  "milestone": "KE-LIFE1",
+  "baselineCommit": "337ed2387e8cab8932504e21f3a3f25f8a89a8a1",
+  "method": "Pure-TS stepVehiclePhysics at fixed 0.05 s steps, full throttle, rolling-road pose reset, zero obstacles, standard assist",
+  "segment": {
+    "id": "s_422",
+    "name": "Prince Edward Street",
+    "districtId": "cbd",
+    "osmHighway": "secondary",
+    "surfaceType": "asphalt",
+    "speedLimitKmh": 60,
+    "surfaceWear": 0.44,
+    "widthMeters": 13.4,
+    "lengthMeters": 496,
+    "start": {
+      "x": -1300.7,
+      "z": -86.7
+    },
+    "headingRad": -2.899303
+  },
+  "scenarios": [
+    {
+      "id": "h100_empty_dry",
+      "passengersOnBoard": 0,
+      "conditionPct": 100,
+      "isRaining": false,
+      "fuelLiters": 60
+    },
+    {
+      "id": "h100_loaded_dry",
+      "passengersOnBoard": 12,
+      "conditionPct": 72,
+      "isRaining": false,
+      "fuelLiters": 60
+    },
+    {
+      "id": "h100_empty_wet",
+      "passengersOnBoard": 0,
+      "conditionPct": 100,
+      "isRaining": true,
+      "fuelLiters": 60
+    },
+    {
+      "id": "h100_loaded_wet",
+      "passengersOnBoard": 12,
+      "conditionPct": 72,
+      "isRaining": true,
+      "fuelLiters": 60
+    }
+  ],
+  "results": [
+    {
+      "scenario": "h100_empty_dry",
+      "seconds": 20,
+      "finalKmh": 54.3,
+      "maxKmh": 54.3,
+      "distanceMeters": 262.6,
+      "finalGear": "3",
+      "finalRpm": 3301,
+      "sampleKmh": {
+        "5s": 46.4,
+        "10s": 53.3,
+        "20s": 54.3
+      }
+    },
+    {
+      "scenario": "h100_empty_dry",
+      "seconds": 120,
+      "finalKmh": 54.3,
+      "maxKmh": 54.3,
+      "distanceMeters": 1771.4,
+      "finalGear": "3",
+      "finalRpm": 3301,
+      "sampleKmh": {
+        "5s": 46.4,
+        "10s": 53.3,
+        "20s": 54.3,
+        "30s": 54.3,
+        "60s": 54.3,
+        "90s": 54.3,
+        "120s": 54.3
+      }
+    },
+    {
+      "scenario": "h100_loaded_dry",
+      "seconds": 20,
+      "finalKmh": 40.6,
+      "maxKmh": 40.6,
+      "distanceMeters": 189.9,
+      "finalGear": "2",
+      "finalRpm": 4447,
+      "sampleKmh": {
+        "5s": 32.1,
+        "10s": 39,
+        "20s": 40.6
+      }
+    },
+    {
+      "scenario": "h100_loaded_dry",
+      "seconds": 120,
+      "finalKmh": 40.7,
+      "maxKmh": 40.7,
+      "distanceMeters": 1319.2,
+      "finalGear": "2",
+      "finalRpm": 4461,
+      "sampleKmh": {
+        "5s": 32.1,
+        "10s": 39,
+        "20s": 40.6,
+        "30s": 40.7,
+        "60s": 40.7,
+        "90s": 40.7,
+        "120s": 40.7
+      }
+    },
+    {
+      "scenario": "h100_empty_wet",
+      "seconds": 20,
+      "finalKmh": 47.2,
+      "maxKmh": 47.2,
+      "distanceMeters": 224.4,
+      "finalGear": "3",
+      "finalRpm": 2406,
+      "sampleKmh": {
+        "5s": 38.7,
+        "10s": 45.9,
+        "20s": 47.2
+      }
+    },
+    {
+      "scenario": "h100_empty_wet",
+      "seconds": 120,
+      "finalKmh": 47.2,
+      "maxKmh": 47.2,
+      "distanceMeters": 1536.4,
+      "finalGear": "3",
+      "finalRpm": 2406,
+      "sampleKmh": {
+        "5s": 38.7,
+        "10s": 45.9,
+        "20s": 47.2,
+        "30s": 47.2,
+        "60s": 47.2,
+        "90s": 47.2,
+        "120s": 47.2
+      }
+    },
+    {
+      "scenario": "h100_loaded_wet",
+      "seconds": 20,
+      "finalKmh": 34.6,
+      "maxKmh": 34.6,
+      "distanceMeters": 158.9,
+      "finalGear": "2",
+      "finalRpm": 3577,
+      "sampleKmh": {
+        "5s": 26.2,
+        "10s": 32.8,
+        "20s": 34.6
+      }
+    },
+    {
+      "scenario": "h100_loaded_wet",
+      "seconds": 120,
+      "finalKmh": 34.7,
+      "maxKmh": 34.7,
+      "distanceMeters": 1122,
+      "finalGear": "2",
+      "finalRpm": 3592,
+      "sampleKmh": {
+        "5s": 26.2,
+        "10s": 32.8,
+        "20s": 34.6,
+        "30s": 34.7,
+        "60s": 34.7,
+        "90s": 34.7,
+        "120s": 34.7
+      }
+    }
+  ]
+}
