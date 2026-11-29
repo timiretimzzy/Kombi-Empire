@@ -1,0 +1,4 @@
+COMMAND: rg -n "BoxGeometry|Math.random\(|new THREE.Mesh\(" src/game/rendering/three/driving/keLife1EnvironmentDecor.ts
+
+EXIT_CODE=1
+NOTE: rg exit 1 means no matches; this is the expected result. No primitive Mesh/BoxGeometry placeholder usage and no Math.random call exist in the module.

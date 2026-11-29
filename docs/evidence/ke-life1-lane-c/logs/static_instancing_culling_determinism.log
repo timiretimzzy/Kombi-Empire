@@ -1,0 +1,29 @@
+COMMAND: rg -n 'DrivingStaticInstancedRenderer|syncPlacements|frustum|deterministic|hashString|hashUnit|district_fallback|osm_footprint|osm_landuse' src/game/rendering/three/driving/keLife1EnvironmentDecor.ts
+18:  DrivingStaticInstancedRenderer,
+28: * LoadedAssetBundle and delegates every GPU draw to DrivingStaticInstancedRenderer.
+33: *   2. a deterministic fallback derived from exported district constants and the
+91:export type KeLife1DecorSource = 'osm_footprint' | 'osm_landuse' | 'district_fallback';
+94:  /** Stable descriptor id; also used as the deterministic hash seed. */
+289:function hashString(value: string): number {
+302:function hashUnit(seed: number): number {
+559:  return base + (hashUnit(seed) > 0.82 ? 1 : 0);
+608:  public readonly root: DrivingStaticInstancedRenderer['root'];
+609:  public readonly instancer: DrivingStaticInstancedRenderer;
+626:    this.instancer = new DrivingStaticInstancedRenderer(options.assets);
+729:    this.instancer.syncPlacements(
+792:        const seedBase = hashString(`foot:${footprint.id}:${geography.contractVersion}`);
+802:          source: 'osm_footprint',
+812:        const seedBase = hashString(`land:${area.id}:${geography.contractVersion}`);
+822:          source: 'osm_landuse',
+836:      const seedBase = hashString(`district:${id}:${this.seed}`);
+846:        source: 'district_fallback',
+877:      const u = hashUnit(roleSeed);
+881:        hashUnit(mixSeed(roleSeed, 101)) * Math.PI * 2 + attempt * 2.399963229728653;
+882:      const distance = 12 + hashUnit(mixSeed(roleSeed, 202)) * params.clusterRadius + attempt * 6;
+942:    const facingSign = hashUnit(mixSeed(params.seed, 303)) < 0.5 ? -1 : 1;
+943:    const jitter = (hashUnit(mixSeed(params.seed, 404)) - 0.5) * 0.12;
+945:      ? hashUnit(mixSeed(params.seed, 505)) * Math.PI * 2
+951:          ? 0.94 + hashUnit(mixSeed(params.seed, 606)) * 0.14
+952:          : 0.98 + hashUnit(mixSeed(params.seed, 707)) * 0.06;
+
+EXIT_CODE=0

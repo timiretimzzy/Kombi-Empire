@@ -176,4 +176,30 @@ Additional KE-SOUND1 audio records:
 - **First-party procedural layers and profiles:** `src/game/audio/{audioProfiles,harareAudio,audioDirector}.ts` — original presentation-layer synthesis; no third-party asset, no AI voice, no simulation mutation.
 - **Excluded source material:** all `Nigerian Walla` and `South African Walla` rows and every unreviewed row in `KE-SOUND1_AUDIO_INVENTORY.csv` are not shipped.
 - **Voice material:** none recorded or integrated. Draft Shona/English scripts and consent requirements are in `docs/reports/KE-SOUND1_RECORDING_SPECIFICATION.md`. Status: `PENDING`.
+
+## KE-LIFE1 Lane C — Environment Decor Reuse Register
+
+No GLB was added or modified by Lane C. `src/game/rendering/three/driving/keLife1EnvironmentDecor.ts` only references already-loaded, first-party Blender-authored models through `MODEL_PATHS`/`LoadedAssetBundle`. Provenance below reuses the verified entries above; no third-party licence or new asset claim is introduced.
+
+| Runtime GLB | `ModelAssetKey` used by decor | Lane C role | Provenance / licence |
+| --- | --- | --- | --- |
+| `public/assets/models/buildings/bldg_harare_arcaded_shops.glb` | `bldgHarareArcadedShops` | CBD / high-street shopfronts | Original Kombi Empire Blender 4.5 asset (`assets/source/blender/buildings/bldg_harare_arcaded_shops.blend`); first-party, no third-party licence (`KE-BETA3` entry above). |
+| `public/assets/models/buildings/bldg_corner_tuckshop.glb` | `bldgCornerTuckshop` | High-density corner tuckshop fronts | Original Kombi Empire Blender 4.5 asset (`bldg_corner_tuckshop.blend`); first-party (`KE-VD2` entry above). |
+| `public/assets/models/buildings/bldg_shopping_centre.glb` | `bldgShoppingCentre` | Commercial-district retail frontage | Original Kombi Empire Blender 4.5 asset (`bldg_shopping_centre.blend`); first-party (`KE-VD2` entry above). |
+| `public/assets/models/buildings/bldg_highveld_compound.glb` | `bldgHighveldCompound` | Precast durawall / walled-compound dressing | Original Kombi Empire Blender 4.5 asset (`bldg_highveld_compound.blend`); first-party (`KE-BETA3` entry above). |
+| `public/assets/models/buildings/bldg_mbare_market_hall.glb` | `bldgMbareMarketHall` | Mbare market-hall dressing | Original Kombi Empire Blender 4.5 asset (`bldg_mbare_market_hall.blend`); first-party (`KE-VD2` entry above). |
+| `public/assets/models/buildings/bldg_southerton_warehouse.glb` | `bldgSouthertonWarehouse` | Southerton industrial frontage | Original Kombi Empire Blender 4.5 asset (`bldg_southerton_warehouse.blend`); first-party (`Open-World` entry above). |
+| `public/assets/models/buildings/landmark_reserve_bank.glb` | `landmarkReserveBank` | CBD civic landmark dressing | Original Kombi Empire Blender 4.5 asset (`landmark_reserve_bank.blend`); first-party (`KE-BETA1` entry above). |
+| `public/assets/models/buildings/landmark_eastgate_centre.glb` | `landmarkEastgateCentre` | CBD civic landmark dressing | Original Kombi Empire Blender 4.5 asset (`landmark_eastgate_centre.blend`); first-party (`KE-BETA1` entry above). |
+| `public/assets/models/buildings/landmark_mbare_water_tower.glb` | `landmarkMbareWaterTower` | Mbare Musika landmark dressing | Original Kombi Empire Blender 4.5 asset (`landmark_mbare_water_tower.blend`); first-party (`KE-BETA1` entry above). |
+| `public/assets/models/buildings/landmark_borrowdale_arch.glb` | `landmarkBorrowdaleArch` | Borrowdale gateway dressing | Original Kombi Empire Blender 4.5 asset (`landmark_borrowdale_arch.blend`); first-party (`KE-BETA1` entry above). |
+| `public/assets/models/props/prop_market_stall.glb` | `propMarketStall` | Market / vendor stall cluster | Original Kombi Empire Blender 4.5 asset (`prop_market_stall.blend`); first-party (`§4.4` entry above). |
+| `public/assets/models/props/prop_vendor_umbrella.glb` | `propVendorUmbrella` | Roadside vendor shelter | Original Kombi Empire Blender 4.5 asset (`prop_vendor_umbrella.blend`); first-party (`§4.4` entry above). |
+| `public/assets/models/props/prop_street_lamp.glb` | `propStreetLamp` | Street furniture | Original Kombi Empire Blender 4.5 asset (`prop_street_lamp.blend`); first-party (`§4.4` entry above). |
+| `public/assets/models/props/prop_bus_stop_shelter.glb` | `propBusStopShelter` | Commuter street furniture | Original Kombi Empire Blender 4.5 asset (`prop_bus_stop_shelter.blend`); first-party (`Open-World` entry above). |
+| `public/assets/models/props/prop_utility_pole.glb` | `propUtilityPole` | ZESA-style utility street furniture | Original Kombi Empire Blender 4.5 asset (`prop_utility_pole.blend`); first-party (`KE-VD2` entry above). |
+| `public/assets/models/props/prop_jacaranda_tree.glb` | `propJacarandaTree` | Northern / CBD avenue trees | Original Kombi Empire Blender 4.5 asset (`prop_jacaranda_tree.blend`); first-party (`§4.4` entry above). |
+| `public/assets/models/props/prop_acacia_tree.glb` | `propAcaciaTree` | High-density / dry verge trees | Original Kombi Empire Blender 4.5 asset (`prop_acacia_tree.blend`); first-party (`§4.4` entry above). |
+| `public/assets/models/props/prop_roadworks_barrier.glb` | `propRoadworksBarrier` | Temporary council barrier / fence dressing | Original Kombi Empire Blender 4.5 asset (`prop_roadworks_barrier.blend`); first-party (`KE-VD2` entry above). |
+| `public/assets/models/props/prop_road_sign.glb` | `propRoadSign` | Civic wayfinding / non-landmark districts | Original Kombi Empire Blender 4.5 asset (`prop_road_sign.blend`); first-party (`§4.4` entry above). |
 - **LocalSettings:** `kombi_empire_audio_settings_v2` is device-level presentation state outside Save V12; RC5 keys `kombi_empire_audio_muted` and `kombi_empire_audio_mix` are kept coherent for rollback.
