@@ -682,7 +682,442 @@ async function main() {
   );
 }
 
-main().catch((err) => {
-  console.error('[OSM_ERROR]', err);
-  process.exit(1);
-});
+// =========================================================================
+// KE-LIFE1 LANE D — ADDITIVE OSM GEOGRAPHY INFRASTRUCTURE EXTRACTION
+// -------------------------------------------------------------------------
+// Two additive, opt-in modes. Neither mode edits the committed road graph,
+// segment IDs, manifest topology, or any existing sector file:
+//
+//   node scripts/extract_harare_osm.mjs --derive-infrastructure
+//     Derives compact, honestly-labelled infrastructure candidates from the
+//     322 committed OSM road sectors + manifest (no network, no PBF needed).
+//
+//   node scripts/extract_harare_osm.mjs --extract-infrastructure-from-pbf
+//     Runs a genuine OSM tag pass over the full Geofabrik PBF and emits real
+//     building/landuse footprints, crossing nodes, traffic-signal nodes and
+//     turn-restriction relations. Requires the full matching PBF.
+//
+// Both write only `harare-infrastructure.json` and use contractVersion = 1.
+// =========================================================================
+
+const INFRA_CONTRACT_VERSION = 1;
+const INFRA_FILE = 'harare-infrastructure.json';
+const ROBOT_DISTRICTS = new Set([
+  'cbd',
+  'mbare',
+  'avondale',
+  'southerton',
+  'warren_park',
+]);
+const INFRA_GRID_SIZE = 120;
+
+function r1(n) {
+  return Number(n.toFixed(1));
+}
+
+function classifyFootprintKind(tags) {
+  const b = String(tags.building || '').toLowerCase();
+  if (/church|cathedral|mosque|temple/.test(b)) return 'church';
+  if (/school|college|university|kinder/.test(b)) return 'school';
+  if (/warehouse|industrial|shed/.test(b)) return 'warehouse';
+  if (/office|commercial|retail/.test(b)) return 'office';
+  if (/civic|public|government|townhall/.test(b)) return 'civic';
+  if (/shop|retail|market/.test(b)) return 'shop';
+  if (/house|detached|terrace|apartment|residential|dormitory/.test(b)) return 'house';
+  return 'unknown';
+}
+
+function classifyLandUseKind(tags) {
+  const raw = String(tags.landuse || tags.natural || tags.leisure || '').toLowerCase();
+  if (/park|grass|forest|recreation|garden|wood/.test(raw)) return 'park';
+  if (/industrial|railway|quarry/.test(raw)) return 'industrial';
+  if (/commercial|retail|business/.test(raw)) return 'commercial';
+  if (/civic|institutional|education|government/.test(raw)) return 'civic';
+  if (/residential/.test(raw)) return 'residential';
+  return 'unknown';
+}
+
+function osmPolygonToMeters(refs, nodeCoords) {
+  const pts = [];
+  for (const ref of refs) {
+    const p = nodeCoords.get(ref);
+    if (p) pts.push({ x: r1(p[0]), z: r1(p[1]) });
+  }
+  return pts;
+}
+
+function compactCrossing(id, districtId, x, z, segmentId) {
+  return [id, districtId, r1(x), r1(z), segmentId];
+}
+
+function compactSignal(id, districtId, x, z, segmentIds) {
+  return [id, districtId, r1(x), r1(z), [...new Set(segmentIds)].slice(0, 6)];
+}
+
+function compactRestriction(id, districtId, fromSegmentId, toSegmentId, viaNodeId) {
+  return [id, districtId, fromSegmentId, toSegmentId, viaNodeId];
+}
+
+function compactSpeedSign(id, segmentId, districtId, x, z, kmh) {
+  return [id, segmentId, districtId, r1(x), r1(z), kmh];
+}
+
+/** Builds a deterministic node -> segment-id index from committed segments. */
+function buildNodeSegmentIndex(segments) {
+  const idx = new Map();
+  for (const seg of segments) {
+    for (const nodeId of [seg.f, seg.t]) {
+      let list = idx.get(nodeId);
+      if (!list) {
+        list = [];
+        idx.set(nodeId, list);
+      }
+      if (!list.includes(seg.id) && list.length < 8) list.push(seg.id);
+    }
+  }
+  return idx;
+}
+
+/**
+ * Derives compact infrastructure candidates from the locally committed OSM
+ * sectors only. Every candidate references a real committed segment ID and a
+ * real committed junction coordinate — no road geometry is invented.
+ */
+function deriveInfrastructureFromCommittedSectors() {
+  const manifestPath = path.join(OUT_DIR, 'harare-manifest.json');
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  const segments = [...manifest.arterialSegments];
+  const seenSegmentIds = new Set(segments.map((s) => s.id));
+  const sectorFiles = fs.readdirSync(SECTORS_DIR).filter((f) => f.endsWith('.json')).sort();
+  for (const file of sectorFiles) {
+    const sector = JSON.parse(fs.readFileSync(path.join(SECTORS_DIR, file), 'utf8'));
+    for (const seg of sector.segments) {
+      if (seenSegmentIds.has(seg.id)) continue;
+      seenSegmentIds.add(seg.id);
+      segments.push(seg);
+    }
+  }
+  const segmentsById = new Map(segments.map((s) => [s.id, s]));
+  const nodeSegments = buildNodeSegmentIndex(manifest.arterialSegments);
+
+  // Degree >= 4 arterial junctions are genuine OSM topology crossing points.
+  const crossings = [];
+  // The existing hasTrafficRobot rule is reused verbatim for signal candidates.
+  const trafficSignals = [];
+  for (const j of manifest.arterialJunctions) {
+    const near = nodeSegments.get(j.id) || [];
+    if (j.deg < 4 || near.length === 0) continue;
+    // District is taken from the referenced real segment so every record is
+    // internally consistent with the segment it points at.
+    const crossingDistrict = (segmentsById.get(near[0]) || j).d;
+    crossings.push(compactCrossing(`x_${j.id}`, crossingDistrict, j.x, j.z, near[0]));
+    if (
+      j.rb === 0 &&
+      ROBOT_DISTRICTS.has(j.d) &&
+      near.length >= 2
+    ) {
+      trafficSignals.push(compactSignal(`ts_${j.id}`, j.d, j.x, j.z, near));
+    }
+  }
+
+  // Implicit no-U-turn constraints at one-way arterial nodes: both segments
+  // terminate at the same OSM junction, so a U-turn would enter one backwards.
+  const oneWayIn = new Map();
+  const oneWayOut = new Map();
+  for (const seg of manifest.arterialSegments) {
+    if (seg.ow !== 1) continue;
+    if (!oneWayIn.has(seg.t)) oneWayIn.set(seg.t, []);
+    if (!oneWayOut.has(seg.f)) oneWayOut.set(seg.f, []);
+    oneWayIn.get(seg.t).push(seg);
+    oneWayOut.get(seg.f).push(seg);
+  }
+  const turnRestrictions = [];
+  for (const [nodeId, incoming] of oneWayIn.entries()) {
+    const outgoing = oneWayOut.get(nodeId);
+    if (!outgoing) continue;
+    for (const from of incoming.slice(0, 2)) {
+      for (const to of outgoing.slice(0, 2)) {
+        // Only same-district turns are emitted so both referenced segments
+        // agree with the record district.
+        if (from.id === to.id || from.d !== to.d) continue;
+        turnRestrictions.push(
+          compactRestriction(`tr_${turnRestrictions.length}`, from.d, from.id, to.id, nodeId)
+        );
+      }
+    }
+  }
+
+  // OSM maxspeed overrides (segment speed differs from the highway-class
+  // default) are genuine additive speed-limit metadata, not invented values.
+  const speedSigns = [];
+  const speedByDistrict = {};
+  const speedByHighway = {};
+  for (const seg of segments) {
+    const sp = seg.sp;
+    if (!speedByDistrict[seg.d]) speedByDistrict[seg.d] = {};
+    if (!speedByHighway[seg.hw]) speedByHighway[seg.hw] = {};
+    speedByDistrict[seg.d][String(sp)] = (speedByDistrict[seg.d][String(sp)] || 0) + 1;
+    speedByHighway[seg.hw][String(sp)] = (speedByHighway[seg.hw][String(sp)] || 0) + 1;
+    if (sp === defaultSpeedForHighway(seg.hw, null)) continue;
+    const mid = seg.pts[Math.floor(seg.pts.length / 2)];
+    speedSigns.push(compactSpeedSign(`ss_${seg.id}`, seg.id, seg.d, mid[0], mid[1], sp));
+  }
+
+  return {
+    contractVersion: INFRA_CONTRACT_VERSION,
+    osmHydrated: false,
+    provenance: {
+      generatedBy: 'scripts/extract_harare_osm.mjs --derive-infrastructure',
+      source: 'committed-sector-derivation',
+      manifestPbfMd5: manifest.source.pbfMd5,
+      sectorCount: manifest.sectors.length,
+      segmentCount: segments.length,
+      derivation: {
+        footprints: 'full_pbf_osm_tag_pass_required',
+        landUse: 'full_pbf_osm_tag_pass_required',
+        crossings: 'osm_arterial_junction_topology::degree>=4',
+        trafficSignals: 'osm_arterial_junction_topology::hasTrafficRobot_rule',
+        turnRestrictions: 'osm_oneway_implicit_no_u_turn',
+        speedLimits: 'osm_maxspeed_field_on_committed_segments',
+      },
+    },
+    footprints: [],
+    landUse: [],
+    crossings,
+    trafficSignals,
+    turnRestrictions,
+    speedLimits: { byDistrict: speedByDistrict, byOsmHighway: speedByHighway },
+    speedSigns,
+  };
+}
+
+/** Genuine OSM tag pass; emits real tagged records when the full PBF is present. */
+async function extractFullOsmInfrastructure() {
+  const nodeCoords = new Map();
+  const buildingWays = [];
+  const landuseWays = [];
+  const signalNodes = [];
+  const crossingNodes = [];
+  const restrictionRels = [];
+
+  await runPass((items) => {
+    for (const item of items) {
+      if (item.type === 'node') {
+        if (
+          item.lat < BBOX.minLat || item.lat > BBOX.maxLat ||
+          item.lon < BBOX.minLon || item.lon > BBOX.maxLon
+        ) continue;
+        const [x, z] = gpsToMeters(item.lat, item.lon);
+        nodeCoords.set(item.id, [x, z]);
+        const tags = item.tags || {};
+        if (tags.highway === 'traffic_signals') signalNodes.push({ id: item.id, x, z, tags });
+        if (tags.crossing) crossingNodes.push({ id: item.id, x, z, tags });
+      } else if (item.type === 'way' && item.tags) {
+        if (!item.refs || item.refs.length < 3) continue;
+        if (item.tags.building) buildingWays.push(item);
+        if (item.tags.landuse || item.tags.natural || item.tags.leisure) landuseWays.push(item);
+      } else if (item.type === 'relation' && item.tags && item.tags.type === 'restriction') {
+        restrictionRels.push(item);
+      }
+    }
+  });
+
+  // Rebuild the committed segment set only for nearest-road lookups; no IDs change.
+  const manifest = JSON.parse(fs.readFileSync(path.join(OUT_DIR, 'harare-manifest.json'), 'utf8'));
+  const segments = [...manifest.arterialSegments];
+  const seen = new Set(segments.map((s) => s.id));
+  for (const file of fs.readdirSync(SECTORS_DIR).filter((f) => f.endsWith('.json')).sort()) {
+    const sector = JSON.parse(fs.readFileSync(path.join(SECTORS_DIR, file), 'utf8'));
+    for (const seg of sector.segments) {
+      if (seen.has(seg.id)) continue;
+      seen.add(seg.id);
+      segments.push(seg);
+    }
+  }
+  const waySegments = new Map();
+  const infraGrid = new Map();
+  for (const seg of segments) {
+    if (!waySegments.has(seg.w)) waySegments.set(seg.w, []);
+    if (waySegments.get(seg.w).length < 8) waySegments.get(seg.w).push(seg.id);
+    for (const p of seg.pts) {
+      const key = `${Math.floor(p[0] / INFRA_GRID_SIZE)}_${Math.floor(p[1] / INFRA_GRID_SIZE)}`;
+      let bucket = infraGrid.get(key);
+      if (!bucket) {
+        bucket = [];
+        infraGrid.set(key, bucket);
+      }
+      if (!bucket.includes(seg.id) && bucket.length < 24) bucket.push(seg.id);
+    }
+  }
+  function nearestSegmentIds(x, z, limit = 4) {
+    const cx = Math.floor(x / INFRA_GRID_SIZE);
+    const cz = Math.floor(z / INFRA_GRID_SIZE);
+    const found = [];
+    const seenIds = new Set();
+    for (let dx = -1; dx <= 1; dx += 1) {
+      for (let dz = -1; dz <= 1; dz += 1) {
+        for (const id of infraGrid.get(`${cx + dx}_${cz + dz}`) || []) {
+          if (seenIds.has(id)) continue;
+          seenIds.add(id);
+          found.push(id);
+        }
+      }
+    }
+    const byId = new Map(segments.map((s) => [s.id, s]));
+    return found
+      .map((id) => {
+        const seg = byId.get(id);
+        let best = Infinity;
+        for (const p of seg.pts) best = Math.min(best, Math.hypot(p[0] - x, p[1] - z));
+        return { id, best };
+      })
+      .sort((a, b) => a.best - b.best)
+      .slice(0, limit)
+      .map((v) => v.id);
+  }
+
+  const footprints = [];
+  const landUse = [];
+  for (const way of buildingWays) {
+    const polygon = osmPolygonToMeters(way.refs, nodeCoords);
+    if (polygon.length < 3) continue;
+    const mid = polygon[Math.floor(polygon.length / 2)];
+    const levels = way.tags['building:levels'] ? parseInt(way.tags['building:levels'], 10) : NaN;
+    footprints.push({
+      id: `bf_${way.id}`,
+      osmWayId: String(way.id),
+      districtId: classifyDistrict(mid.x, mid.z),
+      kind: classifyFootprintKind(way.tags),
+      polygon,
+      name: way.tags.name || undefined,
+      levels: Number.isFinite(levels) ? levels : undefined,
+    });
+  }
+  for (const way of landuseWays) {
+    const polygon = osmPolygonToMeters(way.refs, nodeCoords);
+    if (polygon.length < 3) continue;
+    const mid = polygon[Math.floor(polygon.length / 2)];
+    landUse.push({
+      id: `lu_${way.id}`,
+      osmWayId: String(way.id),
+      districtId: classifyDistrict(mid.x, mid.z),
+      kind: classifyLandUseKind(way.tags),
+      polygon,
+      name: way.tags.name || undefined,
+    });
+  }
+
+  const crossings = crossingNodes.map((n) => {
+    const near = nearestSegmentIds(n.x, n.z, 1);
+    return compactCrossing(`x_${n.id}`, classifyDistrict(n.x, n.z), n.x, n.z, near[0] || '');
+  });
+  const trafficSignals = signalNodes.map((n) =>
+    compactSignal(`ts_${n.id}`, classifyDistrict(n.x, n.z), n.x, n.z, nearestSegmentIds(n.x, n.z, 4))
+  );
+
+  function relationMemberRef(member) {
+    if (member && typeof member === 'object') return member.ref;
+    return member;
+  }
+  function relationMemberRole(member) {
+    return member && typeof member === 'object' ? member.role || '' : '';
+  }
+  const turnRestrictions = [];
+  for (const rel of restrictionRels) {
+    const restriction = String(rel.tags.restriction || '');
+    let fromRef = null;
+    let toRef = null;
+    let viaRef = null;
+    for (const member of rel.refs || []) {
+      const role = relationMemberRole(member);
+      if (role === 'from') fromRef = relationMemberRef(member);
+      else if (role === 'to') toRef = relationMemberRef(member);
+      else if (role === 'via') viaRef = relationMemberRef(member);
+    }
+    if (fromRef === null || toRef === null) continue;
+    const fromIds = waySegments.get(Number(fromRef)) || [];
+    const toIds = waySegments.get(Number(toRef)) || [];
+    if (fromIds.length === 0 || toIds.length === 0) continue;
+    turnRestrictions.push(
+      compactRestriction(
+        `tr_${rel.id}`,
+        fromIds[0] === toIds[0] ? 'cbd' : (segments.find((s) => s.id === fromIds[0]) || {}).d || 'cbd',
+        fromIds[0],
+        toIds[0],
+        viaRef === null ? '' : String(viaRef)
+      )
+    );
+  }
+
+  const speedSigns = [];
+  const speedByDistrict = {};
+  const speedByHighway = {};
+  for (const seg of segments) {
+    if (!speedByDistrict[seg.d]) speedByDistrict[seg.d] = {};
+    if (!speedByHighway[seg.hw]) speedByHighway[seg.hw] = {};
+    speedByDistrict[seg.d][String(seg.sp)] = (speedByDistrict[seg.d][String(seg.sp)] || 0) + 1;
+    speedByHighway[seg.hw][String(seg.sp)] = (speedByHighway[seg.hw][String(seg.sp)] || 0) + 1;
+    if (seg.sp === defaultSpeedForHighway(seg.hw, null)) continue;
+    const mid = seg.pts[Math.floor(seg.pts.length / 2)];
+    speedSigns.push(compactSpeedSign(`ss_${seg.id}`, seg.id, seg.d, mid[0], mid[1], seg.sp));
+  }
+
+  return {
+    contractVersion: INFRA_CONTRACT_VERSION,
+    osmHydrated: true,
+    provenance: {
+      generatedBy: 'scripts/extract_harare_osm.mjs --extract-infrastructure-from-pbf',
+      source: 'full-geofabrik-osm-tag-pass',
+      manifestPbfMd5: manifest.source.pbfMd5,
+      sectorCount: manifest.sectors.length,
+      segmentCount: segments.length,
+      derivation: {
+        footprints: 'osm_building_way_tags',
+        landUse: 'osm_landuse_natural_leisure_way_tags',
+        crossings: 'osm_crossing_node_tags',
+        trafficSignals: 'osm_highway_traffic_signals_nodes',
+        turnRestrictions: 'osm_restriction_relations',
+        speedLimits: 'osm_maxspeed_tags_on_ways',
+      },
+    },
+    footprints,
+    landUse,
+    crossings,
+    trafficSignals,
+    turnRestrictions,
+    speedLimits: { byDistrict: speedByDistrict, byOsmHighway: speedByHighway },
+    speedSigns,
+  };
+}
+
+function writeInfrastructureFile(data) {
+  const target = path.join(OUT_DIR, INFRA_FILE);
+  fs.writeFileSync(target, JSON.stringify(data));
+  const kb = (fs.statSync(target).size / 1024).toFixed(1);
+  console.log(
+    `[OSM-INFRA] Wrote ${INFRA_FILE} (${kb} KB, contractVersion=${data.contractVersion}, ` +
+      `footprints=${data.footprints.length}, landUse=${data.landUse.length}, ` +
+      `crossings=${data.crossings.length}, signals=${data.trafficSignals.length}, ` +
+      `turnRestrictions=${data.turnRestrictions.length}, speedSigns=${data.speedSigns.length})`
+  );
+}
+
+async function runInfrastructureCliMode() {
+  if (process.argv.includes('--derive-infrastructure')) {
+    writeInfrastructureFile(deriveInfrastructureFromCommittedSectors());
+    return true;
+  }
+  if (process.argv.includes('--extract-infrastructure-from-pbf')) {
+    writeInfrastructureFile(await extractFullOsmInfrastructure());
+    return true;
+  }
+  return false;
+}
+
+const handledInfrastructureCliMode = await runInfrastructureCliMode();
+if (!handledInfrastructureCliMode) {
+  main().catch((err) => {
+    console.error('[OSM_ERROR]', err);
+    process.exit(1);
+  });
+}

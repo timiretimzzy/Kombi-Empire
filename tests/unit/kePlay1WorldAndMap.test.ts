@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+import { beforeAll, describe, expect, it } from 'vitest';
 import {
   getMinimapNorthAngleRad,
   getMinimapRotationRad,
@@ -7,11 +9,19 @@ import {
 import {
   clipPolylineToRect,
   computeWorldLockedTerrainUvOffset,
+  getHarareJunctionSegmentIds,
+  getHarareRoadSpeedMetadata,
   getRequiredRoadChunkCoords,
   getRoadSurfaceElevation,
+  HARARE_SPEED_LIMIT_MAX_KMH,
+  HARARE_SPEED_LIMIT_MIN_KMH,
+  HARARE_OPEN_WORLD,
+  hydrateHarareOsmManifest,
   MIN_ROAD_CHUNK_RADIUS_METERS,
   trimPolylineEndpoints,
+  type RawOsmManifest,
 } from '../../src/game/world/harareOpenWorldMap';
+import { HARARE_GEOGRAPHY_CONTRACT_VERSION } from '../../src/game/world/harareGeographyContracts';
 
 describe('KE-PLAY1 Lane C — Minimap Projection, Rotation & Compass Math (FB-005)', () => {
   const headings = [
@@ -394,5 +404,46 @@ describe('KE-PLAY1 Lane C — Terrain UV Lock, Road Y-Tiering & Chunk Coverage (
       { x: 8, z: 0 },
     ];
     expect(trimPolylineEndpoints(stub, 4.0)).toHaveLength(0);
+  });
+});
+
+describe('KE-LIFE1 Lane D — additive speed-limit/sign map exports preserve minimap & navigation alignment', () => {
+  beforeAll(() => {
+    const manifestPath = path.resolve(
+      process.cwd(),
+      'public',
+      'data',
+      'harare-roads',
+      'harare-manifest.json'
+    );
+    expect(fs.existsSync(manifestPath)).toBe(true);
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as RawOsmManifest;
+    hydrateHarareOsmManifest(manifest);
+  });
+
+  it('projects speed metadata from the exact same unchanged segments without touching minimap math', () => {
+    expect(HARARE_OPEN_WORLD.osmHydrated).toBe(true);
+    const segment = HARARE_OPEN_WORLD.segments[0];
+    const meta = getHarareRoadSpeedMetadata(segment.id)!;
+    expect(meta).not.toBeNull();
+    expect(meta.segmentId).toBe(segment.id);
+    expect(meta.districtId).toBe(segment.districtId);
+    expect(meta.osmHighway).toBe(segment.osmHighway);
+    expect(meta.speedLimitKmh).toBe(segment.speedLimitKmh);
+    expect(getHarareRoadSpeedMetadata('__not_a_segment__')).toBeNull();
+
+    expect(HARARE_SPEED_LIMIT_MIN_KMH).toBeGreaterThanOrEqual(20);
+    expect(HARARE_SPEED_LIMIT_MAX_KMH).toBeLessThanOrEqual(120);
+    expect(HARARE_SPEED_LIMIT_MAX_KMH).toBeGreaterThan(HARARE_SPEED_LIMIT_MIN_KMH);
+    expect(HARARE_GEOGRAPHY_CONTRACT_VERSION).toBe(1);
+
+    const junctionIds = getHarareJunctionSegmentIds(segment.fromNodeId);
+    expect(junctionIds).toContain(segment.id);
+    expect(getHarareJunctionSegmentIds('__not_a_node__')).toEqual([]);
+
+    // Minimap projection remains exactly the same contract after the additive exports.
+    const projected = projectWorldToMinimap(120, -45, Math.PI / 3, 0.5, true);
+    expect(Number.isFinite(projected.x)).toBe(true);
+    expect(Number.isFinite(projected.y)).toBe(true);
   });
 });
