@@ -164,7 +164,8 @@ export class HarareOpenWorldTrafficAI {
   private lastHydratedVersion = -1;
 
   constructor(maxAgents = 42) {
-    this.baseMaxAgents = Math.max(8, Math.floor(maxAgents));
+    // Preserve the exact pre-Lane-B default cap; profile bounds apply only when a profile is active.
+    this.baseMaxAgents = maxAgents;
     this.maxAgents = this.baseMaxAgents;
     this.seedInitialTraffic(0, 0);
   }
@@ -230,10 +231,12 @@ export class HarareOpenWorldTrafficAI {
     const minSpawnSpacingM = this.activeProfile?.minSpawnSpacingM ?? 16;
     const speedFactor = this.activeProfile?.speedFactor ?? 1;
     const targetAgentCount = Math.min(this.maxAgents, this.activeProfile?.targetAgents ?? this.maxAgents);
+    // Exact legacy attempt budget when no profile is active; profiles get the expanded budget.
+    const attemptBudget = this.activeProfile ? targetAgentCount * 8 : this.maxAgents * 6;
 
     let attempts = 0;
     let idx = 0;
-    while (this.agents.length < targetAgentCount && attempts < targetAgentCount * 8) {
+    while (this.agents.length < targetAgentCount && attempts < attemptBudget) {
       attempts += 1;
       const seg = pool[attempts % pool.length];
       if (seg.lengthMeters < 14) continue;
@@ -440,8 +443,13 @@ export class HarareOpenWorldTrafficAI {
       car.x = pose.x;
       car.z = pose.z;
       car.headingRad = pose.headingRad;
-      car.targetSpeedMs = ((seg.speedLimitKmh * speedMultiplierForKind(car.kind)) / 3.6) * speedFactor;
-      car.speedMs = car.targetSpeedMs * 0.72;
+      if (this.activeProfile) {
+        car.targetSpeedMs = ((seg.speedLimitKmh * speedMultiplierForKind(car.kind)) / 3.6) * speedFactor;
+        car.speedMs = car.targetSpeedMs * 0.72;
+      } else {
+        // Exact legacy relocation speed: do not rewrite targetSpeedMs without a profile.
+        car.speedMs = (seg.speedLimitKmh * 0.72) / 3.6;
+      }
       return;
     }
   }

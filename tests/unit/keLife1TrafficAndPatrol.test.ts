@@ -169,6 +169,28 @@ describe('KE-LIFE1 Lane B — open world traffic behavior', () => {
     ]);
   });
 
+  it('preserves exact no-profile traffic defaults before and after profile use', () => {
+    const traffic = new HarareOpenWorldTrafficAI(4);
+    expect(traffic.getActiveProfile()).toBeNull();
+    expect(traffic.agents.length).toBeLessThanOrEqual(4);
+
+    traffic.setTrafficProfile(
+      resolveTrafficProfile({
+        districtId: 'cbd',
+        hourBucket: 'morning_peak',
+        weather: 'dry',
+        congestion: 'heavy',
+        baseMaxAgents: 4,
+      })
+    );
+    expect(traffic.getActiveProfile()).not.toBeNull();
+    traffic.setTrafficProfile(null);
+    expect(traffic.getActiveProfile()).toBeNull();
+
+    traffic.seedInitialTraffic(0, 0);
+    expect(traffic.agents.length).toBeLessThanOrEqual(4);
+  });
+
   it('respects spawn safety, one-way rules, and density caps under profiles', () => {
     const traffic = new HarareOpenWorldTrafficAI(42);
     const profile = resolveTrafficProfile({
