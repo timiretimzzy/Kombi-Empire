@@ -1651,3 +1651,88 @@ export function computeWorldLockedTerrainUvOffset(
     v: -groundSnapZ / tileWorldMeters,
   };
 }
+
+// =========================================================================
+// KE-LIFE1 LANE D — ADDITIVE SPEED-LIMIT / SIGN METADATA EXPORTS
+// -------------------------------------------------------------------------
+// Read-only projections over the SAME hydrated road segments. No segment ID,
+// geometry, adjacency, navigation weight, minimap projection or existing
+// export is touched. Caches are keyed by `dataVersion` so streamed sectors
+// are reflected without stale metadata.
+// =========================================================================
+
+export const HARARE_SPEED_LIMIT_MIN_KMH = 20;
+export const HARARE_SPEED_LIMIT_MAX_KMH = 120;
+
+export interface HarareRoadSpeedMetadata {
+  segmentId: string;
+  districtId: MetropolitanDistrictId;
+  osmHighway: string;
+  roadName: string;
+  speedLimitKmh: number;
+}
+
+let speedMetadataCacheVersion = -1;
+let speedMetadataCache: Map<string, HarareRoadSpeedMetadata> | null = null;
+let junctionCacheVersion = -1;
+let junctionCache: Map<string, string[]> | null = null;
+
+function ensureSpeedMetadataCache(): Map<string, HarareRoadSpeedMetadata> {
+  if (speedMetadataCache && speedMetadataCacheVersion === HARARE_OPEN_WORLD.dataVersion) {
+    return speedMetadataCache;
+  }
+  const rebuilt = new Map<string, HarareRoadSpeedMetadata>();
+  for (const seg of HARARE_OPEN_WORLD.segments) {
+    rebuilt.set(seg.id, {
+      segmentId: seg.id,
+      districtId: seg.districtId,
+      osmHighway: seg.osmHighway,
+      roadName: seg.name,
+      speedLimitKmh: seg.speedLimitKmh,
+    });
+  }
+  speedMetadataCache = rebuilt;
+  speedMetadataCacheVersion = HARARE_OPEN_WORLD.dataVersion;
+  return rebuilt;
+}
+
+function ensureJunctionCache(): Map<string, string[]> {
+  if (junctionCache && junctionCacheVersion === HARARE_OPEN_WORLD.dataVersion) return junctionCache;
+  const rebuilt = new Map<string, string[]>();
+  for (const seg of HARARE_OPEN_WORLD.segments) {
+    for (const nodeId of [seg.fromNodeId, seg.toNodeId]) {
+      let list = rebuilt.get(nodeId);
+      if (!list) {
+        list = [];
+        rebuilt.set(nodeId, list);
+      }
+      list.push(seg.id);
+    }
+  }
+  junctionCache = rebuilt;
+  junctionCacheVersion = HARARE_OPEN_WORLD.dataVersion;
+  return rebuilt;
+}
+
+/** O(1) additive speed-limit/sign lookup by the unchanged OSM segment ID. */
+export function getHarareRoadSpeedMetadata(segmentId: string): HarareRoadSpeedMetadata | null {
+  return ensureSpeedMetadataCache().get(segmentId) ?? null;
+}
+
+/** Additive read-only speed-limit projection for one of the 16 districts. */
+export function getHarareRoadSpeedMetadataByDistrict(
+  districtId: MetropolitanDistrictId
+): readonly HarareRoadSpeedMetadata[] {
+  const out: HarareRoadSpeedMetadata[] = [];
+  for (const meta of ensureSpeedMetadataCache().values()) {
+    if (meta.districtId === districtId) out.push(meta);
+  }
+  return out;
+}
+
+/** Real segment IDs incident to a committed OSM junction node (for robot/crossing metadata). */
+export function getHarareJunctionSegmentIds(nodeId: string): readonly string[] {
+  return ensureJunctionCache().get(nodeId) ?? EMPTY_JUNCTION_SEGMENT_IDS;
+}
+
+const EMPTY_JUNCTION_SEGMENT_IDS: readonly string[] = Object.freeze([]);
