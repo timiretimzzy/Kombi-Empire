@@ -1,0 +1,14 @@
+COMMAND: rg -n '^export ' src/game/rendering/three/driving/keLife1EnvironmentDecor.ts
+39:export const KE_LIFE1_ENV_DECOR_VERSION = 1 as const;
+41:export const KE_LIFE1_DECOR_CAPACITY = {
+58:export const KE_LIFE1_DECOR_INSTANCER_LAYERS: Readonly<Partial<Record<ModelAssetKey, number>>> = {
+80:export type KeLife1DecorKind =
+91:export type KeLife1DecorSource = 'osm_footprint' | 'osm_landuse' | 'district_fallback';
+93:export interface KeLife1DecorPlacement extends InstancedPlacement {
+101:export interface KeLife1DecorExclusion {
+107:export interface KeLife1EnvironmentDecorOptions {
+115:export interface KeLife1DecorSyncParams {
+130:export interface KeLife1EnvironmentDecorStats {
+606:export class KeLife1EnvironmentDecor {
+
+EXIT_CODE=0
