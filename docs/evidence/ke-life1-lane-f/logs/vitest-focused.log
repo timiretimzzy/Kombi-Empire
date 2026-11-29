@@ -1,0 +1,14 @@
+﻿
+ RUN  v3.2.7 C:/Users/TIMIRE/.local/share/opencode/worktree/62af06/ke-life1/lane-f
+
+ Γ£ô tests/unit/keLife1RankNpcs.test.ts (7 tests) 310ms
+ Γ£ô tests/unit/openWorldDriving.test.ts (4 tests) 2386ms
+   Γ£ô KE-VD2 Real 1:1 Harare OpenStreetMap World, Physics, Traffic & Business Single Source of Truth > connects 1:1 driving, missions & 16-district exploration directly to SimulationEngine & persists losslessly in Save V12  746ms
+ Γ£ô tests/unit/keLife1SpeedAndEnforcement.test.ts (12 tests) 2547ms
+
+ Test Files  3 passed (3)
+      Tests  23 passed (23)
+   Start at  19:42:53
+   Duration  5.67s (transform 2.30s, setup 0ms, collect 5.85s, tests 5.24s, environment 1ms, prepare 1.10s)
+
+EXIT_CODE=0
