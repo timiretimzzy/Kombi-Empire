@@ -36,13 +36,15 @@ import {
 /**
  * Kombi Empire — Immersive Open-World Driving HUD (KE-PLAY1 / FB-001..FB-007)
  * -------------------------------------------------------------------------------
- * Three-tier hierarchy keeps 85%+ of the real 1:1 Greater Harare viewport clear:
- *   Tier 1 (always visible): nav + passenger trip pill + turn-by-turn card + minimap
- *                            + instrument cluster + contextual stop prompt + toast
- *   Tier 2 (on demand):      Missions, Controls & Driver Assist, map-mode toggle
- *   Tier 3 (hidden unless relevant): permanent keyhints, mastery/district drawers
+ * KE-LIFE1 road-first hierarchy keeps the 1:1 Greater Harare viewport clear:
+ *   Always visible: speed limit + ZRP status, road/GPS, passenger trip,
+ *                   turn-by-turn card, minimap, instrument cluster and a single
+ *                   contextual control hint that appears only when it applies.
+ *   On demand:      MAP, map orientation, ASSIST and MANAGE actions; the drawer
+ *                   holds jobs, districts, controls, camera, lights and recovery.
  *
- * Tier 1 reads only from `DrivingSessionSummary` / `SimulationSnapshot`. It never
+ * The old permanent seven-key hint wall and the driving cash/clock chip are gone.
+ * HUD reads only from `DrivingSessionSummary` / `SimulationSnapshot`; it never
  * recomputes simulation, physics, fares, or passenger conservation.
  */
 
@@ -103,6 +105,7 @@ export class DrivingHud {
   private readonly elRoadName: HTMLElement;
   private readonly elDistrict: HTMLElement;
   private readonly elSpeedLimit: HTMLElement;
+  private readonly elEnforcement: HTMLElement;
   private readonly elNavArrow: HTMLElement;
   private readonly elNavTarget: HTMLElement;
   private readonly elNavDist: HTMLElement;
@@ -137,6 +140,7 @@ export class DrivingHud {
   private readonly elPromptTitle: HTMLElement;
   private readonly elPromptDetail: HTMLElement;
   private readonly elPromptBtn: HTMLButtonElement;
+  private readonly elContextHint: HTMLElement;
 
   private readonly elSpeedVal: HTMLElement;
   private readonly elGearVal: HTMLElement;
@@ -190,7 +194,10 @@ export class DrivingHud {
     this.root.innerHTML = `
       <div class="drv-topbar">
         <div class="drv-nav-card drv-tier-1">
-          <div class="drv-speed-limit" data-drv="speed-limit">50</div>
+          <div class="drv-nav-signal">
+            <div class="drv-speed-limit" data-drv="speed-limit">50</div>
+            <span class="drv-enforcement clear" data-drv="enforcement" data-testid="drv-enforcement-status">ZRP CLEAR</span>
+          </div>
           <div class="drv-road-meta">
             <div class="drv-road-name" data-drv="road-name">Samora Machel Ave</div>
             <div class="drv-district" data-drv="district">Harare CBD · main road</div>
@@ -213,30 +220,17 @@ export class DrivingHud {
         <div class="drv-contract-pill" data-drv="contract"></div>
 
         <div class="drv-top-actions">
-          <div class="drv-money-chip">
-            <span data-drv="cash">US$11,200</span>
-            <small data-drv="clock">DAY 1 · 07:15</small>
-          </div>
-          <button type="button" class="drv-btn drv-tier-2" data-testid="btn-drv-missions" data-action="missions" title="Jobs, skills and Harare districts" aria-label="Open jobs and controls drawer">
+          <button type="button" class="drv-btn drv-road-action" data-testid="btn-drv-missions" data-action="missions" title="Jobs, districts and road controls" aria-label="Open jobs and controls drawer">
             MAP · <span data-drv="explore-count">1/16</span>
           </button>
-          <button type="button" class="drv-btn drv-tier-1" data-testid="btn-drv-camera" data-action="camera">
-            CAM: <span data-drv="cam-label">CHASE</span>
-          </button>
-          <button type="button" class="drv-btn drv-tier-2" data-testid="btn-drv-lights" data-action="lights" title="Toggle Headlights [L]">
-            LIGHTS
-          </button>
-          <button type="button" class="drv-btn drv-tier-2" data-testid="btn-drv-recover" data-action="recover" title="Recover onto Road [R]">
-            RECOVER
-          </button>
-          <button type="button" class="drv-btn drv-tier-2" data-testid="btn-drv-map-mode" data-action="map-mode" aria-label="Toggle map orientation">
+          <button type="button" class="drv-btn drv-road-action" data-testid="btn-drv-map-mode" data-action="map-mode" aria-label="Toggle map orientation">
             HDG UP
           </button>
-          <button type="button" class="drv-btn drv-tier-2" data-testid="btn-drv-assist" data-action="assist" aria-label="Open controls and driver assist">
+          <button type="button" class="drv-btn drv-road-action" data-testid="btn-drv-assist" data-action="assist" aria-label="Open controls and driver assist">
             ASSIST
           </button>
-          <button type="button" class="drv-btn drv-btn-amber drv-tier-1" data-testid="btn-exit-driving" data-action="exit">
-            MANAGE EMPIRE
+          <button type="button" class="drv-btn drv-btn-amber drv-road-action" data-testid="btn-exit-driving" data-action="exit">
+            MANAGE
           </button>
         </div>
       </div>
@@ -274,6 +268,10 @@ export class DrivingHud {
           <strong>HARARE DISPATCH &amp; DRIVER SKILLS</strong>
           <button type="button" class="drv-btn" data-action="close-drawer">CLOSE</button>
         </div>
+        <div class="drv-drawer-status">
+          <span data-drv="cash">US$11,200</span>
+          <small data-drv="clock">DAY 1 · 07:15</small>
+        </div>
         <div class="drv-drawer-section">
           <div class="drv-drawer-label">DRIVER SKILLS (EARNED ON THE ROAD)</div>
           <div class="drv-mastery-strip" data-drv="drawer-mastery"></div>
@@ -304,6 +302,7 @@ export class DrivingHud {
             <b data-drv="assist-sensitivity-value">1.00</b>
           </label>
           <div class="drv-assist-actions">
+            <button type="button" class="drv-btn" data-action="camera" data-testid="btn-drv-camera">CAMERA: <span data-drv="cam-label">CHASE</span></button>
             <button type="button" class="drv-btn" data-action="lights">LIGHTS</button>
             <button type="button" class="drv-btn" data-action="recover">RECOVER</button>
             <button type="button" class="drv-btn" data-action="restart-guide" data-testid="btn-drv-restart-guide">RESTART GUIDE</button>
@@ -339,15 +338,7 @@ export class DrivingHud {
           <div class="drv-minimap-label">HARARE STREETS · KEEP LEFT</div>
         </div>
 
-        <div class="drv-keyhints drv-tier-3">
-          <span><b>WASD / Arrows</b> Drive</span>
-          <span><b>Space</b> Handbrake</span>
-          <span><b>E</b> Board/Fuel/Repair</span>
-          <span><b>C</b> Camera</span>
-          <span><b>L</b> Lights</span>
-          <span><b>H</b> Horn</span>
-          <span><b>Tab</b> Manage</span>
-        </div>
+        <div class="drv-context-hint hidden" data-drv="context-hint" data-testid="drv-context-hint" role="status" aria-live="polite"></div>
 
         <div class="drv-cluster drv-tier-1">
           <div class="drv-cluster-head">
@@ -401,6 +392,7 @@ export class DrivingHud {
     this.elRoadName = q('[data-drv="road-name"]');
     this.elDistrict = q('[data-drv="district"]');
     this.elSpeedLimit = q('[data-drv="speed-limit"]');
+    this.elEnforcement = q('[data-testid="drv-enforcement-status"]');
     this.elNavArrow = q('[data-drv="nav-arrow"]');
     this.elNavTarget = q('[data-drv="nav-target"]');
     this.elNavDist = q('[data-drv="nav-dist"]');
@@ -435,6 +427,7 @@ export class DrivingHud {
     this.elPromptTitle = q('[data-drv="prompt-title"]');
     this.elPromptDetail = q('[data-drv="prompt-detail"]');
     this.elPromptBtn = q<HTMLButtonElement>('[data-drv="prompt-btn"]');
+    this.elContextHint = q('[data-testid="drv-context-hint"]');
 
     this.elSpeedVal = q('[data-drv="speed-val"]');
     this.elGearVal = q('[data-drv="gear-val"]');
@@ -738,6 +731,56 @@ export class DrivingHud {
     this.elOffRoute.classList.toggle('hidden', !g.offRoute);
   }
 
+  /**
+   * KE-LIFE1 enforcement readout. Counts are session-only telemetry from the
+   * deterministic observer; the HUD never invents a caution or a fine.
+   */
+  private updateEnforcementStatus(
+    summary: DrivingSessionSummary,
+    phys: HarareDrivingSession['physics']
+  ): void {
+    const cautions = summary.speedingCautionsThisSession;
+    const citations = summary.speedingCitationsThisSession;
+    const overspeed = phys.speedKmh > phys.speedLimitKmh + 8;
+    this.elEnforcement.classList.remove('clear', 'caution', 'citation');
+
+    if (citations > 0) {
+      this.elEnforcement.textContent = `ZRP FINED ×${citations}`;
+      this.elEnforcement.classList.add('citation');
+    } else if (cautions > 0) {
+      this.elEnforcement.textContent = `ZRP CAUTION ×${cautions}`;
+      this.elEnforcement.classList.add('caution');
+    } else if (overspeed) {
+      this.elEnforcement.textContent = `SLOW TO ${Math.round(phys.speedLimitKmh)}`;
+      this.elEnforcement.classList.add('caution');
+    } else {
+      this.elEnforcement.textContent = 'ZRP CLEAR';
+      this.elEnforcement.classList.add('clear');
+    }
+  }
+
+  /** One contextual control at a time replaces the old permanent key-hint wall. */
+  private updateContextHint(
+    summary: DrivingSessionSummary,
+    phys: HarareDrivingSession['physics']
+  ): void {
+    let hint = '';
+    if (summary.wrongWay) {
+      hint = 'TURN AROUND — THIS LANE RUNS ONE WAY';
+    } else if (summary.guidance.offRoute) {
+      hint = 'R — RECOVER TO THE AMBER ROUTE';
+    } else if (summary.nearbyPrompt?.canExecute) {
+      const label = summary.nearbyPrompt.label.toUpperCase();
+      hint = `E — ${label}`;
+    } else if (phys.speedKmh > phys.speedLimitKmh + 8) {
+      hint = `BRAKE — ${Math.round(phys.speedLimitKmh)} KM/H LIMIT`;
+    } else if (phys.speedKmh < 1 && phys.gear === 'N' && phys.engineRunning) {
+      hint = 'GAS — PULL AWAY';
+    }
+    this.elContextHint.textContent = hint;
+    this.elContextHint.classList.toggle('hidden', !hint);
+  }
+
   private updateDomElements(
     session: HarareDrivingSession,
     snapshot: SimulationSnapshot,
@@ -755,6 +798,7 @@ export class DrivingHud {
       Math.round(phys.speedKmh), phys.gear, Math.round(phys.rpm / 120),
       Math.round(veh.fuelLevelLitres), Math.round(veh.condition), veh.passengersOnBoard,
       Math.round(snapshot.company.finances.cash), Math.floor(snapshot.clock.minuteOfDay),
+      summary.speedingCautionsThisSession, summary.speedingCitationsThisSession,
       cameraMode, summary.roadName, summary.osmHighway, summary.navRoadDistanceMeters,
       summary.wrongWay, summary.nearbyPrompt?.label ?? '', summary.nearbyPrompt?.kind ?? '',
       summary.nearbyPrompt?.canExecute ?? false, summary.nearbyPrompt?.poi.id ?? '',
@@ -782,6 +826,8 @@ export class DrivingHud {
     this.elSpeedLimit.textContent = String(phys.speedLimitKmh);
     this.elSpeedLimit.classList.toggle('overspeed', phys.speedKmh > phys.speedLimitKmh + 8);
     this.elWrongWay.classList.toggle('hidden', !summary.wrongWay);
+    this.updateEnforcementStatus(summary, phys);
+    this.updateContextHint(summary, phys);
 
     const deg = Math.round((-summary.navBearingDeltaRad * 180) / Math.PI);
     this.elNavArrow.style.transform = `rotate(${deg}deg)`;

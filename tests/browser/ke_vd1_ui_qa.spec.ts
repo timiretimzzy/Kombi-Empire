@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 
 interface KombiAppHandle {
   isReady: () => boolean;
+  isCampaignLaunchOpen: () => boolean;
   openGarage: (vehicleId?: string, mode?: 'inspect' | 'dealership') => void;
   closeGarage: () => void;
   selectVehicle: (id: string, focusCamera?: boolean) => void;
@@ -9,6 +10,7 @@ interface KombiAppHandle {
   setTimeMinutes: (minuteOfDay: number) => void;
   engine: {
     setPaused: (p: boolean) => void;
+    getFleet: () => Array<{ id: string }>;
   };
 }
 
@@ -42,7 +44,38 @@ test.describe(`KE-VD1 Visual Identity & UI QA (${STAGE})`, () => {
 
     // --- DESKTOP 1280x720 ---
     await page.setViewportSize({ width: 1280, height: 720 });
-    await page.goto('/');
+    await page.goto('/play/', { waitUntil: 'domcontentloaded' });
+
+    // The real /play route opens the campaign launcher for a fresh device.
+    // Complete Day 1 before exercising management UI; do not force app state.
+    await page.evaluate(async () => {
+      localStorage.clear();
+      sessionStorage.clear();
+      await new Promise<void>((resolve) => {
+        const request = indexedDB.deleteDatabase('kombi-empire-db');
+        request.onsuccess = () => resolve();
+        request.onerror = () => resolve();
+        request.onblocked = () => resolve();
+      });
+    });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(
+      () => {
+        const app = (window as unknown as { __KOMBI_APP__?: KombiAppHandle }).__KOMBI_APP__;
+        return Boolean(app?.isReady() && app.isCampaignLaunchOpen());
+      },
+      { timeout: 45_000 }
+    );
+    await page.getByTestId('input-company-name').fill('VD1 Visual QA');
+    await page.getByTestId('origin-mechanic_protege').click();
+    await page.getByTestId('cl-slot-slot-1').click();
+    await page.getByTestId('btn-start-fresh-campaign').click();
+    await page.waitForFunction(
+      () =>
+        !(window as unknown as { __KOMBI_APP__: KombiAppHandle }).__KOMBI_APP__.isCampaignLaunchOpen(),
+      { timeout: 15_000 }
+    );
+
     await page.waitForFunction(
       () => {
         const w = window as unknown as {
@@ -53,6 +86,11 @@ test.describe(`KE-VD1 Visual Identity & UI QA (${STAGE})`, () => {
       },
       { timeout: 30_000 }
     );
+    const firstVehicleId = await page.evaluate(() => {
+      const app = (window as unknown as { __KOMBI_APP__: KombiAppHandle }).__KOMBI_APP__;
+      return app.engine.getFleet()[0]?.id ?? '';
+    });
+    expect(firstVehicleId, 'fresh campaign must own a starter kombi').not.toBe('');
 
     await page.evaluate(async () => {
       await document.fonts.ready;
@@ -66,19 +104,19 @@ test.describe(`KE-VD1 Visual Identity & UI QA (${STAGE})`, () => {
     await page.screenshot({ path: `${outDir}/01_desktop_hud_city.png` });
 
     // 2. Desktop Selected Vehicle Inspector
-    await page.evaluate(() => {
+    await page.evaluate((vehicleId) => {
       const app = (window as unknown as { __KOMBI_APP__: KombiAppHandle }).__KOMBI_APP__;
-      app.selectVehicle('kombi-2', true);
-    });
+      app.selectVehicle(vehicleId, true);
+    }, firstVehicleId);
     await expect(page.getByTestId('hud-inspector')).toBeVisible();
     await page.waitForTimeout(220);
     await page.screenshot({ path: `${outDir}/02_desktop_vehicle_inspector.png` });
 
     // 3. Desktop Garage Inspect & Customize
-    await page.evaluate(() => {
+    await page.evaluate((vehicleId) => {
       const app = (window as unknown as { __KOMBI_APP__: KombiAppHandle }).__KOMBI_APP__;
-      app.openGarage('kombi-2', 'inspect');
-    });
+      app.openGarage(vehicleId, 'inspect');
+    }, firstVehicleId);
     await expect(page.getByTestId('vehicle-inspector-canvas')).toBeVisible();
     await page.waitForTimeout(300);
     await page.screenshot({ path: `${outDir}/03_desktop_garage_inspect.png` });
@@ -164,19 +202,19 @@ test.describe(`KE-VD1 Visual Identity & UI QA (${STAGE})`, () => {
     await page.screenshot({ path: `${outDir}/07_mobile_hud_city.png` });
 
     // 8. Mobile Selected Vehicle Inspector
-    await page.evaluate(() => {
+    await page.evaluate((vehicleId) => {
       const app = (window as unknown as { __KOMBI_APP__: KombiAppHandle }).__KOMBI_APP__;
-      app.selectVehicle('kombi-2', true);
-    });
+      app.selectVehicle(vehicleId, true);
+    }, firstVehicleId);
     await expect(page.getByTestId('hud-inspector')).toBeVisible();
     await page.waitForTimeout(240);
     await page.screenshot({ path: `${outDir}/08_mobile_vehicle_inspector.png` });
 
     // 9. Mobile Garage
-    await page.evaluate(() => {
+    await page.evaluate((vehicleId) => {
       const app = (window as unknown as { __KOMBI_APP__: KombiAppHandle }).__KOMBI_APP__;
-      app.openGarage('kombi-2', 'inspect');
-    });
+      app.openGarage(vehicleId, 'inspect');
+    }, firstVehicleId);
     await expect(page.getByTestId('vehicle-inspector-canvas')).toBeVisible();
     await page.waitForTimeout(300);
     await page.screenshot({ path: `${outDir}/09_mobile_garage.png` });
