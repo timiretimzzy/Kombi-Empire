@@ -38,6 +38,14 @@ import { WorldFeedbackOverlay } from './game/ui/worldFeedbackOverlay';
 import { CloudSyncClient } from './game/cloud/cloudSyncClient';
 import { DrivingInputController } from './game/driving/drivingInput';
 import { HarareDrivingSession } from './game/driving/drivingSession';
+import { PolicePatrolSimulation, deterministicPatrolSeed } from './game/driving/policePatrolSimulation';
+import { RankNpcSimulation, RANK_NPC_ROLES, type RankNpcRole } from './game/driving/rankNpcSimulation';
+import {
+  createWorldActivityProfile,
+  resolveTrafficProfile,
+  type TrafficProfile,
+} from './game/driving/trafficProfiles';
+import type { WorldActivityProfile } from './game/driving/worldActivityTypes';
 import type { DrivingControlInput } from './game/driving/vehiclePhysics';
 import {
   ensureHarareOsmManifestLoaded,
@@ -45,7 +53,16 @@ import {
   streamHarareOsmSectorsAround,
   type DrivingCameraMode,
 } from './game/rendering/three/driving/harareDrivingScene';
-import { findNearbyHararePoi, HARARE_OPEN_WORLD } from './game/world/harareOpenWorldMap';
+import {
+  findNearbyHararePoi,
+  getHarareRoadSegmentsInRect,
+  HARARE_OPEN_WORLD,
+} from './game/world/harareOpenWorldMap';
+import {
+  getHarareInfrastructureSummary,
+  hydrateHarareRoadInfrastructure,
+  type HarareRoadInfrastructureJson,
+} from './game/world/harareRoadInfrastructure';
 import { AccountModal } from './game/ui/accountModal';
 import {
   CampaignLaunchModal,
@@ -77,6 +94,18 @@ export interface KombiPerfMetrics {
   activeChunks: number;
   instancedBuildings: number;
   instancedProps: number;
+}
+
+export interface KeLife1RuntimeDiagnostics {
+  active: boolean;
+  activity: WorldActivityProfile | null;
+  trafficProfile: TrafficProfile | null;
+  patrolCount: number;
+  patrolSources: ReadonlyArray<{ id: string; name: string; kind: string }>;
+  rankNpcCount: number;
+  rankNpcRoleCounts: Readonly<Record<RankNpcRole, number>>;
+  infrastructureSummary: Readonly<Record<string, number>>;
+  drivingDiagnostics: Record<string, unknown> | null;
 }
 
 declare global {
@@ -141,6 +170,8 @@ declare global {
       ensureDrivingOsmReady: () => Promise<{ osmHydrated: boolean; loadedSegments: number; loadedSectors: number }>;
       jumpToDrivingDistrict: (districtId: MetropolitanDistrictId) => Promise<void>;
       selectDrivingMission: (missionId: string) => boolean;
+      // KE-LIFE1 Stage 4 living-world runtime diagnostics (read-only presentation/sim view)
+      getKeLife1Diagnostics: () => KeLife1RuntimeDiagnostics;
       // KE-BETA1 Fresh-Device & Campaign Launch hooks
       isCampaignLaunchOpen: () => boolean;
       openNewCampaignModal: () => Promise<void>;
@@ -184,6 +215,12 @@ class KombiEmpireApp {
   private drivingSession: HarareDrivingSession | null = null;
   private drivingTestInputOverride: Partial<DrivingControlInput> | null = null;
   private lastHornInput = false;
+
+  // KE-LIFE1 Stage 4 runtime-only living-world systems. Never serialised into Save V12.
+  private keLife1Patrols = new PolicePatrolSimulation();
+  private keLife1RankNpcs = new RankNpcSimulation({ maxAgents: 48 });
+  private currentWorldActivity: WorldActivityProfile | null = null;
+  private infrastructureLoadPromise: Promise<void> | null = null;
 
   // KE-D13 Live Operational Feedback Diff Trackers (purely visual, never mutate simulation)
   private lastVehicleRevById = new Map<string, number>();
@@ -912,6 +949,8 @@ class KombiEmpireApp {
   }
 
   private async bootAsync(): Promise<void> {
+    // Runtime-only OSM-derived road metadata; fetch is non-blocking and never touches Save V12.
+    void this.loadHarareRoadInfrastructure();
     const anySaved = await hasAnyLocalSave();
     const restored = anySaved ? await this.tryRestoreAutosave() : false;
     await this.refreshSaveSlots();
@@ -929,6 +968,23 @@ class KombiEmpireApp {
     this.lastFrameTime = performance.now();
     requestAnimationFrame(this.frameLoop);
     void this.initCloudAccountAsync();
+  }
+
+  private loadHarareRoadInfrastructure(): Promise<void> {
+    if (!this.infrastructureLoadPromise) {
+      const baseUrl = (import.meta.env?.BASE_URL ?? '/').replace(/\/?$/, '/');
+      this.infrastructureLoadPromise = fetch(`${baseUrl}data/harare-roads/harare-infrastructure.json`)
+        .then((response) => (response.ok ? response.json() : null))
+        .then((data: unknown) => {
+          if (!data) return;
+          hydrateHarareRoadInfrastructure(data as HarareRoadInfrastructureJson);
+          this.drivingScene?.setKeLife1Geography();
+        })
+        .catch(() => {
+          // Optional additive metadata: a failed fetch leaves the deterministic fallback untouched.
+        });
+    }
+    return this.infrastructureLoadPromise;
   }
 
   private async openNewCampaignModal(isFreshDevice = false): Promise<void> {
@@ -1658,6 +1714,28 @@ class KombiEmpireApp {
       selectDrivingMission: (missionId) => {
         return this.drivingSession ? this.drivingSession.selectMission(missionId) : false;
       },
+      getKeLife1Diagnostics: () => {
+        const rankNpcRoleCounts = Object.fromEntries(
+          RANK_NPC_ROLES.map((role) => [role, 0])
+        ) as Record<RankNpcRole, number>;
+        for (const npc of this.keLife1RankNpcs.active) {
+          rankNpcRoleCounts[npc.role] = (rankNpcRoleCounts[npc.role] ?? 0) + 1;
+        }
+        return {
+          active: this.drivingSession !== null,
+          activity: this.currentWorldActivity,
+          trafficProfile: this.drivingSession?.traffic.getActiveProfile() ?? null,
+          patrolCount: this.keLife1Patrols.getActivePatrols().length,
+          patrolSources: this.keLife1Patrols
+            .getActivePatrols()
+            .map((patrol) => ({ id: patrol.source.id, name: patrol.source.name, kind: patrol.source.kind })),
+          rankNpcCount: this.keLife1RankNpcs.activeCount,
+          rankNpcRoleCounts,
+          infrastructureSummary: getHarareInfrastructureSummary(),
+          drivingDiagnostics:
+            (this.drivingScene?.getDrivingDiagnostics() as Record<string, unknown> | undefined) ?? null,
+        };
+      },
       isCampaignLaunchOpen: () => this.campaignLaunchModal.isOpen(),
       openNewCampaignModal: () => this.openNewCampaignModal(false),
       startFreshCampaign: async (cfg) => {
@@ -1817,6 +1895,91 @@ class KombiEmpireApp {
     };
   }
 
+  private keLife1RoadAnchors(x: number, z: number): Array<{ x: number; z: number; headingRad: number }> {
+    const anchors: Array<{ x: number; z: number; headingRad: number }> = [];
+    const segments = getHarareRoadSegmentsInRect(x - 260, x + 260, z - 260, z + 260);
+    for (const segment of segments) {
+      const points = segment.points;
+      if (points.length === 0) continue;
+      const first = points[0];
+      const next = points.length > 1 ? points[1] : first;
+      const headingRad = Math.atan2(next.x - first.x, next.z - first.z);
+      const samples = points.length > 2 ? [first, points[Math.floor(points.length * 0.5)]] : [first];
+      for (const point of samples) {
+        const distance = Math.hypot(point.x - x, point.z - z);
+        if (distance < 70 || distance > 260) continue;
+        anchors.push({ x: point.x, z: point.z, headingRad });
+        if (anchors.length >= 64) return anchors;
+      }
+    }
+    return anchors;
+  }
+
+  private createKeLife1Activity(
+    snapshot: SimulationSnapshot,
+    x: number,
+    z: number
+  ): WorldActivityProfile {
+    const waitingPassengers =
+      snapshot.rank?.bays?.reduce((sum, bay) => sum + bay.waitingPassengers, 0) ?? 0;
+    const roadAnchors = this.keLife1RoadAnchors(x, z);
+    return createWorldActivityProfile({
+      districtId: this.drivingSession!.physics.districtId,
+      minuteOfDay: snapshot.clock.minuteOfDay,
+      isRaining: Boolean(snapshot.zimbabweChaos?.season?.rainyWeather),
+      rainIntensity01: snapshot.zimbabweChaos?.season?.rainyWeather ? 0.72 : 0,
+      congestionFactor: this.engine.getCongestionFactor(),
+      rankActivity: 0.32 + Math.min(0.55, waitingPassengers / 120),
+      streetActivity: 0.3 + Math.min(0.55, roadAnchors.length / 90),
+    });
+  }
+
+  /** Must run before `session.step()` because stepping already updates traffic once. */
+  private prepareKeLife1DrivingStep(snapshot: SimulationSnapshot): void {
+    const session = this.drivingSession;
+    if (!session) return;
+    const activity = this.createKeLife1Activity(
+      snapshot,
+      session.physics.x,
+      session.physics.z
+    );
+    this.currentWorldActivity = activity;
+    session.traffic.setTrafficProfile(resolveTrafficProfile(activity));
+  }
+
+  /** Must run after `session.step()` and before per-frame audio pulses are consumed. */
+  private advanceKeLife1DrivingStep(snapshot: SimulationSnapshot, dtSeconds: number): void {
+    const session = this.drivingSession;
+    if (!session) return;
+    const phys = session.physics;
+    const activity =
+      this.currentWorldActivity ?? this.createKeLife1Activity(snapshot, phys.x, phys.z);
+
+    this.keLife1Patrols.update({
+      dt: dtSeconds,
+      playerX: phys.x,
+      playerZ: phys.z,
+      districtId: phys.districtId,
+      activity,
+      roadAnchors: this.keLife1RoadAnchors(phys.x, phys.z),
+    });
+    const nearest = this.keLife1Patrols.getObservationCandidates(phys.x, phys.z, activity)[0];
+    if (nearest) {
+      session.observeMobilePatrolSpeeding({
+        sourceId: nearest.source.id,
+        sourceName: nearest.source.name,
+        activity: nearest.activity,
+      });
+    }
+
+    this.keLife1RankNpcs.update(
+      dtSeconds,
+      { x: phys.x, z: phys.z, headingRad: phys.headingRad },
+      activity
+    );
+    this.drivingScene?.setKeLife1RankNpcAgents(this.keLife1RankNpcs.active);
+  }
+
   private enterDrivingMode(vehicleId?: string): boolean {
     const assets = this.threeScene.getAssets();
     if (!assets) return false;
@@ -1835,6 +1998,15 @@ class KombiEmpireApp {
       this.drivingSession.dispose();
     }
     this.drivingSession = new HarareDrivingSession(this.engine, targetVehicle.id);
+    this.keLife1Patrols.reset(
+      deterministicPatrolSeed(
+        this.drivingSession.physics.districtId,
+        this.engine.getSnapshot().clock.minuteOfDay
+      )
+    );
+    this.keLife1RankNpcs.dispose();
+    this.keLife1RankNpcs = new RankNpcSimulation({ maxAgents: 48 });
+    this.currentWorldActivity = null;
     if (!this.drivingScene) {
       this.drivingScene = new HarareDrivingScene(
         assets,
@@ -1843,8 +2015,10 @@ class KombiEmpireApp {
       );
     }
     this.drivingScene.applyGraphicsQuality(this.graphicsQuality, false);
+    this.drivingScene.setKeLife1Geography();
     this.syncRendererShadowsForActiveMode();
     this.drivingScene.bindSession(this.drivingSession);
+    this.drivingScene.setKeLife1RankNpcAgents([]);
     this.drivingScene.setAspect(window.innerWidth, window.innerHeight);
 
     if (this.engine.isPaused()) {
@@ -1863,6 +2037,10 @@ class KombiEmpireApp {
     this.audio.exitDrivingMode();
     this.drivingSession.dispose();
     this.drivingSession = null;
+    this.currentWorldActivity = null;
+    this.keLife1RankNpcs.dispose();
+    this.keLife1Patrols.reset();
+    this.drivingScene?.setKeLife1RankNpcAgents(null);
     this.drivingScene?.releaseStreamedChunks();
     this.syncRendererShadowsForActiveMode();
     this.drivingTestInputOverride = null;
@@ -1951,7 +2129,10 @@ class KombiEmpireApp {
       const mergedInput: DrivingControlInput = this.drivingTestInputOverride
         ? { ...polled, ...this.drivingTestInputOverride }
         : polled;
+      // KE-LIFE1 ordering contract: profile before step, patrol/NPC observation after step.
+      this.prepareKeLife1DrivingStep(snapshot);
       this.drivingSession.step(mergedInput, dtSeconds);
+      this.advanceKeLife1DrivingStep(snapshot, dtSeconds);
       const pulses = this.drivingSession.lastAudioPulses;
       if (pulses.gearChanged) this.audio.emit({ id: 'gear_shift' });
       if (pulses.potholeHit) this.audio.emit({ id: 'pothole_hit' });

@@ -3,6 +3,23 @@
 All notable changes to **Kombi Empire** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased] — `KE-LIFE1`: Living 1:1 Harare Open World (Verified Locally · Not Deployed)
+
+### Added & Implemented
+- Restored genuine high-speed kombi performance through rebalanced pure-TS physics while preserving the protected low-speed rank/traffic/parking/reversing controls, steering assist and collision response.
+- Added deterministic caution→citation speeding enforcement with fixed ZRP and visible mobile patrol sources, cooldowns, graduated fines and every debit routed through `SimulationEngine.applyCashChange()`.
+- Rebuilt the Driving HUD as a road-first hierarchy: key-hint wall removed, top actions reduced, essential speed/navigation/passenger/enforcement cues preserved, and desktop/mobile overflow checks retained.
+- Added deterministic district/hour/weather traffic profiles, bounded police patrol lifecycles, OSM-derived crossing/signal/restriction/speed-sign metadata, district-specific instanced roadside decor, and bounded rank NPC roles (mahwindi, vendors, pedestrians, ZRP and council officers).
+- Wired these runtime-only systems in `src/main.ts` and the driving renderer with explicit frame ordering: traffic profile before `session.step()`, patrol observation after `step()` and before audio pulses; no Save V12 schema field was added.
+
+### Safeguards & Honest Status
+- Independent read-only verification, exact command evidence and five-state lifecycle tracking are recorded in `docs/reports/KE-LIFE1_VERIFICATION_REPORT.md` and `docs/reports/KE-LIFE1_FINAL_ACCEPTANCE_REPORT.md`.
+- Visual captures from CBD rank, Mbare, Southerton, Highfield, Glen View and Borrowdale are recorded in `docs/reports/KE-LIFE1_VISUAL_QA_REPORT.md`; automated copy/diagnostic checks passed, but human visual review is `PENDING`.
+- `G10 Human Validation` remains `PENDING` (`0/5` unaided sessions); no player-facing confirmation is claimed.
+- **Deployed:** `NO`. Public beta remains `v0.9.0-rc.6` at `https://timire.co.zw/kombi-empire/`; no Product Owner release authorization or release-auditor gate was requested.
+
+---
+
 ## [0.9.0-rc.6] — `KE-SOUND1`: Simulation-Driven Harare Soundscape (Release Candidate)
 
 ### Release Preparation (2026-11-28)

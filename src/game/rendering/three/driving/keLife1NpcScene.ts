@@ -94,10 +94,34 @@ function bakeCommuterPose(assets: LoadedAssetBundle, pose: NpcPoseKind): THREE.B
     const positions = new Float32Array(posAttr.count * 3);
     const colors = new Float32Array(posAttr.count * 3);
     const skinned = child instanceof THREE.SkinnedMesh;
+    const skinIndices = expanded.getAttribute('skinIndex');
+    const bones = skinned ? child.skeleton.bones : [];
+    let maxBoneIndex = -1;
+    if (skinned && skinIndices && bones.length > 0) {
+      for (let i = 0; i < skinIndices.count; i += 1) {
+        maxBoneIndex = Math.max(
+          maxBoneIndex,
+          skinIndices.getX(i),
+          skinIndices.getY(i),
+          skinIndices.getZ(i),
+          skinIndices.getW(i)
+        );
+      }
+    }
+    // Some authored GLB skins contain indices beyond the cloned skeleton array.
+    // In that case keep the genuine authored rest pose rather than throwing at runtime.
+    let canApplyBones =
+      skinned && pose === 'walk' && Boolean(skinIndices) && bones.length > 0 && maxBoneIndex < bones.length;
 
     for (let i = 0; i < posAttr.count; i += 1) {
       vertex.fromBufferAttribute(posAttr, i);
-      if (skinned && pose === 'walk') child.applyBoneTransform(i, vertex);
+      if (canApplyBones) {
+        try {
+          (child as THREE.SkinnedMesh).applyBoneTransform(i, vertex);
+        } catch {
+          canApplyBones = false;
+        }
+      }
       vertex.applyMatrix4(child.matrixWorld);
       positions[i * 3] = vertex.x;
       positions[i * 3 + 1] = vertex.y;

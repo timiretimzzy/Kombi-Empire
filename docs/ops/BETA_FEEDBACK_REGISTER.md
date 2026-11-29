@@ -115,3 +115,67 @@
 - **Verified Root Cause:** 28+ player-visible strings verified across `src/game/ui/{drivingHud,hud,campaignLaunchModal,accountModal}.ts`, `src/game/driving/drivingSession.ts`, and `src/game/story/chapters.ts` (`TERTIARY`, `Local 3D`, `Off-Screen`, `Sim Tier`, `Schema V12`, `zero PII`, `redemption arc`, `character arc`, `Acts I–IV Playable`). See [KE-PLAY1_INVESTIGATION_REPORT.md](../reports/KE-PLAY1_INVESTIGATION_REPORT.md).
 - **Proposed Solution:** Complete player-facing copy rewrite across UI modals, HUDs, driving contracts, and chapter objectives while preserving Harare character voices.
 - **Regression Test:** Automated Playwright negative-regex scan forbidding leaked dev terms in player UI + manual copy review.
+
+---
+
+### `FB-008` — Kombi Cannot Reach Believable Open-Road Speed
+- **Status:** `FIXED — AWAITING HUMAN RETEST` — `KE-LIFE1` engineering verification recorded in `KE-LIFE1_VERIFICATION_REPORT.md`; uncoached human retest pending
+- **Description:** A loaded H100 settles around `35–41 km/h` and even an empty dry kombi only reaches about `54 km/h`, so Harare journeys never feel like real long-distance driving.
+- **Reproduction Steps:**
+  1. Start a fresh `v0.9.0-rc.6` campaign, enter Driving Mode on a dry open road, hold full throttle, and observe the speedometer over 20–120 seconds.
+  2. Repeat with passengers and in rain; compare against the nominal kombi capability and expected high-road pace.
+- **Severity:** `Critical`
+- **Affected Subsystem:** `Driving Controls` / `Vehicle Physics`
+- **Supporting Screenshot or Recording:** `docs/evidence/ke-life1-baseline/h100_speed_sweep.json`; post-fix district capture `docs/reports/screenshots/ke-life1/stage4/07_borrowdale_high_speed_road.png`.
+- **Suspected Root Cause:** Display clamp or low engine power.
+- **Verified Root Cause:** Physics equilibrium, not a clamp. At pre-fix baseline `337ed23` this was `src/game/driving/vehiclePhysics.ts:73-169` (`maxForwardKmh: 94`, torque falloff), `:323-324`, `:337-358`, `:386-389`; see [KE-LIFE1_INVESTIGATION_REPORT.md](../reports/KE-LIFE1_INVESTIGATION_REPORT.md). Current tree uses `src/game/driving/vehiclePhysics.ts:78` (`maxForwardKmh: 164`) with rebalanced torque/drag.
+- **Proposed Solution:** Rebalance high-speed torque/drag while preserving the 0–60 km/h curve, low-speed rank control, braking, collision response and steering assist.
+- **Regression Test:** `tests/unit/keLife1SpeedAndEnforcement.test.ts`; Playwright Stage 4 Borrowdale high-speed road capture; uncoached human retest of fast driving plus rank parking/reversing.
+
+---
+
+### `FB-009` — Speeding Enforcement Felt Sparse, Binary and Disconnected From Visible Police
+- **Status:** `FIXED — AWAITING HUMAN RETEST` — `KE-LIFE1` engineering verification recorded in `KE-LIFE1_VERIFICATION_REPORT.md`; uncoached human retest pending
+- **Description:** A single fixed-poi fine model with no caution, visible patrol, offence history or graduated consequence makes speeding feel arbitrary.
+- **Reproduction Steps:**
+  1. Enter Driving Mode, exceed the posted limit near a ZRP checkpoint, then repeat away from every checkpoint.
+  2. Observe warnings, fines, cooldowns and whether any patrol can be connected to the event.
+- **Severity:** `Critical`
+- **Affected Subsystem:** `Economy` / `Compliance` / `Driving Session`
+- **Supporting Screenshot or Recording:** `docs/reports/screenshots/ke-life1/stage4/01_cbd_rank.png`; Stage 4 diagnostics `docs/evidence/ke-life1-integration/logs/stage4-browser-summary.json`.
+- **Suspected Root Cause:** Missing police AI or broken fine display.
+- **Verified Root Cause (pre-fix baseline `337ed23`):** `src/game/driving/drivingSession.ts:955-969` checked only the nearest `zrp_checkpoint` within ~`22 m`; `src/game/simulation/engine.ts:4172-4212` applied a flat `US$35` fine; only five POIs existed at `src/game/world/harareOpenWorldMap.ts:669-687`, `:1025-1039`. Current implementation: `src/game/driving/speedEnforcement.ts:13-16,51-99`, `src/game/driving/drivingSession.ts:844-856,924-953`, `src/game/simulation/engine.ts:4197-4219`.
+- **Proposed Solution:** Deterministic caution→citation observations from fixed sources and visible mobile patrols, duplicate suppression, graduated fines, and all debits through `SimulationEngine.applyCashChange()`.
+- **Regression Test:** `tests/unit/keLife1SpeedAndEnforcement.test.ts`, `tests/unit/keLife1TrafficAndPatrol.test.ts`; uncoached human retest must confirm fines are explainable and cautions come first.
+
+---
+
+### `FB-010` — Harare Felt Static: Thin Traffic, Empty Ranks and Repeated Roadside Buildings
+- **Status:** `FIXED WITH KNOWN DATA LIMITATION — AWAITING HUMAN RETEST` — derived infrastructure is present; full OSM footprint/land-use tag pass remains incomplete
+- **Description:** Traffic density never changed with time/weather, ranks had only static commuter copies, and buildings felt like the same asset repeated with different colours.
+- **Reproduction Steps:**
+  1. Drive through CBD, Mbare, Southerton, Highfield, Glen View and Borrowdale in the baseline `v0.9.0-rc.6` build at different times.
+  2. Compare traffic volume, rank activity, street people, road furniture and district character.
+- **Severity:** `High`
+- **Affected Subsystem:** `Traffic` / `NPC Ecosystem` / `3D World Rendering` / `Driving HUD`
+- **Supporting Screenshot or Recording:** `docs/reports/screenshots/ke-life1/stage4/01_cbd_rank.png`, `03_mbare.png`, `04_southerton.png`, `05_highfield.png`, `06_glen_view_residential.png`, `07_borrowdale_high_speed_road.png`.
+- **Suspected Root Cause:** Missing assets rather than unwired systems.
+- **Verified Root Cause (pre-fix baseline `337ed23`):** `src/game/driving/openWorldTraffic.ts:26-33`, `:146-155`, `:112-144`; Driving Mode had only static POI commuters at `src/game/rendering/three/driving/harareDrivingScene.ts:1530-1549`; buildings were procedural at `:1394-1471`; OSM extractor kept roads only at `scripts/extract_harare_osm.mjs:45-60`, `:263-295`, `:335-348`. Current dynamic rank/static commuter gate: `src/game/rendering/three/driving/harareDrivingScene.ts:508-510,1660-1668`.
+- **Proposed Solution:** Bounded district/hour/weather traffic profiles, pure-TS rank NPC roles, instanced decor/NPC rendering with camera culling, and additive derived crossing/signal/restriction/speed-sign records without changing road IDs or Save V12.
+- **Regression Test:** `tests/unit/keLife1TrafficAndPatrol.test.ts`, `tests/unit/keLife1RankNpcs.test.ts`, `tests/unit/keLife1MapAndRoads.test.ts`, `tests/browser/keLife1Stage4World.spec.ts`; human retest must judge whether Harare feels alive without developer terminology or performance loss.
+
+---
+
+### `FB-011` — Driving HUD Still Occupies Too Much of the Road
+- **Status:** `FIXED — AWAITING HUMAN RETEST` — `KE-LIFE1` Lane E engineering verification `PASS`; uncoached human retest pending
+- **Description:** Permanent key-hint walls, stacked action buttons and competing pills confuse the player instead of returning screen space to the road.
+- **Reproduction Steps:**
+  1. Enter Driving Mode on desktop `1366×820` and mobile `390×844` in the baseline build.
+  2. Observe top actions, key hints, prompt placement, minimap, speed and passenger information.
+- **Severity:** `High`
+- **Affected Subsystem:** `Driving HUD`
+- **Supporting Screenshot or Recording:** `docs/reports/screenshots/ke-life1/hud/`; Stage 4 district screenshots.
+- **Suspected Root Cause:** CSS-only tier labels without runtime visibility policy.
+- **Verified Root Cause:** `src/game/ui/drivingHud.ts:215-241`, `:342-350`, `:263-270`; tier classes at `:192-352` were labels, not enforced visibility states.
+- **Proposed Solution:** Road-first hierarchy with contextual controls, preserved essential cues, zero key-hint wall, and desktop/mobile overflow checks.
+- **Regression Test:** `tests/browser/keLife1HudLayout.spec.ts`; human retest must confirm next action, speed, turn guidance and passenger destination remain obvious on both desktop and mobile.

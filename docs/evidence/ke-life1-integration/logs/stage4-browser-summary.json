@@ -1,0 +1,460 @@
+{
+  "initial": {
+    "activity": {
+      "districtId": "cbd",
+      "minuteOfDay": 481,
+      "hourBucket": "morning_peak",
+      "weather": "dry",
+      "congestion": "moderate",
+      "rankActivity": 0.3616666666666667,
+      "streetActivity": 0.8500000000000001,
+      "enforcementPresence": 0.65
+    },
+    "trafficProfile": {
+      "districtId": "cbd",
+      "hourBucket": "morning_peak",
+      "weather": "dry",
+      "congestion": "moderate",
+      "maxAgents": 57,
+      "targetAgents": 54,
+      "speedFactor": 0.7979999999999999,
+      "minSpawnClearanceM": 55,
+      "minSpawnSpacingM": 16,
+      "mix": {
+        "civ_honda_fit": 0.18158236057068744,
+        "civ_corolla_sedan": 0.14267185473411156,
+        "civ_hilux_bakkie": 0.12295719844357979,
+        "civ_isuzu_truck": 0.06251621271076524,
+        "civ_toyota_vitz": 0.18806744487678342,
+        "civ_toyota_wish": 0.20363164721141375,
+        "civ_zupco_bus": 0.0985732814526589
+      },
+      "preferLightVehicles": false
+    },
+    "patrolCount": 3,
+    "infrastructureSummary": {
+      "contractVersion": 1,
+      "footprints": 0,
+      "landUse": 0,
+      "crossings": 1014,
+      "trafficSignals": 448,
+      "turnRestrictions": 2321,
+      "speedSigns": 2436,
+      "rejectedRecords": 0,
+      "districtsCovered": 16
+    },
+    "decor": {
+      "version": 1,
+      "graphicsPreset": "balanced",
+      "geographyHydrated": false,
+      "districtIds": [
+        "cbd"
+      ],
+      "placementCount": 8,
+      "placementCap": 160,
+      "buildingPlacements": 6,
+      "propPlacements": 2,
+      "visiblePlacements": 8,
+      "drawnPoolLayers": 5,
+      "estimatedVisibleInstancerLayers": 11,
+      "maxIncrementalDrawCalls": 32,
+      "assetKeyCounts": {
+        "bldgHighveldCompound": 1,
+        "landmarkEastgateCentre": 1,
+        "landmarkReserveBank": 1,
+        "propBusStopShelter": 2,
+        "propJacarandaTree": 3
+      }
+    }
+  },
+  "rank": {
+    "npcCount": 8,
+    "roles": {
+      "mahwindi": 2,
+      "vendor": 1,
+      "pedestrian": 4,
+      "zrp_officer": 1,
+      "council_officer": 0
+    },
+    "npcVisible": 3
+  },
+  "cbd": {
+    "activity": {
+      "districtId": "cbd",
+      "minuteOfDay": 489,
+      "hourBucket": "morning_peak",
+      "weather": "dry",
+      "congestion": "moderate",
+      "rankActivity": 0.38666666666666666,
+      "streetActivity": 0.8500000000000001,
+      "enforcementPresence": 0.65
+    },
+    "trafficProfile": {
+      "districtId": "cbd",
+      "hourBucket": "morning_peak",
+      "weather": "dry",
+      "congestion": "moderate",
+      "maxAgents": 57,
+      "targetAgents": 54,
+      "speedFactor": 0.7979999999999999,
+      "minSpawnClearanceM": 55,
+      "minSpawnSpacingM": 16,
+      "mix": {
+        "civ_honda_fit": 0.18158236057068744,
+        "civ_corolla_sedan": 0.14267185473411156,
+        "civ_hilux_bakkie": 0.12295719844357979,
+        "civ_isuzu_truck": 0.06251621271076524,
+        "civ_toyota_vitz": 0.18806744487678342,
+        "civ_toyota_wish": 0.20363164721141375,
+        "civ_zupco_bus": 0.0985732814526589
+      },
+      "preferLightVehicles": false
+    },
+    "patrolCount": 3,
+    "rankNpcCount": 10,
+    "decor": {
+      "version": 1,
+      "graphicsPreset": "balanced",
+      "geographyHydrated": false,
+      "districtIds": [
+        "cbd"
+      ],
+      "placementCount": 8,
+      "placementCap": 160,
+      "buildingPlacements": 6,
+      "propPlacements": 2,
+      "visiblePlacements": 8,
+      "drawnPoolLayers": 8,
+      "estimatedVisibleInstancerLayers": 11,
+      "maxIncrementalDrawCalls": 32,
+      "assetKeyCounts": {
+        "bldgHighveldCompound": 1,
+        "landmarkEastgateCentre": 1,
+        "landmarkReserveBank": 1,
+        "propBusStopShelter": 2,
+        "propJacarandaTree": 3
+      }
+    },
+    "npcVisible": 3,
+    "npcDrawCalls": 2,
+    "minDrawCalls": 101,
+    "lastDrawCalls": 101,
+    "steadyDrawCalls": 71
+  },
+  "mbare": {
+    "activity": {
+      "districtId": "mbare",
+      "minuteOfDay": 514,
+      "hourBucket": "morning_peak",
+      "weather": "dry",
+      "congestion": "moderate",
+      "rankActivity": 0.445,
+      "streetActivity": 0.8500000000000001,
+      "enforcementPresence": 0.65
+    },
+    "trafficProfile": {
+      "districtId": "mbare",
+      "hourBucket": "morning_peak",
+      "weather": "dry",
+      "congestion": "moderate",
+      "maxAgents": 57,
+      "targetAgents": 54,
+      "speedFactor": 0.7979999999999999,
+      "minSpawnClearanceM": 55,
+      "minSpawnSpacingM": 16,
+      "mix": {
+        "civ_honda_fit": 0.18018018018018017,
+        "civ_corolla_sedan": 0.14157014157014158,
+        "civ_hilux_bakkie": 0.12406692406692407,
+        "civ_isuzu_truck": 0.0676962676962677,
+        "civ_toyota_vitz": 0.1866151866151866,
+        "civ_toyota_wish": 0.20205920205920205,
+        "civ_zupco_bus": 0.09781209781209782
+      },
+      "preferLightVehicles": false
+    },
+    "patrolCount": 3,
+    "rankNpcCount": 1,
+    "decor": {
+      "version": 1,
+      "graphicsPreset": "balanced",
+      "geographyHydrated": false,
+      "districtIds": [
+        "mbare"
+      ],
+      "placementCount": 5,
+      "placementCap": 160,
+      "buildingPlacements": 1,
+      "propPlacements": 4,
+      "visiblePlacements": 5,
+      "drawnPoolLayers": 9,
+      "estimatedVisibleInstancerLayers": 12,
+      "maxIncrementalDrawCalls": 32,
+      "assetKeyCounts": {
+        "bldgCornerTuckshop": 1,
+        "propBusStopShelter": 2,
+        "propMarketStall": 1,
+        "propRoadworksBarrier": 1
+      }
+    },
+    "npcVisible": 1,
+    "npcDrawCalls": 1,
+    "minDrawCalls": 85,
+    "lastDrawCalls": 85,
+    "steadyDrawCalls": 71
+  },
+  "southerton": {
+    "activity": {
+      "districtId": "southerton",
+      "minuteOfDay": 536,
+      "hourBucket": "morning_peak",
+      "weather": "dry",
+      "congestion": "moderate",
+      "rankActivity": 0.445,
+      "streetActivity": 0.5444444444444444,
+      "enforcementPresence": 0.65
+    },
+    "trafficProfile": {
+      "districtId": "southerton",
+      "hourBucket": "morning_peak",
+      "weather": "dry",
+      "congestion": "moderate",
+      "maxAgents": 53,
+      "targetAgents": 50,
+      "speedFactor": 0.7979999999999999,
+      "minSpawnClearanceM": 55,
+      "minSpawnSpacingM": 16,
+      "mix": {
+        "civ_honda_fit": 0.18018018018018017,
+        "civ_corolla_sedan": 0.14157014157014158,
+        "civ_hilux_bakkie": 0.13436293436293437,
+        "civ_isuzu_truck": 0.09601029601029601,
+        "civ_toyota_vitz": 0.18661518661518658,
+        "civ_toyota_wish": 0.18661518661518658,
+        "civ_zupco_bus": 0.07464607464607464
+      },
+      "preferLightVehicles": false
+    },
+    "patrolCount": 3,
+    "rankNpcCount": 2,
+    "decor": {
+      "version": 1,
+      "graphicsPreset": "balanced",
+      "geographyHydrated": false,
+      "districtIds": [
+        "southerton"
+      ],
+      "placementCount": 8,
+      "placementCap": 160,
+      "buildingPlacements": 6,
+      "propPlacements": 2,
+      "visiblePlacements": 8,
+      "drawnPoolLayers": 6,
+      "estimatedVisibleInstancerLayers": 12,
+      "maxIncrementalDrawCalls": 32,
+      "assetKeyCounts": {
+        "bldgCornerTuckshop": 3,
+        "bldgHighveldCompound": 1,
+        "propAcaciaTree": 2,
+        "propRoadSign": 1,
+        "propUtilityPole": 1
+      }
+    },
+    "npcVisible": 2,
+    "npcDrawCalls": 2,
+    "minDrawCalls": 73,
+    "lastDrawCalls": 73,
+    "steadyDrawCalls": 71
+  },
+  "highfield": {
+    "activity": {
+      "districtId": "highfield",
+      "minuteOfDay": 555,
+      "hourBucket": "morning_peak",
+      "weather": "dry",
+      "congestion": "moderate",
+      "rankActivity": 0.42000000000000004,
+      "streetActivity": 0.6555555555555556,
+      "enforcementPresence": 0.65
+    },
+    "trafficProfile": {
+      "districtId": "highfield",
+      "hourBucket": "morning_peak",
+      "weather": "dry",
+      "congestion": "moderate",
+      "maxAgents": 56,
+      "targetAgents": 53,
+      "speedFactor": 0.7979999999999999,
+      "minSpawnClearanceM": 55,
+      "minSpawnSpacingM": 16,
+      "mix": {
+        "civ_honda_fit": 0.1808785529715762,
+        "civ_corolla_sedan": 0.14211886304909563,
+        "civ_hilux_bakkie": 0.1235142118863049,
+        "civ_isuzu_truck": 0.06511627906976744,
+        "civ_toyota_vitz": 0.18733850129198965,
+        "civ_toyota_wish": 0.2028423772609819,
+        "civ_zupco_bus": 0.09819121447028424
+      },
+      "preferLightVehicles": false
+    },
+    "patrolCount": 3,
+    "rankNpcCount": 1,
+    "decor": {
+      "version": 1,
+      "graphicsPreset": "balanced",
+      "geographyHydrated": false,
+      "districtIds": [
+        "highfield"
+      ],
+      "placementCount": 8,
+      "placementCap": 160,
+      "buildingPlacements": 3,
+      "propPlacements": 5,
+      "visiblePlacements": 8,
+      "drawnPoolLayers": 12,
+      "estimatedVisibleInstancerLayers": 14,
+      "maxIncrementalDrawCalls": 32,
+      "assetKeyCounts": {
+        "bldgHarareArcadedShops": 1,
+        "bldgHighveldCompound": 1,
+        "propAcaciaTree": 1,
+        "propBusStopShelter": 2,
+        "propRoadSign": 2,
+        "propStreetLamp": 1
+      }
+    },
+    "npcVisible": 1,
+    "npcDrawCalls": 1,
+    "minDrawCalls": 81,
+    "lastDrawCalls": 82,
+    "steadyDrawCalls": 71
+  },
+  "glen_view": {
+    "activity": {
+      "districtId": "glen_view",
+      "minuteOfDay": 574,
+      "hourBucket": "morning_peak",
+      "weather": "dry",
+      "congestion": "moderate",
+      "rankActivity": 0.42000000000000004,
+      "streetActivity": 0.8500000000000001,
+      "enforcementPresence": 0.65
+    },
+    "trafficProfile": {
+      "districtId": "glen_view",
+      "hourBucket": "morning_peak",
+      "weather": "dry",
+      "congestion": "moderate",
+      "maxAgents": 54,
+      "targetAgents": 51,
+      "speedFactor": 0.7979999999999999,
+      "minSpawnClearanceM": 55,
+      "minSpawnSpacingM": 16,
+      "mix": {
+        "civ_honda_fit": 0.18931710615280592,
+        "civ_corolla_sedan": 0.14874915483434753,
+        "civ_hilux_bakkie": 0.12765382014874915,
+        "civ_isuzu_truck": 0.06369168356997972,
+        "civ_toyota_vitz": 0.196078431372549,
+        "civ_toyota_wish": 0.196078431372549,
+        "civ_zupco_bus": 0.0784313725490196
+      },
+      "preferLightVehicles": false
+    },
+    "patrolCount": 3,
+    "rankNpcCount": 2,
+    "decor": {
+      "version": 1,
+      "graphicsPreset": "balanced",
+      "geographyHydrated": false,
+      "districtIds": [
+        "glen_view"
+      ],
+      "placementCount": 8,
+      "placementCap": 160,
+      "buildingPlacements": 4,
+      "propPlacements": 4,
+      "visiblePlacements": 8,
+      "drawnPoolLayers": 11,
+      "estimatedVisibleInstancerLayers": 14,
+      "maxIncrementalDrawCalls": 32,
+      "assetKeyCounts": {
+        "bldgCornerTuckshop": 2,
+        "bldgHighveldCompound": 2,
+        "propBusStopShelter": 1,
+        "propRoadSign": 1,
+        "propStreetLamp": 2
+      }
+    },
+    "npcVisible": 1,
+    "npcDrawCalls": 1,
+    "minDrawCalls": 92,
+    "lastDrawCalls": 92,
+    "steadyDrawCalls": 71
+  },
+  "borrowdale": {
+    "activity": {
+      "districtId": "borrowdale",
+      "minuteOfDay": 595,
+      "hourBucket": "morning_peak",
+      "weather": "dry",
+      "congestion": "moderate",
+      "rankActivity": 0.4116666666666667,
+      "streetActivity": 0.34444444444444444,
+      "enforcementPresence": 0.65
+    },
+    "trafficProfile": {
+      "districtId": "borrowdale",
+      "hourBucket": "morning_peak",
+      "weather": "dry",
+      "congestion": "moderate",
+      "maxAgents": 42,
+      "targetAgents": 39,
+      "speedFactor": 0.7979999999999999,
+      "minSpawnClearanceM": 55,
+      "minSpawnSpacingM": 16,
+      "mix": {
+        "civ_honda_fit": 0.20411919832184858,
+        "civ_corolla_sedan": 0.18224928421593622,
+        "civ_hilux_bakkie": 0.14871541592020399,
+        "civ_isuzu_truck": 0.014614570101275927,
+        "civ_toyota_vitz": 0.21140916969048604,
+        "civ_toyota_wish": 0.21140916969048604,
+        "civ_zupco_bus": 0.027483192059763187
+      },
+      "preferLightVehicles": true
+    },
+    "patrolCount": 3,
+    "rankNpcCount": 1,
+    "decor": {
+      "version": 1,
+      "graphicsPreset": "balanced",
+      "geographyHydrated": false,
+      "districtIds": [
+        "borrowdale"
+      ],
+      "placementCount": 8,
+      "placementCap": 160,
+      "buildingPlacements": 4,
+      "propPlacements": 4,
+      "visiblePlacements": 8,
+      "drawnPoolLayers": 7,
+      "estimatedVisibleInstancerLayers": 16,
+      "maxIncrementalDrawCalls": 32,
+      "assetKeyCounts": {
+        "bldgHarareArcadedShops": 1,
+        "bldgHighveldCompound": 1,
+        "bldgShoppingCentre": 2,
+        "propBusStopShelter": 1,
+        "propRoadSign": 1,
+        "propStreetLamp": 2
+      }
+    },
+    "npcVisible": 1,
+    "npcDrawCalls": 1,
+    "minDrawCalls": 66,
+    "lastDrawCalls": 66,
+    "steadyDrawCalls": 71
+  }
+}

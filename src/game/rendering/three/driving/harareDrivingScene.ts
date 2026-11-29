@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { HarareDrivingSession } from '../../../driving/drivingSession';
 import type { CivilianVehicleKind } from '../../../driving/openWorldTraffic';
+import type { RankNpcAgent } from '../../../driving/rankNpcSimulation';
 import type { SimulationSnapshot } from '../../../simulation/engine';
+import { getHarareGeographyRecords } from '../../../world/harareRoadInfrastructure';
 import {
   clipPolylineToRect,
   computeWorldLockedTerrainUvOffset,
@@ -47,6 +49,8 @@ import {
   assembleModularKombi3D,
   type AssembledKombi3D,
 } from '../vehicles/modularKombiAssembler';
+import { KeLife1EnvironmentDecor } from './keLife1EnvironmentDecor';
+import { KeLife1NpcScene } from './keLife1NpcScene';
 
 /**
  * Kombi Empire — 1:1 Real OpenStreetMap Greater Harare 3D Driving Engine (KE-VD2 / ADR-014)
@@ -232,6 +236,12 @@ export class HarareDrivingScene {
   private lastInstancerSyncX = Number.NaN;
   private lastInstancerSyncZ = Number.NaN;
   private lastInstancerSyncYaw = Number.NaN;
+
+  // KE-LIFE1 Stage 3 living-street presentation. Orchestrator-owned; quality rebuilds are explicit.
+  private keLife1Decor: KeLife1EnvironmentDecor | null = null;
+  private keLife1NpcScene: KeLife1NpcScene | null = null;
+  private keLife1NpcAgents: readonly RankNpcAgent[] = [];
+  private keLife1NpcPresentationEnabled = false;
 
   // Rain weather streaks
   private readonly rainPoints: THREE.Points;
@@ -446,6 +456,9 @@ export class HarareDrivingScene {
     this.rainPoints.visible = false;
     this.scene.add(this.rainPoints);
 
+    // KE-LIFE1: build the quality-matched living-street roots before the first frame.
+    this.createKeLife1Presentation(this.graphicsQuality);
+
     // Apply persisted Graphics Quality preset immediately
     this.applyGraphicsQuality(this.graphicsQuality, false);
 
@@ -453,7 +466,52 @@ export class HarareDrivingScene {
     void ensureHarareOsmManifestLoaded();
   }
 
+  /** Creates the KE-LIFE1 decor + rank NPC render roots for one graphics preset. */
+  private createKeLife1Presentation(preset: GraphicsQualityPreset): void {
+    const npcCapacity = preset === 'low' ? 24 : preset === 'balanced' ? 36 : 48;
+    const decor = new KeLife1EnvironmentDecor({
+      assets: this.assets,
+      geography: getHarareGeographyRecords(),
+      graphicsPreset: preset,
+    });
+    this.scene.add(decor.root);
+    this.keLife1Decor = decor;
+
+    const npcScene = new KeLife1NpcScene(this.assets, {
+      maxInstances: npcCapacity,
+      visibleRadiusMeters: preset === 'low' ? 180 : preset === 'balanced' ? 240 : 300,
+    });
+    this.scene.add(npcScene.root);
+    this.keLife1NpcScene = npcScene;
+  }
+
+  private rebuildKeLife1Presentation(preset: GraphicsQualityPreset): void {
+    if (this.keLife1Decor) {
+      this.scene.remove(this.keLife1Decor.root);
+      this.keLife1Decor.dispose();
+      this.keLife1Decor = null;
+    }
+    if (this.keLife1NpcScene) {
+      this.scene.remove(this.keLife1NpcScene.root);
+      this.keLife1NpcScene.dispose();
+      this.keLife1NpcScene = null;
+    }
+    this.createKeLife1Presentation(preset);
+  }
+
+  /** Called by the orchestrator after infrastructure hydration or quality changes. */
+  public setKeLife1Geography(): void {
+    this.keLife1Decor?.setGeography(getHarareGeographyRecords());
+  }
+
+  /** Supplies the live pure-TS rank NPC view; null restores the legacy static POI commuters. */
+  public setKeLife1RankNpcAgents(agents: readonly RankNpcAgent[] | null): void {
+    this.keLife1NpcAgents = agents ?? [];
+    this.keLife1NpcPresentationEnabled = agents !== null;
+  }
+
   public applyGraphicsQuality(preset: GraphicsQualityPreset, rebuildChunks = true): void {
+    const presetChanged = this.graphicsQuality !== preset;
     this.graphicsQuality = preset;
     const gfx = getGraphicsQualityConfig(preset);
     this.chunkActiveRadius = gfx.drivingChunkRadius;
@@ -480,6 +538,8 @@ export class HarareDrivingScene {
       this.sunLight.shadow.map = null;
     }
     this.rainPoints.geometry.setDrawRange(0, gfx.rainParticleCount);
+    // Decor/NPC pools capture their preset at construction; rebuild roots on real changes only.
+    if (presetChanged) this.rebuildKeLife1Presentation(preset);
     this.instancerDirty = true;
     if (rebuildChunks && this.activeChunks.size > 0) {
       for (const chunk of this.activeChunks.values()) {
@@ -500,12 +560,20 @@ export class HarareDrivingScene {
     instancedBuildings: number;
     instancedProps: number;
     instancedPoolDraws: number;
+    keLife1Decor: ReturnType<KeLife1EnvironmentDecor['getStats']> | null;
+    keLife1NpcVisible: number;
+    keLife1NpcDrawCalls: number;
+    keLife1StaticCommutersGated: boolean;
   } {
     return {
       activeChunks: this.activeChunks.size,
       instancedBuildings: this.staticInstancer.lastBuildingCount,
       instancedProps: this.staticInstancer.lastPropCount,
       instancedPoolDraws: this.staticInstancer.lastActivePoolDrawCalls,
+      keLife1Decor: this.keLife1Decor?.getStats() ?? null,
+      keLife1NpcVisible: this.keLife1NpcScene?.lastVisibleCount ?? 0,
+      keLife1NpcDrawCalls: this.keLife1NpcScene?.lastDrawCalls ?? 0,
+      keLife1StaticCommutersGated: this.keLife1NpcPresentationEnabled,
     };
   }
 
@@ -738,6 +806,9 @@ export class HarareDrivingScene {
     this.navBeam.position.set(navTarget.x, 14, navTarget.z);
     this.navBeam.rotation.y += dtSeconds * 0.9;
     this.syncNavRouteRibbon(session);
+
+    // KE-LIFE1 rank NPCs use the already-updated camera cone; no extra render pass.
+    this.syncKeLife1Npcs();
   }
 
   private syncNavRouteRibbon(session: HarareDrivingSession): void {
@@ -759,6 +830,61 @@ export class HarareDrivingScene {
     this.navRibbonMesh = new THREE.Mesh(geo, this.navRibbonMat);
     this.navRibbonMesh.renderOrder = 4;
     this.scene.add(this.navRibbonMesh);
+  }
+
+  private syncKeLife1Decor(
+    px: number,
+    pz: number,
+    fwdX: number,
+    fwdZ: number,
+    tanHalfHorizFov: number
+  ): void {
+    const decor = this.keLife1Decor;
+    if (!decor) return;
+    const exclusions: Array<{ x: number; z: number; radiusMeters: number }> = [];
+    for (const chunk of this.activeChunks.values()) {
+      for (const placement of chunk.placements) {
+        if (placement.isSmallProp) continue;
+        if (Math.hypot(placement.x - px, placement.z - pz) > 460) continue;
+        exclusions.push({ x: placement.x, z: placement.z, radiusMeters: 8 });
+        if (exclusions.length >= 96) break;
+      }
+      if (exclusions.length >= 96) break;
+    }
+    decor.sync({
+      centerX: px,
+      centerZ: pz,
+      radiusMeters: 420,
+      roads: getHarareRoadSegmentsInRect(px - 430, px + 430, pz - 430, pz + 430),
+      playerX: px,
+      playerZ: pz,
+      exclusions,
+      camera: {
+        camX: this.camCurrentPos.x,
+        camZ: this.camCurrentPos.z,
+        fwdX,
+        fwdZ,
+        tanHalfHorizFov,
+      },
+    });
+  }
+
+  private syncKeLife1Npcs(): void {
+    const npcScene = this.keLife1NpcScene;
+    if (!npcScene) return;
+    const camDx = this.camCurrentLook.x - this.camCurrentPos.x;
+    const camDz = this.camCurrentLook.z - this.camCurrentPos.z;
+    const camLen = Math.hypot(camDx, camDz) || 1;
+    const camYaw = Math.atan2(camDx / camLen, camDz / camLen);
+    const halfVFovRad = THREE.MathUtils.degToRad(this.camera.fov * 0.5);
+    const tanHalfHorizFov = Math.tan(halfVFovRad) * Math.max(1.0, this.camera.aspect) * 1.18;
+    npcScene.update(
+      this.keLife1NpcAgents,
+      this.camCurrentPos.x,
+      this.camCurrentPos.z,
+      camYaw,
+      tanHalfHorizFov
+    );
   }
 
   private syncPoiBeacons(): void {
@@ -1136,6 +1262,7 @@ export class HarareDrivingScene {
           tanHalfHorizFov,
         }
       );
+      this.syncKeLife1Decor(px, pz, fwdX, fwdZ, tanHalfHorizFov);
     }
   }
 
@@ -1537,6 +1664,8 @@ export class HarareDrivingScene {
     headingRad: number,
     count: number
   ): void {
+    // Dynamic KE-LIFE1 rank NPCs own these anchors. Never double-render the same GLB crowd.
+    if (this.keLife1NpcPresentationEnabled) return;
     const tints = ['#F2C98A', '#A8E6CF', '#F5A69B', '#B5D4F1', '#FCE38A', '#D8B4FE'];
     const cosH = Math.cos(headingRad);
     const sinH = Math.sin(headingRad);
@@ -1582,6 +1711,9 @@ export class HarareDrivingScene {
     }
     this.activeChunks.clear();
     this.staticInstancer.clearAllInstances();
+    this.keLife1NpcAgents = [];
+    this.keLife1NpcPresentationEnabled = false;
+    this.keLife1NpcScene?.update([], 0, 0);
     this.instancerDirty = true;
     this.lastInstancerSyncX = Number.NaN;
     this.lastInstancerSyncZ = Number.NaN;
@@ -1596,6 +1728,16 @@ export class HarareDrivingScene {
   public dispose(): void {
     this.releaseStreamedChunks();
     this.staticInstancer.dispose();
+    if (this.keLife1Decor) {
+      this.scene.remove(this.keLife1Decor.root);
+      this.keLife1Decor.dispose();
+      this.keLife1Decor = null;
+    }
+    if (this.keLife1NpcScene) {
+      this.scene.remove(this.keLife1NpcScene.root);
+      this.keLife1NpcScene.dispose();
+      this.keLife1NpcScene = null;
+    }
     for (const lm of this.landmarkEntries) {
       this.scene.remove(lm.group);
       disposeBatchedStaticGroup(lm.group);
