@@ -1,0 +1,5 @@
+﻿
+> kombi-empire@0.9.0-rc.6 typecheck
+> tsc --noEmit && tsc -p tsconfig.server.json --noEmit
+
+EXIT_CODE=0
