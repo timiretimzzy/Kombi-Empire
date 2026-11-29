@@ -4,6 +4,14 @@ import {
   type OpenWorldRoadSegment,
 } from '../world/harareOpenWorldMap';
 import type { ObstacleCircle } from './vehiclePhysics';
+import type { WorldActivityProfile } from './worldActivityTypes';
+import {
+  isHeavyTrafficKind,
+  pickTrafficKind,
+  resolveTrafficProfile,
+  type TrafficProfile,
+  type TrafficProfileInput,
+} from './trafficProfiles';
 
 /**
  * Pure-TS Open-World Greater Harare Left-Hand Civilian Traffic AI (KE-VD2 / ADR-014)
@@ -143,26 +151,89 @@ function sampleSegmentPoint(
   };
 }
 
+export interface OpenWorldTrafficUpdateOptions {
+  profile?: TrafficProfileInput | WorldActivityProfile | TrafficProfile | null;
+}
+
 export class HarareOpenWorldTrafficAI {
   public readonly agents: CivilianTrafficAgent[] = [];
   private readonly rng = deterministicRand(20260418);
-  private readonly maxAgents: number;
+  private readonly baseMaxAgents: number;
+  private maxAgents: number;
+  private activeProfile: TrafficProfile | null = null;
   private lastHydratedVersion = -1;
 
   constructor(maxAgents = 42) {
-    this.maxAgents = maxAgents;
+    this.baseMaxAgents = Math.max(8, Math.floor(maxAgents));
+    this.maxAgents = this.baseMaxAgents;
     this.seedInitialTraffic(0, 0);
   }
 
-  public seedInitialTraffic(focusX: number, focusZ: number): void {
+  public getActiveProfile(): TrafficProfile | null {
+    return this.activeProfile ? { ...this.activeProfile, mix: { ...this.activeProfile.mix } } : null;
+  }
+
+  public setTrafficProfile(profile: TrafficProfileInput | WorldActivityProfile | TrafficProfile | null): TrafficProfile | null {
+    if (!profile) {
+      this.activeProfile = null;
+      this.maxAgents = this.baseMaxAgents;
+      return null;
+    }
+    const resolved = this.resolveProfile(profile);
+    this.activeProfile = resolved;
+    this.maxAgents = Math.min(this.baseMaxAgents, resolved.maxAgents);
+    this.trimToMaxAgents();
+    return this.getActiveProfile();
+  }
+
+  private resolveProfile(profile: TrafficProfileInput | WorldActivityProfile | TrafficProfile): TrafficProfile {
+    const maybe = profile as TrafficProfile;
+    if (
+      typeof maybe.maxAgents === 'number' &&
+      typeof maybe.targetAgents === 'number' &&
+      typeof maybe.speedFactor === 'number' &&
+      maybe.mix &&
+      typeof maybe.minSpawnClearanceM === 'number'
+    ) {
+      return {
+        ...maybe,
+        maxAgents: Math.max(8, Math.min(72, Math.floor(maybe.maxAgents))),
+        targetAgents: Math.max(6, Math.min(72, Math.floor(maybe.targetAgents))),
+        speedFactor: Math.max(0.55, Math.min(1.12, maybe.speedFactor)),
+        minSpawnClearanceM: Math.max(55, maybe.minSpawnClearanceM),
+        minSpawnSpacingM: Math.max(12, maybe.minSpawnSpacingM),
+        mix: { ...maybe.mix },
+      };
+    }
+    return resolveTrafficProfile({ ...(profile as TrafficProfileInput), baseMaxAgents: this.baseMaxAgents });
+  }
+
+  private trimToMaxAgents(): void {
+    if (this.agents.length <= this.maxAgents) return;
+    this.agents.length = this.maxAgents;
+  }
+
+  public seedInitialTraffic(
+    focusX: number,
+    focusZ: number,
+    profileInput?: TrafficProfileInput | WorldActivityProfile | TrafficProfile | null
+  ): void {
+    if (profileInput !== undefined) {
+      this.setTrafficProfile(profileInput);
+    }
     this.agents.length = 0;
     this.lastHydratedVersion = HARARE_OPEN_WORLD.dataVersion;
     const pool = this.getDrivableSegmentsNear(focusX, focusZ, 680);
     if (pool.length === 0) return;
 
+    const minSpawnClearanceM = this.activeProfile?.minSpawnClearanceM ?? 55;
+    const minSpawnSpacingM = this.activeProfile?.minSpawnSpacingM ?? 16;
+    const speedFactor = this.activeProfile?.speedFactor ?? 1;
+    const targetAgentCount = Math.min(this.maxAgents, this.activeProfile?.targetAgents ?? this.maxAgents);
+
     let attempts = 0;
     let idx = 0;
-    while (this.agents.length < this.maxAgents && attempts < this.maxAgents * 6) {
+    while (this.agents.length < targetAgentCount && attempts < targetAgentCount * 8) {
       attempts += 1;
       const seg = pool[attempts % pool.length];
       if (seg.lengthMeters < 14) continue;
@@ -170,27 +241,27 @@ export class HarareOpenWorldTrafficAI {
       const dist = (0.15 + this.rng() * 0.7) * seg.lengthMeters;
       const pose = sampleSegmentPoint(seg, dist, reverse);
 
-      // Strict minimum spawn clearance (> 55 m from player & > 16 m from other AI cars!)
-      if (Math.hypot(pose.x - focusX, pose.z - focusZ) < 55) continue;
+      // Strict minimum spawn clearance from player & other AI cars (never spawn in front of player).
+      if (Math.hypot(pose.x - focusX, pose.z - focusZ) < minSpawnClearanceM) continue;
       let overlapsOther = false;
       for (const existing of this.agents) {
-        if (Math.hypot(existing.x - pose.x, existing.z - pose.z) < 16) {
+        if (Math.hypot(existing.x - pose.x, existing.z - pose.z) < minSpawnSpacingM) {
           overlapsOther = true;
           break;
         }
       }
       if (overlapsOther) continue;
 
-      let kind = VEHICLE_KINDS[idx % VEHICLE_KINDS.length];
-      if (seg.districtId === 'southerton' && idx % 3 === 0) kind = 'civ_isuzu_truck';
+      let kind = this.pickKindForSegment(seg, idx);
       // Keep large buses & trucks off narrow residential streets!
-      if ((kind === 'civ_zupco_bus' || kind === 'civ_isuzu_truck') && seg.widthMeters < 8.0) {
+      if (isHeavyTrafficKind(kind) && seg.widthMeters < 8.0) {
         kind = 'civ_toyota_vitz';
       }
 
       const targetSpeedMs =
         ((seg.speedLimitKmh * speedMultiplierForKind(kind)) / 3.6) *
-        (0.88 + this.rng() * 0.22);
+        (0.88 + this.rng() * 0.22) *
+        speedFactor;
 
       this.agents.push({
         id: `civ_${idx}`,
@@ -214,19 +285,37 @@ export class HarareOpenWorldTrafficAI {
     }
   }
 
+  private pickKindForSegment(seg: OpenWorldRoadSegment, idx: number): CivilianVehicleKind {
+    if (this.activeProfile) {
+      const kind = pickTrafficKind(this.rng(), this.activeProfile);
+      if (seg.districtId === 'southerton' && isHeavyTrafficKind(kind)) return kind;
+      if (seg.districtId === 'southerton' && this.rng() < 0.18) return 'civ_isuzu_truck';
+      return kind;
+    }
+    let kind = VEHICLE_KINDS[idx % VEHICLE_KINDS.length];
+    if (seg.districtId === 'southerton' && idx % 3 === 0) kind = 'civ_isuzu_truck';
+    return kind;
+  }
+
   public update(
     dt: number,
     playerX: number,
     playerZ: number,
-    congestionFactor = 1.0
+    congestionFactor = 1.0,
+    profileInput?: TrafficProfileInput | WorldActivityProfile | TrafficProfile | null
   ): void {
+    if (profileInput !== undefined) {
+      this.setTrafficProfile(profileInput);
+    }
+
     // Re-seed cleanly if the real OSM manifest just hydrated over the bootstrap graph
     if (this.agents.length === 0 || (this.lastHydratedVersion === 1 && HARARE_OPEN_WORLD.dataVersion > 1)) {
       this.seedInitialTraffic(playerX, playerZ);
     }
 
     const clampedDt = Math.max(0.001, Math.min(0.05, dt));
-    const speedScale = Math.max(0.45, Math.min(1.15, 1.0 / Math.max(0.85, congestionFactor)));
+    const profileSpeedFactor = this.activeProfile?.speedFactor ?? 1;
+    const speedScale = Math.max(0.45, Math.min(1.15, 1.0 / Math.max(0.85, congestionFactor))) * profileSpeedFactor;
 
     for (const car of this.agents) {
       const distToPlayer = Math.hypot(car.x - playerX, car.z - playerZ);
@@ -294,7 +383,8 @@ export class HarareOpenWorldTrafficAI {
           car.distanceAlongSeg = 1.2;
           const nextSeg = HARARE_OPEN_WORLD.segmentsById.get(next.segmentId)!;
           car.targetSpeedMs =
-            (nextSeg.speedLimitKmh * speedMultiplierForKind(car.kind)) / 3.6;
+            ((nextSeg.speedLimitKmh * speedMultiplierForKind(car.kind)) / 3.6) *
+            (this.activeProfile?.speedFactor ?? 1);
         } else if (!seg.oneway) {
           car.reverse = !car.reverse;
           car.distanceAlongSeg = 1.2;
@@ -332,23 +422,26 @@ export class HarareOpenWorldTrafficAI {
   private relocateCarNear(car: CivilianTrafficAgent, px: number, pz: number): void {
     const segs = this.getDrivableSegmentsNear(px, pz, 580);
     if (segs.length === 0) return;
+    const minClearanceM = Math.max(85, this.activeProfile?.minSpawnClearanceM ?? 85);
+    const speedFactor = this.activeProfile?.speedFactor ?? 1;
     for (let tries = 0; tries < 8; tries += 1) {
       const seg = segs[Math.floor(this.rng() * segs.length)];
-      if ((car.kind === 'civ_zupco_bus' || car.kind === 'civ_isuzu_truck') && seg.widthMeters < 7.8) {
+      if (isHeavyTrafficKind(car.kind) && seg.widthMeters < 7.8) {
         continue;
       }
       const reverse = seg.oneway ? false : this.rng() > 0.5;
       const dist = (0.15 + this.rng() * 0.7) * seg.lengthMeters;
       const pose = sampleSegmentPoint(seg, dist, reverse);
-      // Never pop a vehicle within 85 m of the player
-      if (Math.hypot(pose.x - px, pose.z - pz) < 85) continue;
+      // Never pop a vehicle in front of / near the player.
+      if (Math.hypot(pose.x - px, pose.z - pz) < minClearanceM) continue;
       car.segmentId = seg.id;
       car.reverse = reverse;
       car.distanceAlongSeg = dist;
       car.x = pose.x;
       car.z = pose.z;
       car.headingRad = pose.headingRad;
-      car.speedMs = (seg.speedLimitKmh * 0.72) / 3.6;
+      car.targetSpeedMs = ((seg.speedLimitKmh * speedMultiplierForKind(car.kind)) / 3.6) * speedFactor;
+      car.speedMs = car.targetSpeedMs * 0.72;
       return;
     }
   }
