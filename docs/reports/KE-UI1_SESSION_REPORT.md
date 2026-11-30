@@ -4,7 +4,7 @@
 - **Role:** single-writer UI/HUD implementation lane
 - **Baseline commit:** `67ed0e20b4e882391b394c257aaff34722723d46`
 - **Candidate:** `0.9.0-rc.7` (undeployed QA candidate)
-- **Lifecycle state:** Implemented: **YES** · Tested: **YES (author-side gates complete)** · Verified: **YES (round 4 independent PASS)** · Human Validated: **YES (PO approved 2026-11-30)** · Deployed: **NO**
+- **Lifecycle state:** Implemented: **YES** · Tested: **YES (author-side gates complete)** · Verified: **YES (round 4 independent PASS)** · Human Validated: **YES (PO approved 2026-11-30)** · Deployed: **YES (RC7 cutover 2026-11-30)**
 
 ---
 
@@ -142,5 +142,5 @@ No test was deleted, skipped or weakened to obtain these passes. Assertions were
 2. PO visual acceptance is complete. The broader `G10` five-session unaided player-validation gate remains `PENDING`.
 3. G1 is closed: the long-term economy file passes alone and the full single-worker Vitest run is clean with unchanged timeouts and assertions.
 4. KE-PLAY1 and preservation browser suites passed on the final remediation bundle.
-5. Release build must be regenerated after a clean commit so `git.dirty:false` and reconciled hashes can be audited.
-6. Deployment authorization applies only to the next verified build; PO visual acceptance is already recorded, and live cutover must wait for a fresh technical `PASS`, release-auditor `PASS`, backups/rollback proof and anonymous smoke gates.
+5. Release build was regenerated from clean commit `258a837` with `git.dirty:false`, reconciled hashes and `VITE_BASE_PATH=/kombi-empire/`.
+6. Deployment authorization applied to that next verified build; PO visual acceptance, technical round-4 `PASS`, release-auditor `PASS`, fresh backups/rollback proof and anonymous smoke gates all completed. Deployment evidence is `docs/reports/KE-UI1_DEPLOYMENT_REPORT.md`.

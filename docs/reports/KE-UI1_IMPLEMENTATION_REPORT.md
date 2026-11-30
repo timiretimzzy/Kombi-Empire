@@ -4,7 +4,7 @@
 - **Baseline:** working tree at `67ed0e20b4e882391b394c257aaff34722723d46`; live beta still `0.9.0-rc.6`
 - **Candidate:** `0.9.0-rc.7` (undeployed QA candidate)
 - **Implementation lane:** single writer, presentation-only
-- **Lifecycle state:** Implemented: **YES** · Tested: **YES (author-side gates complete)** · Verified: **YES (round 4 independent PASS)** · Human Validated: **YES (PO approved 2026-11-30)** · Deployed: **NO**
+- **Lifecycle state:** Implemented: **YES** · Tested: **YES (author-side gates complete)** · Verified: **YES (round 4 independent PASS)** · Human Validated: **YES (PO approved 2026-11-30)** · Deployed: **YES (RC7 cutover 2026-11-30)**
 
 ---
 
@@ -135,4 +135,4 @@ The isolated long-term economy file and the final full single-worker suite both 
 - **No test weakening:** PASS by assertion-replacement audit above and the six layout reruns, which strengthened gates.
 - **Human validation:** PO visual acceptance recorded on 2026-11-30 from the before/after screenshots. This does not close the broader `G10` five-session unaided player-validation gate.
 - **Known limitation:** this model cannot visually decode PNG pixels; the PO confirmation is the human evidence.
-- **Known limitation:** independent technical verification is `PASS` (round 4); the release-auditor gate, clean RC7 commit and reconciled release manifest remain open, so deployment is still blocked. The final full single-worker Vitest run passes with unchanged timeouts and assertions.
+- **Known limitation:** none blocking. Independent technical verification is `PASS` (round 4), the clean `258a837` release manifest was audited with `git.dirty:false`, and the release-auditor authorized cutover. Broader `G10` five-session unaided validation remains `PENDING`. The final full single-worker Vitest run passes with unchanged timeouts and assertions.

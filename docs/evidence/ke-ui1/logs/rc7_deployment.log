@@ -1,0 +1,41 @@
+[1/7] Current release: /opt/kombi-empire/releases/0.9.0-rc.6
+[2/7] Creating fresh verified backup in /var/backups/kombi-empire-beta/pre-0.9.0-rc.7-20261130T102012Z...
+current-release-0.9.0-rc.6.tar.gz: OK
+kombi-empire-api.service.conf: OK
+kombi_empire_beta.dump: OK
+timire.nginx.conf: OK
+[3/7] Staging frozen release 0.9.0-rc.7 into /opt/kombi-empire/releases/0.9.0-rc.7...
+[4/7] Verifying staged build manifest...
+{
+  "name": "kombi-empire",
+  "version": "0.9.0-rc.7",
+  "releaseChannel": "closed-beta-rc",
+  "builtAtIso": "2026-11-30T10:15:19.262Z",
+  "git": {
+    "commit": "258a837",
+    "branch": "main",
+    "dirty": false
+  },
+  "saveSchemaVersion": 12,
+  "nodeVersion": "v24.19.0",
+  "hashes": {
+    "clientBuildSha256": "577356c165195d1056b8a91c42c411c470a77a0bf55eeecae2303cda316a5523",
+    "backendBuildSha256": "1f9970ab1dfe6e6fcd3eee69af4048282a81d99b6fab8a4012aaa7b6f0a64c34"
+  },
+  "artifacts": {
+    "distFiles": 462,
+    "distBytes": 58110754,
+    "serverFiles": 20,
+    "serverBytes": 174173,
+    "modelGlbFiles": 62,
+    "modelBytes": 8731076,
+    "osmRoadFiles": 324,
+    "osmRoadBytes": 16671006
+  }
+}
+[5/7] Atomic cutover /opt/kombi-empire/current -> /opt/kombi-empire/releases/0.9.0-rc.7...
+[6/7] Restarting only kombi-empire-api.service and verifying local health...
+active
+{"ok":true,"service":"kombi-empire-api","database":"postgres","smtpConfigured":false,"timestamp":"2026-11-30T10:20:26.989Z"}
+[7/7] Deployed 0.9.0-rc.7. Nginx and sibling sites were not changed.
+Rollback: sudo ln -sfn /opt/kombi-empire/releases/0.9.0-rc.6 /opt/kombi-empire/current.next && sudo mv -Tf /opt/kombi-empire/current.next /opt/kombi-empire/current && sudo systemctl restart kombi-empire-api.service

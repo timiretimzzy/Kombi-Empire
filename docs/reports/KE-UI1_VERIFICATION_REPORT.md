@@ -5,7 +5,7 @@
 - **Verifier role:** independent, strictly read-only `technical-qa-verifier` session
 - **Model separation:** not asserted; the verifier inspected the actual working-tree diff and command evidence without editing files
 - **Latest independent verdict:** **PASS** (round 4) — technical sign-off only; deployment still requires clean RC7 commit, reconciled release manifest and release-auditor approval
-- **Lifecycle state:** Implemented: **YES** · Tested: **YES (author-side gates complete)** · Verified: **YES (round 4 independent PASS)** · Human Validated: **YES (PO approved 2026-11-30)** · Deployed: **NO**
+- **Lifecycle state:** Implemented: **YES** · Tested: **YES (author-side gates complete)** · Verified: **YES (round 4 independent PASS)** · Human Validated: **YES (PO approved 2026-11-30)** · Deployed: **YES (RC7 cutover 2026-11-30)**
 
 ---
 
@@ -91,7 +91,7 @@ Round 3 confirmed D1–D8 were genuinely remediated and independently reproduced
 
 Round 4 returned **PASS**. The verifier confirmed `docs/reports/KE-UI1_IMPLEMENTATION_REPORT.md:70` now cites `src/game/ui/drivingHud.ts:937` for visible alert copy and `:938` for full alert copy; those lines assign `elAlertText.textContent = visibleText` and `elAlertDetail.textContent = fullText`. D1–D8 remained closed, round 3 and D9 were honestly recorded, and no new unsupported claim or contradiction was introduced. Application code was byte-identical to round 3, so the verifier relied on round-3 command evidence rather than rerunning heavy suites; direct in-repo Playwright rerun remained `NOT TESTED` because the suites overwrite tracked screenshots. Model separation was not independently asserted.
 
-**Current gate decision:** technical verification is **PASS** (round 4). Deployment remains **BLOCKED** pending a clean RC7 commit, a regenerated release manifest with `git.dirty:false` and reconciled hashes, `release-auditor` PASS, fresh backups/rollback proof, and anonymous live smoke checks. PO visual acceptance is complete and the full single-worker Vitest suite is clean.
+**Current gate decision:** technical verification is **PASS** (round 4). The subsequent release audit returned `RELEASE AUTHORIZED: YES` / `PROCEED WITH CUTOVER: YES`; the clean `258a837` build was atomically deployed and anonymous live smoke checks passed. Evidence is in `docs/reports/KE-UI1_DEPLOYMENT_REPORT.md`. PO visual acceptance is complete and the full single-worker Vitest suite is clean; broader `G10` unaided sessions remain `PENDING`.
 
 ---
 
@@ -103,4 +103,4 @@ Round 4 returned **PASS**. The verifier confirmed `docs/reports/KE-UI1_IMPLEMENT
 | Tested | YES — typecheck, build, layout, focused Vitest, pure-TS isolation, isolated long-economy file, clean full single-worker Vitest and final-bundle preservation browser suites all pass. |
 | Verified | YES — round 4 independent `technical-qa-verifier` PASS after D1–D9 remediation. |
 | Human Validated | YES — PO approved the road-first HUD from before/after screenshots on 2026-11-30. |
-| Deployed | NO — live beta remains `0.9.0-rc.6`. |
+| Deployed | YES — live manifest reconciled to `0.9.0-rc.7 @ 258a837` after the audited atomic cutover. |

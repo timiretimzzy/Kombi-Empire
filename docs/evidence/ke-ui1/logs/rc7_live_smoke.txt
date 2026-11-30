@@ -1,0 +1,173 @@
+URL=https://timire.co.zw/kombi-empire/build-manifest.json
+STATUS=200
+HTTP/1.1 200 OK
+Server: nginx/1.24.0 (Ubuntu)
+Date: Mon, 30 Nov 2026 10:21:22 GMT
+Content-Type: application/json
+Content-Length: 708
+Last-Modified: Mon, 30 Nov 2026 10:15:19 GMT
+Connection: keep-alive
+ETag: "6b0d4cb7-2c4"
+Cache-Control: no-store
+X-Robots-Tag: noindex, nofollow, noarchive
+X-Content-Type-Options: nosniff
+Strict-Transport-Security: max-age=31536000
+Accept-Ranges: bytes
+
+
+---
+URL=https://timire.co.zw/kombi-empire/
+STATUS=200
+HTTP/1.1 200 OK
+Server: nginx/1.24.0 (Ubuntu)
+Date: Mon, 30 Nov 2026 10:21:23 GMT
+Content-Type: text/html
+Content-Length: 20619
+Last-Modified: Mon, 30 Nov 2026 10:15:11 GMT
+Connection: keep-alive
+Vary: Accept-Encoding
+ETag: "6b0d4caf-508b"
+Cache-Control: no-cache, must-revalidate
+X-Robots-Tag: noindex, nofollow, noarchive
+X-Frame-Options: DENY
+X-Content-Type-Options: nosniff
+Strict-Transport-Security: max-age=31536000
+Accept-Ranges: bytes
+
+
+---
+URL=https://timire.co.zw/kombi-empire/play/
+STATUS=200
+HTTP/1.1 200 OK
+Server: nginx/1.24.0 (Ubuntu)
+Date: Mon, 30 Nov 2026 10:21:25 GMT
+Content-Type: text/html
+Content-Length: 1821
+Last-Modified: Mon, 30 Nov 2026 10:15:11 GMT
+Connection: keep-alive
+ETag: "6b0d4caf-71d"
+Cache-Control: no-cache, must-revalidate
+X-Robots-Tag: noindex, nofollow, noarchive
+X-Frame-Options: DENY
+X-Content-Type-Options: nosniff
+Strict-Transport-Security: max-age=31536000
+Accept-Ranges: bytes
+
+
+---
+URL=https://timire.co.zw/kombi-empire/api/health
+STATUS=200
+HTTP/1.1 200 OK
+Server: nginx/1.24.0 (Ubuntu)
+Date: Mon, 30 Nov 2026 10:21:26 GMT
+Content-Type: application/json; charset=utf-8
+Transfer-Encoding: chunked
+Connection: keep-alive
+Cache-Control: no-store
+X-Content-Type-Options: nosniff
+X-Frame-Options: DENY
+Referrer-Policy: same-origin
+X-Frame-Options: SAMEORIGIN
+X-Content-Type-Options: nosniff
+Strict-Transport-Security: max-age=31536000
+
+
+---
+URL=https://timire.co.zw/
+STATUS=200
+HTTP/1.1 200 OK
+Server: nginx/1.24.0 (Ubuntu)
+Date: Mon, 30 Nov 2026 10:21:33 GMT
+Content-Type: text/html
+Content-Length: 1854
+Last-Modified: Tue, 27 Oct 2026 06:01:00 GMT
+Connection: keep-alive
+ETag: "6ae03e1c-73e"
+X-Frame-Options: SAMEORIGIN
+X-Content-Type-Options: nosniff
+Strict-Transport-Security: max-age=31536000
+Accept-Ranges: bytes
+
+
+---
+URL=https://timire.co.zw/stacked/
+STATUS=200
+HTTP/1.1 200 OK
+Server: nginx/1.24.0 (Ubuntu)
+Date: Mon, 30 Nov 2026 10:21:34 GMT
+Content-Type: text/html
+Content-Length: 1894
+Last-Modified: Tue, 27 Oct 2026 03:38:25 GMT
+Connection: keep-alive
+ETag: "6ae01cb1-766"
+X-Frame-Options: SAMEORIGIN
+X-Content-Type-Options: nosniff
+Strict-Transport-Security: max-age=31536000
+Accept-Ranges: bytes
+
+
+---
+URL=https://timire.co.zw/crazy-eights/
+STATUS=200
+HTTP/1.1 200 OK
+Server: nginx/1.24.0 (Ubuntu)
+Date: Mon, 30 Nov 2026 10:21:35 GMT
+Content-Type: text/html
+Content-Length: 918
+Last-Modified: Tue, 27 Oct 2026 04:09:22 GMT
+Connection: keep-alive
+ETag: "6ae023f2-396"
+X-Frame-Options: SAMEORIGIN
+X-Content-Type-Options: nosniff
+Strict-Transport-Security: max-age=31536000
+Accept-Ranges: bytes
+
+
+---
+URL=https://timire.co.zw/site/
+STATUS=200
+HTTP/1.1 200 OK
+Server: nginx/1.24.0 (Ubuntu)
+Date: Mon, 30 Nov 2026 10:21:36 GMT
+Content-Type: text/html
+Content-Length: 1169
+Last-Modified: Sat, 07 Nov 2026 08:29:30 GMT
+Connection: keep-alive
+ETag: "6aeee16a-491"
+X-Frame-Options: SAMEORIGIN
+X-Content-Type-Options: nosniff
+Strict-Transport-Security: max-age=31536000
+Accept-Ranges: bytes
+
+
+---
+URL=https://timire.co.zw/speed-roulette/
+STATUS=200
+HTTP/1.1 200 OK
+Server: nginx/1.24.0 (Ubuntu)
+Date: Mon, 30 Nov 2026 10:21:38 GMT
+Content-Type: text/html; charset=utf-8
+Content-Length: 11387
+Connection: keep-alive
+X-Content-Type-Options: nosniff
+Referrer-Policy: same-origin
+X-Frame-Options: SAMEORIGIN
+X-Content-Type-Options: nosniff
+Strict-Transport-Security: max-age=31536000
+
+
+---
+ANY_WWW_AUTHENTICATE=False
+ANY_401=False
+LIVE_VERSION=0.9.0-rc.7
+LIVE_COMMIT=258a837
+LIVE_DIRTY=False
+LIVE_SCHEMA=12
+LIVE_CLIENT_SHA256=577356c165195d1056b8a91c42c411c470a77a0bf55eeecae2303cda316a5523
+LIVE_BACKEND_SHA256=1f9970ab1dfe6e6fcd3eee69af4048282a81d99b6fab8a4012aaa7b6f0a64c34
+LIVE_DIST_FILES=462
+LIVE_DIST_BYTES=58110754
+LIVE_HEALTH_BODY={"ok":true,"service":"kombi-empire-api","database":"postgres","smtpConfigured":false,"timestamp":"2026-11-30T10:21:42.593Z"}
+INDEX_HAS_RC7_MAIN=True
+PLAY_HAS_RC7_PLAY=True
+SMOKE_RESULT=PASS

@@ -3,7 +3,7 @@
 - **Date:** 2026-11-30
 - **Candidate:** `0.9.0-rc.7 @ 67ed0e2` (undeployed QA build)
 - **Method:** PO written critique, real in-game browser screenshots, DOM geometry assertions and Review-pane image preview
-- **Lifecycle state:** Implemented: **YES** · Tested: **YES (author-side gates complete)** · Verified: **YES (round 4 independent PASS)** · Human Validated: **YES (PO approved 2026-11-30)** · Deployed: **NO**
+- **Lifecycle state:** Implemented: **YES** · Tested: **YES (author-side gates complete)** · Verified: **YES (round 4 independent PASS)** · Human Validated: **YES (PO approved 2026-11-30)** · Deployed: **YES (RC7 cutover 2026-11-30)**
 
 ---
 

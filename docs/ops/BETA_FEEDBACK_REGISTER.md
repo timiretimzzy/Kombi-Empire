@@ -1,7 +1,7 @@
 # Kombi Empire — Active Beta Feedback Register
 
 **Historical Baseline:** `v0.9.0-rc.3` (`b768c83` / `30a1172`)  
-**Current Beta Under Test:** live public beta remains `v0.9.0-rc.6`; `v0.9.0-rc.7` is the authorized QA/release candidate pending verified cutover. Confirm the live manifest before intake.  
+**Current Beta Under Test:** live public beta is `v0.9.0-rc.7 @ 258a837` after the verified 2026-11-30 cutover; RC6 remains preserved for rollback. Confirm the live manifest before intake.
 **Policy:** Managed under [05_BETA_FEEDBACK_LOOP.md](./05_BETA_FEEDBACK_LOOP.md). Never dismiss an item because existing automated tests pass.
 
 ---
@@ -168,7 +168,7 @@
 ---
 
 ### `FB-011` — Driving HUD Still Occupies Too Much of the Road
-- **Status:** `PO ACCEPTED — AWAITING VERIFIED RELEASE` — `KE-LIFE1` Lane E fix was rejected by the Product Owner; `KE-UI1` road-first redesign is implemented, author-tested, PO-approved from before/after screenshots and independently verified `PASS`; release audit/cutover remain pending
+- **Status:** `PO ACCEPTED — DEPLOYED IN RC7` — `KE-LIFE1` Lane E fix was rejected by the Product Owner; `KE-UI1` road-first redesign is implemented, author-tested, PO-approved, independently verified `PASS`, release-audited and live since 2026-11-30; uncoached human retest remains `PENDING`
 - **Description:** Permanent key-hint walls, stacked action buttons and competing pills confuse the player instead of returning screen space to the road. Product Owner rejection: “when I look at the screen, I should see Harare and the road first. I should not have to look through five different text boxes to find the road.”
 - **Reproduction Steps:**
   1. Enter Driving Mode on desktop `1366×820` and mobile `390×844` in the baseline build.
@@ -185,9 +185,9 @@
 
 ## RC7 public-beta intake workflow (2026-11-30)
 
-Use this workflow for every new observation received after the next authorized RC7 public beta cutover is live.
+Use this workflow for every new observation received on the live RC7 public beta.
 
-1. **Confirm the build first.** Record the live `/kombi-empire/build-manifest.json` version and commit hash, plus the player's browser/device. If the manifest does not match the authorized release candidate, stop and check deployment state before assigning a code root cause.
+1. **Confirm the build first.** Record the live `/kombi-empire/build-manifest.json` version and commit hash, plus the player's browser/device. If the manifest does not match the live RC7 release (`0.9.0-rc.7 @ 258a837`), stop and check deployment state before assigning a code root cause.
 2. **Create the next `FB-NNN` record** with all nine mandatory fields from `docs/ops/05_BETA_FEEDBACK_LOOP.md:20-32`. Use plain-language player description, not internal milestone jargon.
 3. **Reproduce independently** on desktop and, where relevant, at mobile `390×844`. Capture screenshot or recording. If reproduction fails, record that honestly; do not dismiss the report.
 4. **Triage severity** using `Critical / High / Medium / Low`. Any `Critical` core-loop break or misleading world issue pauses lower-priority feature work.
