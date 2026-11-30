@@ -83,7 +83,7 @@ test.describe('Kombi Empire KE-D1 — Modular Vehicles, 3D Inspection, Construct
       pageErrors.push(err.message);
     });
 
-    await page.goto('/');
+    await page.goto('/play/');
     await expect(page.locator('#game-canvas')).toBeVisible();
     await expect(page.getByTestId('hud-cash')).toBeVisible();
 

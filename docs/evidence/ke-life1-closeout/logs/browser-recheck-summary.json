@@ -1,0 +1,17 @@
+[
+    {
+        "suite":  "hud-mobile-fixed",
+        "exitCode":  1,
+        "log":  "docs/evidence/ke-life1-closeout/logs/browser-hud-mobile-fixed.log"
+    },
+    {
+        "suite":  "welcome-launch-fixed",
+        "exitCode":  0,
+        "log":  "docs/evidence/ke-life1-closeout/logs/browser-welcome-launch-fixed.log"
+    },
+    {
+        "suite":  "route-fixed-d2-fixed",
+        "exitCode":  1,
+        "log":  "docs/evidence/ke-life1-closeout/logs/browser-route-fixed-d2-fixed.log"
+    }
+]

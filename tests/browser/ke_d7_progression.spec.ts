@@ -13,7 +13,7 @@ test.describe('KE-D7 Progression, Entrepreneurial Tiers & Milestones Verificatio
     });
 
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto('/');
+    await page.goto('/play/');
     await page.waitForFunction(() => window.__KOMBI_APP__?.isReady() === true, {
       timeout: 25000,
     });
@@ -58,7 +58,7 @@ test.describe('KE-D7 Progression, Entrepreneurial Tiers & Milestones Verificatio
     page.on('pageerror', (err) => errors.push(err.message));
 
     await page.setViewportSize({ width: 360, height: 800 });
-    await page.goto('/');
+    await page.goto('/play/');
     await page.waitForFunction(() => window.__KOMBI_APP__?.isReady() === true, {
       timeout: 25000,
     });

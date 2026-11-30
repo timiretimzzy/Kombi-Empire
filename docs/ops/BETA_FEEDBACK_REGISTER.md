@@ -1,6 +1,7 @@
 # Kombi Empire — Active Beta Feedback Register
 
-**Baseline Under Test:** `v0.9.0-rc.3` (`b768c83` / `30a1172`)  
+**Historical Baseline:** `v0.9.0-rc.3` (`b768c83` / `30a1172`)  
+**Current Beta Under Test:** live public beta remains `v0.9.0-rc.6`; `v0.9.0-rc.7` is the authorized QA/release candidate pending verified cutover. Confirm the live manifest before intake.  
 **Policy:** Managed under [05_BETA_FEEDBACK_LOOP.md](./05_BETA_FEEDBACK_LOOP.md). Never dismiss an item because existing automated tests pass.
 
 ---
@@ -167,15 +168,33 @@
 ---
 
 ### `FB-011` — Driving HUD Still Occupies Too Much of the Road
-- **Status:** `FIXED — AWAITING HUMAN RETEST` — `KE-LIFE1` Lane E engineering verification `PASS`; uncoached human retest pending
-- **Description:** Permanent key-hint walls, stacked action buttons and competing pills confuse the player instead of returning screen space to the road.
+- **Status:** `PO ACCEPTED — AWAITING VERIFIED RELEASE` — `KE-LIFE1` Lane E fix was rejected by the Product Owner; `KE-UI1` road-first redesign is implemented, author-tested, PO-approved from before/after screenshots and independently verified `PASS`; release audit/cutover remain pending
+- **Description:** Permanent key-hint walls, stacked action buttons and competing pills confuse the player instead of returning screen space to the road. Product Owner rejection: “when I look at the screen, I should see Harare and the road first. I should not have to look through five different text boxes to find the road.”
 - **Reproduction Steps:**
   1. Enter Driving Mode on desktop `1366×820` and mobile `390×844` in the baseline build.
   2. Observe top actions, key hints, prompt placement, minimap, speed and passenger information.
 - **Severity:** `High`
 - **Affected Subsystem:** `Driving HUD`
-- **Supporting Screenshot or Recording:** `docs/reports/screenshots/ke-life1/hud/`; Stage 4 district screenshots.
+- **Supporting Screenshot or Recording:** Before: `docs/reports/screenshots/ke-ui1/before_*.png` (committed KE-LIFE1 blobs); after: `docs/reports/screenshots/ke-ui1/*.png` across desktop, mobile, camera, pickup, drop-off, wrong-stop, speeding, notification and management transition states.
 - **Suspected Root Cause:** CSS-only tier labels without runtime visibility policy.
-- **Verified Root Cause:** `src/game/ui/drivingHud.ts:215-241`, `:342-350`, `:263-270`; tier classes at `:192-352` were labels, not enforced visibility states.
-- **Proposed Solution:** Road-first hierarchy with contextual controls, preserved essential cues, zero key-hint wall, and desktop/mobile overflow checks.
-- **Regression Test:** `tests/browser/keLife1HudLayout.spec.ts`; human retest must confirm next action, speed, turn guidance and passenger destination remain obvious on both desktop and mobile.
+- **Verified Root Cause:** Read-only audit at `docs/reports/KE-UI1_INVESTIGATION_REPORT.md`: the pre-redesign HUD rendered up to four duplicate destination/distance treatments, four passenger-status treatments and two route cards; see `src/game/ui/drivingHud.ts` pre-change template lines cited in that report. The problem was information architecture, not font size.
+- **Proposed Solution:** `KE-UI1` road-first edge composition with one authoritative display per category, icon-only labelled actions, compact dismissible coachmark, on-demand drawer, edge alert and single transient toast.
+- **Regression Test:** `tests/browser/keLife1HudLayout.spec.ts` plus `tests/browser/ke_play1_usability_qa.spec.ts`; stronger geometry, duplication, no-centre-panel, overlap, accessibility and touch-target gates pass across chromium, firefox and mobile-viewport-chrome. PO retest approved the road-first composition on 2026-11-30; broader unaided player validation remains `PENDING`.
+
+---
+
+## RC7 public-beta intake workflow (2026-11-30)
+
+Use this workflow for every new observation received after the next authorized RC7 public beta cutover is live.
+
+1. **Confirm the build first.** Record the live `/kombi-empire/build-manifest.json` version and commit hash, plus the player's browser/device. If the manifest does not match the authorized release candidate, stop and check deployment state before assigning a code root cause.
+2. **Create the next `FB-NNN` record** with all nine mandatory fields from `docs/ops/05_BETA_FEEDBACK_LOOP.md:20-32`. Use plain-language player description, not internal milestone jargon.
+3. **Reproduce independently** on desktop and, where relevant, at mobile `390×844`. Capture screenshot or recording. If reproduction fails, record that honestly; do not dismiss the report.
+4. **Triage severity** using `Critical / High / Medium / Low`. Any `Critical` core-loop break or misleading world issue pauses lower-priority feature work.
+5. **Read-only root-cause audit** must cite exact `repo/path:line` evidence. Until then, `Verified Root Cause` remains `UNVERIFIED`.
+6. **Fix in a scoped lane** with a targeted regression test that exercises the observed defect path. Never weaken or delete assertions.
+7. **Independent verification** must inspect the actual diff, run prescribed commands and issue exactly `PASS`, `FAIL` or `NOT TESTED`, per `docs/ops/02_INDEPENDENT_VERIFICATION_PROTOCOL.md:31-34`. `CONDITIONAL PASS` is not a valid verifier verdict.
+8. **Human retest is mandatory.** A report can only close when the original or another uncoached player confirms the fix. Automated green tests alone are never closure evidence.
+9. **Feed unresolved patterns into the next milestone.** Prefer issues that damage fun, clarity, driving feel, Harare authenticity or performance over feature-count expansion.
+
+Player-facing copy is in `docs/reports/KE-LIFE1_BETA_TESTING_INSTRUCTIONS.md`.

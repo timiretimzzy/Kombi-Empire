@@ -16,7 +16,7 @@ test.describe('KE-D15 Kombi Dealership Showroom, Custom Fleet Naming & Ownership
     const errors: string[] = [];
     page.on('pageerror', (err) => errors.push(err.message));
 
-    await page.goto('/');
+    await page.goto('/play/');
     await waitForSceneReady(page);
     await page.evaluate(async () => {
       localStorage.clear();

@@ -255,14 +255,20 @@ test.describe('KE-PLAY1 Genuine First-Shift Passenger Journey & World-Consistenc
     await page.locator('[data-action="close-drawer"]').click();
 
     // 5. Minimap orientation is an explicit, persisted player choice.
-    await page.getByTestId('btn-drv-map-mode').click();
+    // KE-UI1: coarse viewports keep this control in the drawer, not the top strip.
+    if (isMobileProject) await page.getByTestId('btn-drv-assist').click();
+    const mapModeControl = isMobileProject
+      ? page.locator('.drv-drawer [data-action="map-mode"]')
+      : page.getByTestId('btn-drv-map-mode');
+    await mapModeControl.click();
     await expect(page.getByTestId('btn-drv-map-mode')).toHaveText('NORTH UP');
     const minimapPreference = await page.evaluate(
       () => localStorage.getItem('kombi-empire:driving-preferences:v1') ?? ''
     );
     expect(minimapPreference).toContain('north_up');
-    await page.getByTestId('btn-drv-map-mode').click();
+    await mapModeControl.click();
     await expect(page.getByTestId('btn-drv-map-mode')).toHaveText('HDG UP');
+    if (isMobileProject) await page.locator('[data-action="close-drawer"]').click();
 
     // 6. Board commuters at Harare Central Rank using the real HUD interaction.
     const pickup = await getPoi(page, 'poi_cbd_rank');
@@ -322,21 +328,31 @@ test.describe('KE-PLAY1 Genuine First-Shift Passenger Journey & World-Consistenc
         .getBoundingClientRect();
       const turn = document.querySelector('[data-testid="drv-turn-guidance"]')!.getBoundingClientRect();
       const map = document.querySelector('[data-drv="minimap"]')!.getBoundingClientRect();
+      const interact = document
+        .querySelector<HTMLElement>('[data-testid="btn-drv-interact"]')!
+        .getBoundingClientRect();
+      const alert = document.querySelector<HTMLElement>('[data-drv="alert"]')!;
+      const alertRect = alert.getBoundingClientRect();
       return {
         overflowPx: document.documentElement.scrollWidth - window.innerWidth,
         tripVisible: trip.width > 0 && trip.height > 0,
         turnVisible: turn.width > 0 && turn.height > 0,
         minimapWidth: Math.round(map.width),
-        interactHeight: Math.round(
-          document.querySelector<HTMLElement>('[data-testid="btn-drv-interact"]')!.getBoundingClientRect().height
-        ),
+        interactHeight: Math.round(interact.height),
+        interactVisible: interact.width > 0 && interact.height > 0,
+        alertVisible:
+          alertRect.width > 0 && alertRect.height > 0 && getComputedStyle(alert).display !== 'none',
+        alertText: alert.textContent ?? '',
       };
     });
     expect(mobileLayout.overflowPx).toBeLessThanOrEqual(2);
     expect(mobileLayout.tripVisible).toBe(true);
     expect(mobileLayout.turnVisible).toBe(true);
     expect(mobileLayout.minimapWidth).toBeLessThanOrEqual(140);
-    expect(mobileLayout.interactHeight).toBeGreaterThanOrEqual(44);
+    // KE-UI1: a wrong stop produces one edge warning, not an actionable prompt.
+    expect(mobileLayout.interactVisible).toBe(false);
+    expect(mobileLayout.alertVisible).toBe(true);
+    expect(mobileLayout.alertText).toContain('Wrong stop');
     await assertNoDeveloperCopy(page, 'mobile driving');
     await page.screenshot({ path: path.join(SHOT_DIR, 'after_03_mobile_driving.png') });
     await page.setViewportSize(isMobileProject ? mobileViewport : desktopViewport);
@@ -345,6 +361,11 @@ test.describe('KE-PLAY1 Genuine First-Shift Passenger Journey & World-Consistenc
     const destination = await getPoi(page, 'poi_mbare_stop');
     await placeKombiAt(page, destination);
     await waitForPromptKind(page, 'alight_passengers', true);
+    await page.setViewportSize(mobileViewport);
+    await page.waitForTimeout(180);
+    await expect(page.getByTestId('btn-drv-interact')).toBeVisible();
+    const interactBox = await page.getByTestId('btn-drv-interact').boundingBox();
+    expect(interactBox?.height ?? 0).toBeGreaterThanOrEqual(44);
     await expect(page.getByTestId('btn-drv-interact')).toBeEnabled();
     await expect(page.getByTestId('btn-drv-interact')).toHaveText(/drop off/i);
     await expect(page.getByTestId('drv-stop-status')).toHaveClass(/correct-stop/);

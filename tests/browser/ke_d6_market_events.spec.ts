@@ -13,7 +13,7 @@ test.describe('KE-D6 AI Competitors, Harare Random Events & Reputation Breakdown
     });
 
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto('/');
+    await page.goto('/play/');
     await page.waitForFunction(() => window.__KOMBI_APP__?.isReady() === true, {
       timeout: 25000,
     });
@@ -72,7 +72,7 @@ test.describe('KE-D6 AI Competitors, Harare Random Events & Reputation Breakdown
       { width: 360, height: 800, name: '05_mobile_360_market.png' },
     ]) {
       await page.setViewportSize({ width: vp.width, height: vp.height });
-      await page.goto('/');
+      await page.goto('/play/');
       await page.waitForFunction(() => window.__KOMBI_APP__?.isReady() === true, {
         timeout: 25000,
       });

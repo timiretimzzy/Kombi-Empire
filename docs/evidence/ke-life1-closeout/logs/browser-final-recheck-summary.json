@@ -1,0 +1,12 @@
+[
+    {
+        "suite":  "hud-mobile-final",
+        "exitCode":  0,
+        "log":  "docs/evidence/ke-life1-closeout/logs/browser-hud-mobile-final.log"
+    },
+    {
+        "suite":  "route-fixed-d2-final",
+        "exitCode":  0,
+        "log":  "docs/evidence/ke-life1-closeout/logs/browser-route-fixed-d2-final.log"
+    }
+]

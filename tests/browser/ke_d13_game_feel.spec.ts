@@ -19,7 +19,7 @@ test.describe('KE-D13 Game Experience, Visual Identity & Tactile Feedback Overha
     });
     page.on('pageerror', (err) => errors.push(err.message));
 
-    await page.goto('/');
+    await page.goto('/play/');
     await waitForSceneReady(page);
     await page.evaluate(async () => {
       localStorage.clear();

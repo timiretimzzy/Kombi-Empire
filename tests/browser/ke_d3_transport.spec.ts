@@ -82,7 +82,7 @@ test.describe('KE-D3 Passenger Demand, Rank Queues, Boarding, Fare Elasticity & 
 
     const outDir = 'docs/reports/screenshots/ke-d3';
     await page.setViewportSize({ width: 1280, height: 720 });
-    await page.goto('/');
+    await page.goto('/play/');
     await page.waitForFunction(
       () => {
         const w = window as unknown as {
@@ -363,7 +363,7 @@ test.describe('KE-D3 Passenger Demand, Rank Queues, Boarding, Fare Elasticity & 
 
     const outDir = 'docs/reports/screenshots/ke-d3';
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto('/');
+    await page.goto('/play/');
     await page.waitForFunction(
       () => {
         const w = window as unknown as {

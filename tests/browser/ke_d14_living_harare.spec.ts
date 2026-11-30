@@ -18,7 +18,7 @@ test.describe('KE-D14 Living Harare 3D World, Instanced Traffic & Lighting Verif
     const errors: string[] = [];
     page.on('pageerror', (err) => errors.push(err.message));
 
-    await page.goto('/');
+    await page.goto('/play/');
     await waitForSceneReady(page);
 
     const isDesktopChrome = testInfo.project.name === 'chromium';

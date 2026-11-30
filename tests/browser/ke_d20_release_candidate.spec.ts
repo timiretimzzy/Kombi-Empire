@@ -21,7 +21,7 @@ test.describe('KE-D20 Full Release Candidate Gameplay QA (KE-D16 Build, KE-D17 D
     });
     page.on('pageerror', (err) => errors.push(err.message));
 
-    await page.goto('/');
+    await page.goto('/play/');
     await waitForSceneReady(page);
     await page.evaluate(async () => {
       localStorage.clear();

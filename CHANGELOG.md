@@ -3,20 +3,34 @@
 All notable changes to **Kombi Empire** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased] — `KE-LIFE1`: Living 1:1 Harare Open World (Verified Locally · Not Deployed)
+## [0.9.0-rc.7] — `KE-LIFE1`: Living 1:1 Harare Open World (Release Candidate)
+
+### Release Preparation (2026-11-30)
+- Version promoted from `0.9.0-rc.6` to `0.9.0-rc.7`. RC6 remains preserved as the immediate rollback release.
+- Closeout source commit is `67ed0e20b4e882391b394c257aaff34722723d46`; the release build must be generated from the clean RC7 commit containing closeout evidence and scoped Playwright route corrections.
+- Product Owner explicitly authorized deployment to the existing public beta at `https://timire.co.zw/kombi-empire/`; deployment remains gated on verification and release-auditor approval.
 
 ### Added & Implemented
 - Restored genuine high-speed kombi performance through rebalanced pure-TS physics while preserving the protected low-speed rank/traffic/parking/reversing controls, steering assist and collision response.
 - Added deterministic caution→citation speeding enforcement with fixed ZRP and visible mobile patrol sources, cooldowns, graduated fines and every debit routed through `SimulationEngine.applyCashChange()`.
 - Rebuilt the Driving HUD as a road-first hierarchy: key-hint wall removed, top actions reduced, essential speed/navigation/passenger/enforcement cues preserved, and desktop/mobile overflow checks retained.
+- Replaced the rejected KE-LIFE1 HUD with the `KE-UI1` road-first edge composition: one top strip, one navigation cue, one instrument cluster, one contextual prompt, one edge alert, one transient toast, a compact coachmark and an on-demand drawer. Duplicate destination/distance/passenger copy was removed, icon-only actions gained accessible labels/tooltips, and mobile `390×844` geometry/touch-target gates were strengthened. No driving physics, passenger, cash, save-schema, backend, dependency or asset changes are included.
 - Added deterministic district/hour/weather traffic profiles, bounded police patrol lifecycles, OSM-derived crossing/signal/restriction/speed-sign metadata, district-specific instanced roadside decor, and bounded rank NPC roles (mahwindi, vendors, pedestrians, ZRP and council officers).
 - Wired these runtime-only systems in `src/main.ts` and the driving renderer with explicit frame ordering: traffic profile before `session.step()`, patrol observation after `step()` and before audio pulses; no Save V12 schema field was added.
 
 ### Safeguards & Honest Status
-- Independent read-only verification, exact command evidence and five-state lifecycle tracking are recorded in `docs/reports/KE-LIFE1_VERIFICATION_REPORT.md` and `docs/reports/KE-LIFE1_FINAL_ACCEPTANCE_REPORT.md`.
-- Visual captures from CBD rank, Mbare, Southerton, Highfield, Glen View and Borrowdale are recorded in `docs/reports/KE-LIFE1_VISUAL_QA_REPORT.md`; automated copy/diagnostic checks passed, but human visual review is `PENDING`.
-- `G10 Human Validation` remains `PENDING` (`0/5` unaided sessions); no player-facing confirmation is claimed.
-- **Deployed:** `NO`. Public beta remains `v0.9.0-rc.6` at `https://timire.co.zw/kombi-empire/`; no Product Owner release authorization or release-auditor gate was requested.
+- Closeout evidence is recorded in `docs/reports/KE-LIFE1_CLOSEOUT_GIT_STATE_REPORT.md`, `KE-LIFE1_HIGH_SPEED_VALIDATION_REPORT.md`, `KE-LIFE1_WORLD_RUNTIME_AUDIT.md`, `KE-LIFE1_HARARE_AUTHENTICITY_GAP_REPORT.md` and `KE-LIFE1_HUD_AND_BROWSER_HARNESS_REPORT.md`.
+- The rejected KE-LIFE1 HUD was replaced by `KE-UI1`; evidence is in `docs/reports/KE-UI1_{INVESTIGATION,IMPLEMENTATION_PLAN,IMPLEMENTATION,VISUAL_QA,VERIFICATION,SESSION}_REPORT.md`. PO visual acceptance was confirmed on 2026-11-30; independent technical verification returned `PASS` in round 4 after D1–D9 remediation. Release audit remains pending.
+- Real integrated physics reached `164 km/h` empty and `160.2 km/h` loaded H100 speeds; worn loaded H100 reached `156.5 km/h`. Human feel validation remains `PENDING`.
+- OSM road geometry is real (`59,600` segments / `7,559.2 km`), but building footprints and land-use polygons remain absent; mobile patrols are simulation-only and council officers were not visually sampled. These beta limitations are documented in `docs/reports/KE-LIFE1_HARARE_AUTHENTICITY_GAP_REPORT.md` and `KE-LIFE1_WORLD_RUNTIME_AUDIT.md`.
+- PO visual acceptance of `KE-UI1` was confirmed on 2026-11-30; the broader `G10 Human Validation` gate remains `PENDING` (`0/5` unaided sessions).
+- **Deployed:** pending clean RC7 commit, reconciled release manifest, release-auditor approval and authorized cutover. Public beta remains `v0.9.0-rc.6` until the atomic switch is completed.
+
+---
+
+## [Unreleased]
+
+No changes yet.
 
 ---
 

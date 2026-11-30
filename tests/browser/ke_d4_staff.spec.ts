@@ -13,7 +13,7 @@ test.describe('KE-D4 Staff Recruitment, Shifts, Fatigue, Payroll & Incidents Ver
     });
 
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto('/');
+    await page.goto('/play/');
     await page.waitForFunction(() => window.__KOMBI_APP__?.isReady() === true, {
       timeout: 25000,
     });
@@ -112,7 +112,7 @@ test.describe('KE-D4 Staff Recruitment, Shifts, Fatigue, Payroll & Incidents Ver
       { width: 360, height: 800, name: '06_mobile_360_staff.png' },
     ]) {
       await page.setViewportSize({ width: vp.width, height: vp.height });
-      await page.goto('/');
+      await page.goto('/play/');
       await page.waitForFunction(() => window.__KOMBI_APP__?.isReady() === true, {
         timeout: 25000,
       });

@@ -1,0 +1,51 @@
+capturedAtIso=2026-11-30T04:20:22Z
+purpose=Read-only inspection of live RC6 before authorized RC7 backup/cutover.
+sshAccess=BatchMode key auth as root@161.97.115.59 using ~/.ssh/id_ed25519; ~/.ssh/id_zivvvo rejected.
+
+REMOTE_COMMANDS
+printf 'DATE='; date -u +%FT%TZ
+printf 'SYMLINK='; readlink -f /opt/kombi-empire/current
+printf 'CURRENT_LINK='; readlink /opt/kombi-empire/current
+printf 'RELEASES='; ls -1 /opt/kombi-empire/releases | tr '\n' ' '
+printf 'SERVICE='; systemctl is-active kombi-empire-api.service
+printf 'SERVICE_ENABLED='; systemctl is-enabled kombi-empire-api.service
+printf 'PG_ISREADY='; pg_isready -h 127.0.0.1
+printf 'MANIFEST='; cat /opt/kombi-empire/current/dist/build-manifest.json | head -c 400
+printf 'BACKUPS='; ls -1 /var/backups/kombi-empire-beta | tail -n 8
+nginx -t
+printf 'DISK='; df -h / | tail -n 1
+printf 'LOCAL_API_HEALTH='; curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:5104/api/health
+printf 'LOCAL_API_BODY='; curl -fsS http://127.0.0.1:5104/api/health
+printf 'SERVICE_ENV_FILES='; systemctl show kombi-empire-api.service -p EnvironmentFiles --value
+printf 'BACKUP_SCRIPT='; ls -l /usr/local/sbin/kombi-empire-beta-backup.sh
+
+REMOTE_OUTPUT
+DATE=2026-11-30T04:20:01Z
+SYMLINK=/opt/kombi-empire/releases/0.9.0-rc.6
+CURRENT_LINK=/opt/kombi-empire/releases/0.9.0-rc.6
+RELEASES=0.9.0-rc.2 0.9.0-rc.3 0.9.0-rc.4 0.9.0-rc.5 0.9.0-rc.6
+SERVICE=active
+SERVICE_ENABLED=enabled
+PG_ISREADY=127.0.0.1:5432 - accepting connections
+MANIFEST_VERSION=0.9.0-rc.6
+MANIFEST_COMMIT=87c0294
+MANIFEST_GIT_DIRTY=false
+MANIFEST_SAVE_SCHEMA=12
+MANIFEST_CLIENT_SHA256=42094779abc01b26686db07a77a8975c8794513273eebf0192f28502cc32e615
+BACKUPS=ke-play1-rc4-cutover-20261128T021631Z ke-play1-rc4-cutover-20261128T021649Z ke-rc5-cutover-20261128T044104Z ke-rc6-cutover-20261128T100732Z kombi_empire_beta_pre_rc3_20261127T154634Z.dump pre-cutover-20261127T131909Z timire.nginx.pre-deploy3-20261127T144812Z.bak timire.nginx.pre-rc3-20261127T154634Z.bak
+NGINX_TEST=configuration file /etc/nginx/nginx.conf syntax is ok; test is successful; unrelated warnings only for fieldpos.co.zw, supporta, teeandco and duplicate 161.97.115.59 server name.
+DISK=/dev/sda1 145G total, 77G used, 68G available, 54% use
+LOCAL_API_HEALTH=200
+LOCAL_API_BODY={"ok":true,"service":"kombi-empire-api","database":"postgres","smtpConfigured":false,"timestamp":"2026-11-30T04:20:22.781Z"}
+SERVICE_ENV_FILES=/etc/timire/kombi-empire-beta.env (ignore_errors=no)
+BACKUP_SCRIPT=-rwx------ 1 root root 413 Nov 27 14:21 /usr/local/sbin/kombi-empire-beta-backup.sh
+
+ANONYMOUS_HTTPS_CHECKS (curl.exe from local workspace)
+https://timire.co.zw/kombi-empire/ -> HTTP/1.1 200 OK; Content-Type text/html; Cache-Control no-cache, must-revalidate; X-Robots-Tag noindex, nofollow, noarchive; Strict-Transport-Security max-age=31536000
+https://timire.co.zw/kombi-empire/play/ -> HTTP/1.1 200 OK; same headers
+https://timire.co.zw/kombi-empire/api/health -> HTTP/1.1 200 OK; application/json; Cache-Control no-store; HSTS
+https://timire.co.zw/kombi-empire/build-manifest.json -> HTTP/1.1 200 OK; application/json; Cache-Control no-store; X-Robots-Tag noindex, nofollow, noarchive; HSTS
+No WWW-Authenticate header and no redirect were observed on any checked URL.
+
+NOTE
+The first internal probe used /health and returned 404. The documented and correct service path is /api/health, which returned 200. This is not an application defect.

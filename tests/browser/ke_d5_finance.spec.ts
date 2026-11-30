@@ -13,7 +13,7 @@ test.describe('KE-D5 Finance, Ledger, Loans & Multi-Slot Save/Load Verification'
     });
 
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto('/');
+    await page.goto('/play/');
     await page.waitForFunction(() => window.__KOMBI_APP__?.isReady() === true, {
       timeout: 25000,
     });
@@ -91,7 +91,7 @@ test.describe('KE-D5 Finance, Ledger, Loans & Multi-Slot Save/Load Verification'
       { width: 360, height: 800, name: '06_mobile_360_finance_loans.png' },
     ]) {
       await page.setViewportSize({ width: vp.width, height: vp.height });
-      await page.goto('/');
+      await page.goto('/play/');
       await page.waitForFunction(() => window.__KOMBI_APP__?.isReady() === true, {
         timeout: 25000,
       });

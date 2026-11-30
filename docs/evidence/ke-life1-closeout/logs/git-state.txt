@@ -1,0 +1,145 @@
+capturedAtIso=2026-11-30T04:15:31.6501125Z
+branch=main
+head=67ed0e20b4e882391b394c257aaff34722723d46
+statusBegin
+? docs/evidence/ke-life1-closeout/
+statusEnd
+logBegin
+* 67ed0e2 (HEAD -> main, ke-sound1) feat(ke-life1): integrate living Harare open-world systems
+* 50d2a93 KE-LIFE1 Lane F: add bounded rank NPC simulation and instanced renderer
+* 7672e20 KE-LIFE1 Lane D: add OSM-derived infrastructure and speed metadata
+* dd2f823 KE-LIFE1 Lane C: add district roadside environment decor module
+* b058f94 KE-LIFE1 Lane B: preserve exact traffic defaults without a profile
+* 4e59259 KE-LIFE1 Lane B: add deterministic traffic profiles and patrol simulation
+| * 87331a2 (ke-life1/lane-b) KE-LIFE1 Lane B: preserve exact traffic defaults without a profile
+| * 056af08 KE-LIFE1 Lane B: add deterministic traffic profiles and patrol simulation
+|/  
+| * a0c6b1f (ke-life1/lane-d) KE-LIFE1 Lane D: add OSM-derived infrastructure and speed metadata
+|/  
+| * 0eacba9 (ke-life1/lane-c) KE-LIFE1 Lane C: add district roadside environment decor module
+|/  
+| * 376fc7e (ke-life1/lane-f) KE-LIFE1 Lane F: add bounded rank NPC simulation and instanced renderer
+|/  
+* 647cc55 KE-LIFE1: record Lane E integration verification logs
+* 376c570 KE-LIFE1 Lane E: road-first driving HUD declutter
+| * c26f684 (ke-life1/lane-e) KE-LIFE1 Lane E: road-first driving HUD declutter
+|/  
+* 55138e4 feat(ke-life1): add real 160 km/h kombis and observed speeding enforcement
+| * 5057b54 (ke-life1/lane-a) feat(ke-life1): add real 160 km/h kombis and observed speeding enforcement
+|/  
+* 4b8c55a docs(ke-life1): record verified baseline and shared contracts
+* 337ed23 docs(release): record RC6 live cutover and KE-SOUND1 deployment evidence
+* e51d83d docs(release): reconcile normalized backend hash in RC6 manifest
+* 87c0294 docs(release): reconcile RC6 build identity in changelog
+* 3c32ee5 chore(release): cut v0.9.0-rc.6 for KE-SOUND1 public beta
+* 212bfe5 feat(audio): add simulation-driven KE-SOUND1 soundscape
+* c9d1811 docs(release): record RC5 public beta cutover and live evidence
+* 30225f8 docs(evidence): preserve RC5 driving HUD layout screenshots
+* 2210b27 fix(KE-PLAY1): restore driving HUD button label alignment
+* 6f5d7fd docs(evidence): preserve RC4 release verification artifacts
+* 5744f46 chore(release): prepare KE-PLAY1 public beta RC4 from verified integration
+* a49abf3 fix(KE-PLAY1): complete first-shift journey and Harare world consistency
+*   84c66bb Merge KE-PLAY1 Lane D (ui-ux-auditor): 3-tier HUD, passenger/navigation cues, onboarding strip, copy scrub & mobile layout
+|\  
+| * 00fdd82 KE-PLAY1 Lane D: 3-tier driving HUD, passenger/navigation cues, onboarding strip, copy scrub & mobile layout
+* | 6d50168 docs(KE-PLAY1): record Lane D follow-up gate PASS and owner-aligned CSS scope
+|/  
+| * 24c6a33 (codex/ke-play1-lane-d) KE-PLAY1 Lane D: 3-tier driving HUD, passenger/navigation cues, onboarding strip, copy scrub & mobile layout
+|/  
+*   f2356fc Merge KE-PLAY1 Lane B (driving-engineer): passenger destination routing, turn-by-turn GPS & driving assists
+|\  
+| * 102daa0 (codex/ke-play1-lane-b) KE-PLAY1 Lane B: passenger destination routing, turn-by-turn GPS, driving assists & clean contract copy
+| * 3f56adc WIP(KE-PLAY1 Lane B): preserve driving/navigation work in progress
+* | 341f1bd docs(KE-PLAY1): record coordinator-approved navigation DTO amendment after Lane B audit
+* | deeff40 docs(KE-PLAY1): record plan review, chronology deviation & corrected Lane D/integration acceptance criteria
+|/  
+*   7a54b07 (subagent-KE-PLAY1-Lane-B-Driving-Engineer-driving-engineer-5dd20867, ke-play1/lane-b) Merge KE-PLAY1 Lane C (world-integrity-auditor): road markings, terrain UV lock, chunk continuity, minimap math
+|\  
+| * dea241d (ke-play1/lane-c) KE-PLAY1 Lane C: fix road marking stability, terrain UV lock, chunk continuity & minimap math
+* |   db52447 Merge KE-PLAY1 Lane A (gameplay-designer): onboarding, conservation-safe exchange, Save V12 additive, copy
+|\ \  
+logEnd
+worktreesBegin
+worktree C:/Users/TIMIRE/Desktop/KOMBI EMPIRE
+HEAD 67ed0e20b4e882391b394c257aaff34722723d46
+branch refs/heads/main
+
+worktree C:/Users/TIMIRE/.codex/worktrees/ke-play1-lane-b/KOMBI EMPIRE
+HEAD 7a54b07d02cfe2f7ba37e982fc662f9f2dd08d9d
+detached
+
+worktree C:/Users/TIMIRE/.codex/worktrees/ke-play1-lane-d/KOMBI EMPIRE
+HEAD 24c6a3382bbadf2e8c5fd84a40a98ec5509f483e
+branch refs/heads/codex/ke-play1-lane-d
+
+worktree C:/Users/TIMIRE/.gemini/antigravity/worktrees/6d43e3ee-c190-4226-a52f-dc2abf644c83/subagent-KE-PLAY1-Lane-A-Gameplay-Designer-gameplay-designer-92574a24
+HEAD 305ab69e121f4929b48310d70d1a7764d1d8d7ae
+branch refs/heads/ke-play1/lane-a
+
+worktree C:/Users/TIMIRE/.gemini/antigravity/worktrees/6d43e3ee-c190-4226-a52f-dc2abf644c83/subagent-KE-PLAY1-Lane-B-Driving-Engineer-driving-engineer-5dd20867
+HEAD 7a54b07d02cfe2f7ba37e982fc662f9f2dd08d9d
+branch refs/heads/ke-play1/lane-b
+
+worktree C:/Users/TIMIRE/.gemini/antigravity/worktrees/6d43e3ee-c190-4226-a52f-dc2abf644c83/subagent-KE-PLAY1-Lane-C-World-Integrity-Auditor-world-integrity-auditor-6793c008
+HEAD dea241de985fd25a860ed2fb354bec4801a13384
+branch refs/heads/ke-play1/lane-c
+
+worktree C:/Users/TIMIRE/.local/share/opencode/worktree/62af06/ke-life1/lane-a
+HEAD 5057b541db691f2895dffa886dcafd94563cb21e
+branch refs/heads/ke-life1/lane-a
+
+worktree C:/Users/TIMIRE/.local/share/opencode/worktree/62af06/ke-life1/lane-b
+HEAD 87331a2b47ddb1f9e8fa4ed381b34c507e28708a
+branch refs/heads/ke-life1/lane-b
+
+worktree C:/Users/TIMIRE/.local/share/opencode/worktree/62af06/ke-life1/lane-c
+HEAD 0eacba90d62326bea9ed78a24137d2ccbd6396ee
+branch refs/heads/ke-life1/lane-c
+
+worktree C:/Users/TIMIRE/.local/share/opencode/worktree/62af06/ke-life1/lane-d
+HEAD a0c6b1f350213a001c79c48cb713c37ee512ab15
+branch refs/heads/ke-life1/lane-d
+
+worktree C:/Users/TIMIRE/.local/share/opencode/worktree/62af06/ke-life1/lane-e
+HEAD c26f6844aa1de86ee93f5fe29b4464f71f38028b
+branch refs/heads/ke-life1/lane-e
+
+worktree C:/Users/TIMIRE/.local/share/opencode/worktree/62af06/ke-life1/lane-f
+HEAD 376fc7ef03c03f63bef082d5ce3286dce5b3cab1
+branch refs/heads/ke-life1/lane-f
+
+worktree C:/Users/TIMIRE/.local/share/opencode/worktree/62af06/ke-sound1
+HEAD 67ed0e20b4e882391b394c257aaff34722723d46
+branch refs/heads/ke-sound1
+
+worktreesEnd
+stashesBegin
+stashesEnd
+remotesBegin
+remotesEnd
+branchesBegin
+  codex/ke-play1-lane-b                                                             102daa0 KE-PLAY1 Lane B: passenger destination routing, turn-by-turn GPS, driving assists & clean contract copy
++ codex/ke-play1-lane-d                                                             24c6a33 (C:/Users/TIMIRE/.codex/worktrees/ke-play1-lane-d/KOMBI EMPIRE) KE-PLAY1 Lane D: 3-tier driving HUD, passenger/navigation cues, onboarding strip, copy scrub & mobile layout
++ ke-life1/lane-a                                                                   5057b54 (C:/Users/TIMIRE/.local/share/opencode/worktree/62af06/ke-life1/lane-a) feat(ke-life1): add real 160 km/h kombis and observed speeding enforcement
++ ke-life1/lane-b                                                                   87331a2 (C:/Users/TIMIRE/.local/share/opencode/worktree/62af06/ke-life1/lane-b) KE-LIFE1 Lane B: preserve exact traffic defaults without a profile
++ ke-life1/lane-c                                                                   0eacba9 (C:/Users/TIMIRE/.local/share/opencode/worktree/62af06/ke-life1/lane-c) KE-LIFE1 Lane C: add district roadside environment decor module
++ ke-life1/lane-d                                                                   a0c6b1f (C:/Users/TIMIRE/.local/share/opencode/worktree/62af06/ke-life1/lane-d) KE-LIFE1 Lane D: add OSM-derived infrastructure and speed metadata
++ ke-life1/lane-e                                                                   c26f684 (C:/Users/TIMIRE/.local/share/opencode/worktree/62af06/ke-life1/lane-e) KE-LIFE1 Lane E: road-first driving HUD declutter
++ ke-life1/lane-f                                                                   376fc7e (C:/Users/TIMIRE/.local/share/opencode/worktree/62af06/ke-life1/lane-f) KE-LIFE1 Lane F: add bounded rank NPC simulation and instanced renderer
++ ke-play1/lane-a                                                                   305ab69 (C:/Users/TIMIRE/.gemini/antigravity/worktrees/6d43e3ee-c190-4226-a52f-dc2abf644c83/subagent-KE-PLAY1-Lane-A-Gameplay-Designer-gameplay-designer-92574a24) KE-PLAY1 Lane A: pure-TS onboarding guide, conservation-safe driving passenger exchange, Save V12 additive persistence & narrative copy cleanup
++ ke-play1/lane-b                                                                   7a54b07 (C:/Users/TIMIRE/.gemini/antigravity/worktrees/6d43e3ee-c190-4226-a52f-dc2abf644c83/subagent-KE-PLAY1-Lane-B-Driving-Engineer-driving-engineer-5dd20867) Merge KE-PLAY1 Lane C (world-integrity-auditor): road markings, terrain UV lock, chunk continuity, minimap math
++ ke-play1/lane-c                                                                   dea241d (C:/Users/TIMIRE/.gemini/antigravity/worktrees/6d43e3ee-c190-4226-a52f-dc2abf644c83/subagent-KE-PLAY1-Lane-C-World-Integrity-Auditor-world-integrity-auditor-6793c008) KE-PLAY1 Lane C: fix road marking stability, terrain UV lock, chunk continuity & minimap math
++ ke-sound1                                                                         67ed0e2 (C:/Users/TIMIRE/.local/share/opencode/worktree/62af06/ke-sound1) feat(ke-life1): integrate living Harare open-world systems
+* main                                                                              67ed0e2 feat(ke-life1): integrate living Harare open-world systems
+  subagent-KE-PLAY1-Lane-A-Gameplay-Designer-gameplay-designer-92574a24             d2e4770 KE-OPS1: establish Kombi Empire multi-agent engineering operating system, specialist roles, verification protocol, quality gates & KE-PLAY1 read-only audit
+  subagent-KE-PLAY1-Lane-B-Driving-Engineer-driving-engineer-5dd20867               7a54b07 Merge KE-PLAY1 Lane C (world-integrity-auditor): road markings, terrain UV lock, chunk continuity, minimap math
+  subagent-KE-PLAY1-Lane-C-World-Integrity-Auditor-world-integrity-auditor-6793c008 d2e4770 KE-OPS1: establish Kombi Empire multi-agent engineering operating system, specialist roles, verification protocol, quality gates & KE-PLAY1 read-only audit
+  wip/ke-play1-pre-ops1                                                             3f71322 WIP(KE-PLAY1): preserve in-progress gameplay usability work prior to KE-OPS1
+branchesEnd
+tagsBegin
+tagsEnd
+diffCachedBegin
+diffCachedEnd
+diffUnstagedBegin
+diffUnstagedEnd
+untrackedCount=2

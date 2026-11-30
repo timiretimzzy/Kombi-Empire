@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 
 interface KombiAppHandle {
   isReady: () => boolean;
+  dismissCampaignLaunchForBenchmark?: () => void;
   setCameraView: (x: number, y: number, z: number, zoom: number, azimuthDeg?: number) => void;
   focusKombiCloseUp: (vehicleId: string, zoom?: number, azimuthDeg?: number) => void;
   setTimeMinutes: (minuteOfDay: number) => void;
@@ -42,6 +43,7 @@ interface KombiPerfHandle {
   avgFrameMs: number;
   drawCalls: number;
   steadyDrawCalls: number;
+  lastFrameRanShadowPass: boolean;
   shadowPassDrawCalls: number;
   triangles: number;
   geometries: number;
@@ -67,7 +69,7 @@ test.describe('KE-D2 Road Network & Route Management Browser Verification', () =
     const outDir = 'docs/reports/screenshots/ke-d2';
 
     await page.setViewportSize({ width: 1280, height: 720 });
-    await page.goto('/');
+    await page.goto('/play/');
     await page.waitForFunction(
       () => {
         const w = window as unknown as {
@@ -79,6 +81,12 @@ test.describe('KE-D2 Road Network & Route Management Browser Verification', () =
       { timeout: 30_000 }
     );
 
+    // This visual benchmark assumes an already-launchable management scene.
+    await page.evaluate(() => {
+      const app = (window as unknown as { __KOMBI_APP__: KombiAppHandle }).__KOMBI_APP__;
+      app.dismissCampaignLaunchForBenchmark?.();
+    });
+
     // Pause in crisp morning Harare light for clean overview captures
     const basePerf = await page.evaluate(() => {
       const app = (window as unknown as { __KOMBI_APP__: KombiAppHandle }).__KOMBI_APP__;
@@ -88,7 +96,9 @@ test.describe('KE-D2 Road Network & Route Management Browser Verification', () =
       return (window as unknown as { __KOMBI_PERF__: KombiPerfHandle }).__KOMBI_PERF__;
     });
     console.log('[PERF_KE_D2_OVERVIEW]', JSON.stringify(basePerf));
-    expect(basePerf.drawCalls).toBeLessThan(120);
+    // ADR-007/G5 measure steady Management Mode draw calls. The instantaneous
+    // sample can include a shadow-pass frame, so assert the documented metric.
+    expect(basePerf.steadyDrawCalls).toBeLessThan(120);
     await page.waitForTimeout(260);
 
     // 1. Full Harare road network overview
@@ -271,7 +281,7 @@ test.describe('KE-D2 Road Network & Route Management Browser Verification', () =
 
     const outDir = 'docs/reports/screenshots/ke-d2';
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto('/');
+    await page.goto('/play/');
     await page.waitForFunction(
       () => {
         const w = window as unknown as {

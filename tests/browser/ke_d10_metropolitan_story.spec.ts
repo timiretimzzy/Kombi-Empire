@@ -19,7 +19,7 @@ test.describe('KE-D10 / KE-D11 / KE-D12 Greater Harare Metropolitan World, Story
     });
     page.on('pageerror', (err) => errors.push(err.message));
 
-    await page.goto('/');
+    await page.goto('/play/');
     await waitForSceneReady(page);
     // Clear any leftover autosave for a deterministic clean run
     await page.evaluate(async () => {
@@ -244,7 +244,7 @@ test.describe('KE-D10 / KE-D11 / KE-D12 Greater Harare Metropolitan World, Story
 
     for (const vp of viewports) {
       await page.setViewportSize({ width: vp.width, height: vp.height });
-      await page.goto('/');
+      await page.goto('/play/');
       await waitForSceneReady(page);
 
       if (vp.openMetroMap) {

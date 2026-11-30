@@ -1,0 +1,582 @@
+{
+  "milestone": "KE-LIFE1 closeout",
+  "generatedAtIso": "2026-11-30T04:05:47.505Z",
+  "sourceCommit": "67ed0e20b4e882391b394c257aaff34722723d46",
+  "method": "Real integrated stepVehiclePhysics, real hydrated Harare OSM surface, fixed 0.05 s steps, rolling-road pose reset for acceleration/braking, standard assist, zero traffic obstacles unless explicitly injected.",
+  "segment": {
+    "id": "s_422",
+    "name": "Prince Edward Street",
+    "districtId": "cbd",
+    "osmHighway": "secondary",
+    "surfaceType": "asphalt",
+    "speedLimitKmh": 60,
+    "surfaceWear": 0.44,
+    "widthMeters": 13.4,
+    "lengthMeters": 496,
+    "start": {
+      "x": -1300.7,
+      "z": -86.7
+    },
+    "headingRad": -2.899303
+  },
+  "scenarios": [
+    {
+      "id": "h100_empty_dry",
+      "archetypeId": "old_hiace",
+      "passengersOnBoard": 0,
+      "conditionPct": 100,
+      "isRaining": false,
+      "fuelLiters": 60
+    },
+    {
+      "id": "h100_loaded_dry",
+      "archetypeId": "old_hiace",
+      "passengersOnBoard": 12,
+      "conditionPct": 72,
+      "isRaining": false,
+      "fuelLiters": 60
+    },
+    {
+      "id": "h100_empty_wet",
+      "archetypeId": "old_hiace",
+      "passengersOnBoard": 0,
+      "conditionPct": 100,
+      "isRaining": true,
+      "fuelLiters": 60
+    },
+    {
+      "id": "h100_loaded_wet",
+      "archetypeId": "old_hiace",
+      "passengersOnBoard": 12,
+      "conditionPct": 72,
+      "isRaining": true,
+      "fuelLiters": 60
+    },
+    {
+      "id": "h100_worn_loaded",
+      "archetypeId": "old_hiace",
+      "passengersOnBoard": 12,
+      "conditionPct": 45,
+      "isRaining": true,
+      "fuelLiters": 60
+    },
+    {
+      "id": "h200_empty_dry",
+      "archetypeId": "standard_hiace",
+      "passengersOnBoard": 0,
+      "conditionPct": 100,
+      "isRaining": false,
+      "fuelLiters": 60
+    },
+    {
+      "id": "h200_loaded_wet",
+      "archetypeId": "standard_hiace",
+      "passengersOnBoard": 10,
+      "conditionPct": 70,
+      "isRaining": true,
+      "fuelLiters": 60
+    },
+    {
+      "id": "quantum_empty_dry",
+      "archetypeId": "newer_hiace",
+      "passengersOnBoard": 0,
+      "conditionPct": 100,
+      "isRaining": false,
+      "fuelLiters": 60
+    },
+    {
+      "id": "quantum_loaded_wet",
+      "archetypeId": "newer_hiace",
+      "passengersOnBoard": 10,
+      "conditionPct": 70,
+      "isRaining": true,
+      "fuelLiters": 60
+    }
+  ],
+  "acceleration": [
+    {
+      "scenario": "h100_empty_dry",
+      "nominalMaxKmh": 164,
+      "seconds": 20,
+      "finalKmh": 164,
+      "maxKmh": 164,
+      "distanceMeters": 447.6,
+      "finalGear": "5",
+      "finalRpm": 4457,
+      "crossingSec": {
+        "60": 8.95,
+        "100": 14.55,
+        "140": 15.6,
+        "160": 16.3
+      },
+      "sampleKmh": {
+        "5s": 51,
+        "10s": 61.7,
+        "20s": 164
+      },
+      "speedometerFormulaHolds": true
+    },
+    {
+      "scenario": "h100_empty_dry",
+      "nominalMaxKmh": 164,
+      "seconds": 120,
+      "finalKmh": 164,
+      "maxKmh": 164,
+      "distanceMeters": 5003.1,
+      "finalGear": "5",
+      "finalRpm": 4457,
+      "crossingSec": {
+        "60": 8.95,
+        "100": 14.55,
+        "140": 15.6,
+        "160": 16.3
+      },
+      "sampleKmh": {
+        "5s": 51,
+        "10s": 61.7,
+        "20s": 164,
+        "30s": 164,
+        "60s": 164,
+        "90s": 164,
+        "120s": 164
+      },
+      "speedometerFormulaHolds": true
+    },
+    {
+      "scenario": "h100_loaded_dry",
+      "nominalMaxKmh": 164,
+      "seconds": 20,
+      "finalKmh": 160.2,
+      "maxKmh": 160.2,
+      "distanceMeters": 535,
+      "finalGear": "5",
+      "finalRpm": 4273,
+      "crossingSec": {
+        "60": 8.5,
+        "100": 10.3,
+        "140": 10.95,
+        "160": 11.3
+      },
+      "sampleKmh": {
+        "5s": 34.6,
+        "10s": 84.6,
+        "20s": 160.2
+      },
+      "speedometerFormulaHolds": true
+    },
+    {
+      "scenario": "h100_loaded_dry",
+      "nominalMaxKmh": 164,
+      "seconds": 120,
+      "finalKmh": 160.2,
+      "maxKmh": 160.2,
+      "distanceMeters": 4983.9,
+      "finalGear": "5",
+      "finalRpm": 4273,
+      "crossingSec": {
+        "60": 8.5,
+        "100": 10.3,
+        "140": 10.95,
+        "160": 11.3
+      },
+      "sampleKmh": {
+        "5s": 34.6,
+        "10s": 84.6,
+        "20s": 160.2,
+        "30s": 160.2,
+        "60s": 160.2,
+        "90s": 160.2,
+        "120s": 160.2
+      },
+      "speedometerFormulaHolds": true
+    },
+    {
+      "scenario": "h100_empty_wet",
+      "nominalMaxKmh": 164,
+      "seconds": 20,
+      "finalKmh": 164,
+      "maxKmh": 164,
+      "distanceMeters": 512.1,
+      "finalGear": "5",
+      "finalRpm": 4457,
+      "crossingSec": {
+        "60": 8.4,
+        "100": 11.85,
+        "140": 12.85,
+        "160": 13.45
+      },
+      "sampleKmh": {
+        "5s": 44.2,
+        "10s": 67.1,
+        "20s": 164
+      },
+      "speedometerFormulaHolds": true
+    },
+    {
+      "scenario": "h100_empty_wet",
+      "nominalMaxKmh": 164,
+      "seconds": 120,
+      "finalKmh": 164,
+      "maxKmh": 164,
+      "distanceMeters": 5067.7,
+      "finalGear": "5",
+      "finalRpm": 4457,
+      "crossingSec": {
+        "60": 8.4,
+        "100": 11.85,
+        "140": 12.85,
+        "160": 13.45
+      },
+      "sampleKmh": {
+        "5s": 44.2,
+        "10s": 67.1,
+        "20s": 164,
+        "30s": 164,
+        "60s": 164,
+        "90s": 164,
+        "120s": 164
+      },
+      "speedometerFormulaHolds": true
+    },
+    {
+      "scenario": "h100_loaded_wet",
+      "nominalMaxKmh": 164,
+      "seconds": 20,
+      "finalKmh": 160.2,
+      "maxKmh": 160.2,
+      "distanceMeters": 309.3,
+      "finalGear": "5",
+      "finalRpm": 4273,
+      "crossingSec": {
+        "60": 14.2,
+        "100": 16.85,
+        "140": 17.7,
+        "160": 18.25
+      },
+      "sampleKmh": {
+        "5s": 27.6,
+        "10s": 39.3,
+        "20s": 160.2
+      },
+      "speedometerFormulaHolds": true
+    },
+    {
+      "scenario": "h100_loaded_wet",
+      "nominalMaxKmh": 164,
+      "seconds": 120,
+      "finalKmh": 160.2,
+      "maxKmh": 160.2,
+      "distanceMeters": 4758.2,
+      "finalGear": "5",
+      "finalRpm": 4273,
+      "crossingSec": {
+        "60": 14.2,
+        "100": 16.85,
+        "140": 17.7,
+        "160": 18.25
+      },
+      "sampleKmh": {
+        "5s": 27.6,
+        "10s": 39.3,
+        "20s": 160.2,
+        "30s": 160.2,
+        "60s": 160.2,
+        "90s": 160.2,
+        "120s": 160.2
+      },
+      "speedometerFormulaHolds": true
+    },
+    {
+      "scenario": "h100_worn_loaded",
+      "nominalMaxKmh": 164,
+      "seconds": 20,
+      "finalKmh": 51.7,
+      "maxKmh": 51.7,
+      "distanceMeters": 170.4,
+      "finalGear": "3",
+      "finalRpm": 2670,
+      "crossingSec": {
+        "60": null,
+        "100": null,
+        "140": null,
+        "160": null
+      },
+      "sampleKmh": {
+        "5s": 24.7,
+        "10s": 32,
+        "20s": 51.7
+      },
+      "speedometerFormulaHolds": true
+    },
+    {
+      "scenario": "h100_worn_loaded",
+      "nominalMaxKmh": 164,
+      "seconds": 120,
+      "finalKmh": 156.5,
+      "maxKmh": 156.5,
+      "distanceMeters": 4350.9,
+      "finalGear": "5",
+      "finalRpm": 4094,
+      "crossingSec": {
+        "60": 22.35,
+        "100": 26.15,
+        "140": 27.15,
+        "160": null
+      },
+      "sampleKmh": {
+        "5s": 24.7,
+        "10s": 32,
+        "20s": 51.7,
+        "30s": 156.5,
+        "60s": 156.5,
+        "90s": 156.5,
+        "120s": 156.5
+      },
+      "speedometerFormulaHolds": true
+    },
+    {
+      "scenario": "h200_empty_dry",
+      "nominalMaxKmh": 174,
+      "seconds": 20,
+      "finalKmh": 174,
+      "maxKmh": 174,
+      "distanceMeters": 642.3,
+      "finalGear": "5",
+      "finalRpm": 4650,
+      "crossingSec": {
+        "60": 5.75,
+        "100": 9,
+        "140": 9.9,
+        "160": 10.4
+      },
+      "sampleKmh": {
+        "5s": 57,
+        "10s": 145.8,
+        "20s": 174
+      },
+      "speedometerFormulaHolds": true
+    },
+    {
+      "scenario": "h200_empty_dry",
+      "nominalMaxKmh": 174,
+      "seconds": 120,
+      "finalKmh": 174,
+      "maxKmh": 174,
+      "distanceMeters": 5475.6,
+      "finalGear": "5",
+      "finalRpm": 4650,
+      "crossingSec": {
+        "60": 5.75,
+        "100": 9,
+        "140": 9.9,
+        "160": 10.4
+      },
+      "sampleKmh": {
+        "5s": 57,
+        "10s": 145.8,
+        "20s": 174,
+        "30s": 174,
+        "60s": 174,
+        "90s": 174,
+        "120s": 174
+      },
+      "speedometerFormulaHolds": true
+    },
+    {
+      "scenario": "h200_loaded_wet",
+      "nominalMaxKmh": 174,
+      "seconds": 20,
+      "finalKmh": 169.6,
+      "maxKmh": 169.6,
+      "distanceMeters": 554.3,
+      "finalGear": "5",
+      "finalRpm": 4650,
+      "crossingSec": {
+        "60": 8.6,
+        "100": 10.3,
+        "140": 10.95,
+        "160": 11.3
+      },
+      "sampleKmh": {
+        "5s": 33.2,
+        "10s": 83.9,
+        "20s": 169.6
+      },
+      "speedometerFormulaHolds": true
+    },
+    {
+      "scenario": "h200_loaded_wet",
+      "nominalMaxKmh": 174,
+      "seconds": 120,
+      "finalKmh": 169.6,
+      "maxKmh": 169.6,
+      "distanceMeters": 5266.4,
+      "finalGear": "5",
+      "finalRpm": 4650,
+      "crossingSec": {
+        "60": 8.6,
+        "100": 10.3,
+        "140": 10.95,
+        "160": 11.3
+      },
+      "sampleKmh": {
+        "5s": 33.2,
+        "10s": 83.9,
+        "20s": 169.6,
+        "30s": 169.6,
+        "60s": 169.6,
+        "90s": 169.6,
+        "120s": 169.6
+      },
+      "speedometerFormulaHolds": true
+    },
+    {
+      "scenario": "quantum_empty_dry",
+      "nominalMaxKmh": 186,
+      "seconds": 20,
+      "finalKmh": 186,
+      "maxKmh": 186,
+      "distanceMeters": 771,
+      "finalGear": "5",
+      "finalRpm": 4650,
+      "crossingSec": {
+        "60": 4.2,
+        "100": 6.45,
+        "140": 7.15,
+        "160": 7.6
+      },
+      "sampleKmh": {
+        "5s": 66.2,
+        "10s": 186,
+        "20s": 186
+      },
+      "speedometerFormulaHolds": true
+    },
+    {
+      "scenario": "quantum_empty_dry",
+      "nominalMaxKmh": 186,
+      "seconds": 120,
+      "finalKmh": 186,
+      "maxKmh": 186,
+      "distanceMeters": 5937.6,
+      "finalGear": "5",
+      "finalRpm": 4650,
+      "crossingSec": {
+        "60": 4.2,
+        "100": 6.45,
+        "140": 7.15,
+        "160": 7.6
+      },
+      "sampleKmh": {
+        "5s": 66.2,
+        "10s": 186,
+        "20s": 186,
+        "30s": 186,
+        "60s": 186,
+        "90s": 186,
+        "120s": 186
+      },
+      "speedometerFormulaHolds": true
+    },
+    {
+      "scenario": "quantum_loaded_wet",
+      "nominalMaxKmh": 186,
+      "seconds": 20,
+      "finalKmh": 181.3,
+      "maxKmh": 181.3,
+      "distanceMeters": 691.8,
+      "finalGear": "5",
+      "finalRpm": 4650,
+      "crossingSec": {
+        "60": 6.35,
+        "100": 7.6,
+        "140": 8.1,
+        "160": 8.4
+      },
+      "sampleKmh": {
+        "5s": 42.8,
+        "10s": 181.3,
+        "20s": 181.3
+      },
+      "speedometerFormulaHolds": true
+    },
+    {
+      "scenario": "quantum_loaded_wet",
+      "nominalMaxKmh": 186,
+      "seconds": 120,
+      "finalKmh": 181.3,
+      "maxKmh": 181.3,
+      "distanceMeters": 5728.9,
+      "finalGear": "5",
+      "finalRpm": 4650,
+      "crossingSec": {
+        "60": 6.35,
+        "100": 7.6,
+        "140": 8.1,
+        "160": 8.4
+      },
+      "sampleKmh": {
+        "5s": 42.8,
+        "10s": 181.3,
+        "20s": 181.3,
+        "30s": 181.3,
+        "60s": 181.3,
+        "90s": 181.3,
+        "120s": 181.3
+      },
+      "speedometerFormulaHolds": true
+    }
+  ],
+  "manoeuvres": {
+    "h100EmptyDry": {
+      "scenario": "h100_empty_dry",
+      "entryKmh": 164,
+      "braking": {
+        "finalKmh": 0.6,
+        "stopDistanceMeters": 71,
+        "stopTimeSec": 3.35
+      },
+      "steering": {
+        "headingDeltaDeg": 93.33,
+        "lateralOffsetM": 43.08,
+        "finalKmh": 0.2,
+        "finite": true
+      },
+      "dynamicObstacle": {
+        "impacts": 1,
+        "conditionDamagePct": 18.01,
+        "finalKmh": 1.5
+      },
+      "roadBoundary": {
+        "onRoadAt45mOffset": false,
+        "clampedDistanceFromInitialM": 45,
+        "roadName": "Samora Machel Avenue"
+      }
+    },
+    "h100LoadedWet": {
+      "scenario": "h100_loaded_wet",
+      "entryKmh": 160.2,
+      "braking": {
+        "finalKmh": 0.1,
+        "stopDistanceMeters": 83.2,
+        "stopTimeSec": 4.2
+      },
+      "steering": {
+        "headingDeltaDeg": 93.48,
+        "lateralOffsetM": 43.06,
+        "finalKmh": 0.4,
+        "finite": true
+      },
+      "dynamicObstacle": {
+        "impacts": 1,
+        "conditionDamagePct": 18.01,
+        "finalKmh": 2.3
+      },
+      "roadBoundary": {
+        "onRoadAt45mOffset": false,
+        "clampedDistanceFromInitialM": 45,
+        "roadName": "Samora Machel Avenue"
+      }
+    }
+  }
+}

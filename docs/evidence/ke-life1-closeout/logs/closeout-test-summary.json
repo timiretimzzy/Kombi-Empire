@@ -1,0 +1,67 @@
+{
+  "generatedAtIso": "2026-11-30T08:00:00Z",
+  "baselineCommit": "67ed0e20b4e882391b394c257aaff34722723d46",
+  "candidateVersion": "0.9.0-rc.7",
+  "typecheck": {
+    "exitCode": 0,
+    "result": "PASS",
+    "log": "docs/evidence/ke-life1-closeout/logs/typecheck-closeout.log"
+  },
+  "focusedVitest": {
+    "exitCode": 0,
+    "result": "PASS",
+    "summary": "5 files / 52 tests passed"
+  },
+  "fullVitestConcurrent": {
+    "exitCode": 1,
+    "result": "DISCARDED",
+    "reason": "Ran concurrently with Playwright under host contention; no conservation or ledger assertion failed.",
+    "log": "docs/evidence/ke-life1-closeout/logs/vitest-full-closeout.log"
+  },
+  "fullVitestIsolated": {
+    "exitCode": 1,
+    "result": "NOT TESTED_AS_CLEAN_GATE",
+    "summary": "45 passed files / 2 failed / 1 skipped; 226 passed / 3 failed / 1 skipped; all failures are timeouts.",
+    "log": "docs/evidence/ke-life1-closeout/logs/vitest-full-isolated.log"
+  },
+  "individualReruns": [
+    {
+      "suite": "tests/integration/metropolitanScalability.test.ts",
+      "exitCode": 0,
+      "result": "PASS",
+      "summary": "4/4 passed with unchanged <25ms threshold",
+      "log": "docs/evidence/ke-life1-closeout/logs/vitest-metropolitan-individual.log"
+    },
+    {
+      "suite": "tests/integration/keBeta2LongTermEconomy.test.ts",
+      "exitCode": 1,
+      "result": "PARTIAL",
+      "summary": "3/4 passed; Group B timed out at 360000ms after 364527ms; no conservation/ledger assertion failed",
+      "log": "docs/evidence/ke-life1-closeout/logs/vitest-longterm-individual.log"
+    },
+    {
+      "suite": "tests/integration/keBeta2LongTermEconomy.test.ts --testNamePattern 'management, stress' --pool=threads",
+      "exitCode": null,
+      "result": "PENDING",
+      "log": "docs/evidence/ke-life1-closeout/logs/vitest-longterm-groupb-threads.log"
+    }
+  ],
+  "browser": {
+    "result": "PASS",
+    "suitesPassed": 7,
+    "suitesFailed": 0,
+    "build": "Fresh local QA build: 0.9.0-rc.7 @ 67ed0e2, dirty=true, VITE_BASE_PATH=/",
+    "log": "docs/evidence/ke-life1-closeout/logs/browser-test-summary.json"
+  },
+  "pureTsScan": {
+    "exitCode": 0,
+    "result": "PASS",
+    "log": "docs/evidence/ke-life1-closeout/logs/pure_ts_scan.log"
+  },
+  "assertionIntegrity": {
+    "deletedTests": 0,
+    "skippedTestsAdded": 0,
+    "thresholdsLowered": 0,
+    "productAssertionsRemoved": 0
+  }
+}

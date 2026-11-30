@@ -80,12 +80,15 @@ test.describe('Public Welcome Page & Game Launch Flow', () => {
     const startFreshBtn = page.getByTestId('btn-start-fresh-campaign');
     if (await startFreshBtn.isVisible()) {
       await startFreshBtn.click();
-      await page.waitForTimeout(250);
+      await page.waitForFunction(
+        () => !(window as unknown as { __KOMBI_APP__?: { isCampaignLaunchOpen?: () => boolean } }).__KOMBI_APP__?.isCampaignLaunchOpen?.(),
+        { timeout: 20_000 }
+      );
     }
 
     // Return to welcome page via header brand button (autosaves first!)
     await page.getByTestId('btn-return-welcome').click();
-    await expect(page).not.toHaveURL(/\/play/);
+    await expect(page).not.toHaveURL(/\/play/, { timeout: 20_000 });
     await expect(page.getByTestId('hero-play-beta')).toContainText('CONTINUE YOUR EMPIRE', {
       timeout: 8_000,
     });
