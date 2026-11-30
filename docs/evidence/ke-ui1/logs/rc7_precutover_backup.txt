@@ -1,0 +1,63 @@
+/var/backups/kombi-empire-beta/ke-rc7-precutover-20261130T101325Z/current-release-rc6.tar.gz: OK
+/var/backups/kombi-empire-beta/ke-rc7-precutover-20261130T101325Z/timire.nginx.conf: OK
+/var/backups/kombi-empire-beta/ke-rc7-precutover-20261130T101325Z/kombi-empire-api.service.conf: OK
+/var/backups/kombi-empire-beta/ke-rc7-precutover-20261130T101325Z/kombi_empire_beta.dump: OK
+/var/backups/kombi-empire-beta/ke-rc7-precutover-20261130T101325Z/pg_restore_list.txt: OK
+DATE=2026-11-30T10:13:34Z
+BACKUP_DIR=/var/backups/kombi-empire-beta/ke-rc7-precutover-20261130T101325Z
+PREV_RELEASE=/opt/kombi-empire/releases/0.9.0-rc.6
+POST_BACKUP_LINK=/opt/kombi-empire/releases/0.9.0-rc.6
+SERVICE=active
+PG_RESTORE_LIST_ENTRIES=60
+MANIFEST_BEGIN
+{
+  "name": "kombi-empire",
+  "version": "0.9.0-rc.6",
+  "releaseChannel": "closed-beta-rc",
+  "builtAtIso": "2026-11-28T10:09:31.917Z",
+  "git": {
+    "commit": "87c0294",
+    "branch": "ke-sound1",
+    "dirty": false
+  },
+  "saveSchemaVersion": 12,
+  "nodeVersion": "v24.19.0",
+  "hashes": {
+    "clientBuildSha256": "42094779abc01b26686db07a77a8975c8794513273eebf0192f28502cc32e615",
+    "backendBuildSha256": "1f9970ab1dfe6e6fcd3eee69af4048282a81d99b6fab8a4012aaa7b6f0a64c34"
+  },
+  "artifacts": {
+    "distFiles": 461,
+    "distBytes": 57504396,
+    "serverFiles": 20,
+    "serverBytes": 174173,
+    "modelGlbFiles": 62,
+    "modelBytes": 8731076,
+    "osmRoadFiles": 323,
+    "osmRoadBytes": 16325075
+  }
+}
+
+MANIFEST_END
+SHA256SUMS_BEGIN
+fee22ba23173311902e454229b694a5070aa9b7912d18b44674d0d0c00e21b4b  /var/backups/kombi-empire-beta/ke-rc7-precutover-20261130T101325Z/current-release-rc6.tar.gz
+920eb69525b4582e8dced10af8662ecf9af8f3f32e7573de36b616338955be03  /var/backups/kombi-empire-beta/ke-rc7-precutover-20261130T101325Z/timire.nginx.conf
+308b96b33a12cef668b503b7f2602a02a1d93f5bade21fff3e818189071e0adb  /var/backups/kombi-empire-beta/ke-rc7-precutover-20261130T101325Z/kombi-empire-api.service.conf
+f8742065800c1f866f10c718bfa005e32073b98f51f2aabc052ce481f15dd4d5  /var/backups/kombi-empire-beta/ke-rc7-precutover-20261130T101325Z/kombi_empire_beta.dump
+3a11aeca0b2f935a62212a3fbe33a83cc13fe56e79d55bf75119b080b8e3e909  /var/backups/kombi-empire-beta/ke-rc7-precutover-20261130T101325Z/pg_restore_list.txt
+SHA256SUMS_END
+LS_BEGIN
+total 37240
+-rw------- 1 root root      778 Nov 30 11:13 SHA256SUMS
+-rw------- 1 root root 34520601 Nov 30 11:13 current-release-rc6.tar.gz
+-rw------- 1 root root      677 Nov 30 11:13 kombi-empire-api.service.conf
+-rw------- 1 root root  3584768 Nov 30 11:13 kombi_empire_beta.dump
+-rw------- 1 root root     4239 Nov 30 11:13 pg_restore_list.txt
+-rw-r--r-- 1 root root     6592 Nov 27 16:46 timire.nginx.conf
+LS_END
+ssh : bash: line 71: $'\r': command not found
+At line:2 char:11
++ $script | ssh -o BatchMode=yes -o ConnectTimeout=10 -i "$env:USERPROF ...
++           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (bash: line 71: $'\r': command not found:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError

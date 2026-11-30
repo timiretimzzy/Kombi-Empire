@@ -1,0 +1,14 @@
+/var/backups/kombi-empire-beta/ke-rc7-precutover-20261130T101325Z/current-release-rc6.tar.gz: OK
+/var/backups/kombi-empire-beta/ke-rc7-precutover-20261130T101325Z/timire.nginx.conf: OK
+/var/backups/kombi-empire-beta/ke-rc7-precutover-20261130T101325Z/kombi-empire-api.service.conf: OK
+/var/backups/kombi-empire-beta/ke-rc7-precutover-20261130T101325Z/kombi_empire_beta.dump: OK
+/var/backups/kombi-empire-beta/ke-rc7-precutover-20261130T101325Z/pg_restore_list.txt: OK
+DATE=2026-11-30T10:13:54Z
+BACKUP_DIR=/var/backups/kombi-empire-beta/ke-rc7-precutover-20261130T101325Z
+CURRENT_LINK=/opt/kombi-empire/releases/0.9.0-rc.6
+SERVICE=active
+MANIFEST_VERSION=0.9.0-rc.6
+MANIFEST_CLIENT=42094779abc01b26686db07a77a8975c8794513273eebf0192f28502cc32e615
+PG_DUMP_BYTES=3584768
+PG_RESTORE_LIST_ENTRIES=60
+VERIFY_RESULT=PASS
