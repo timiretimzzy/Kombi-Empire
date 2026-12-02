@@ -1,20 +1,21 @@
 # KE-UI1 — Visual QA Report
 
 - **Date:** 2026-11-30
-- **Candidate:** `0.9.0-rc.7 @ 67ed0e2` (undeployed QA build)
+- **Visual QA candidate:** `0.9.0-rc.7 @ 67ed0e2` (pre-release QA run)
+- **Deployed release:** `0.9.0-rc.7 @ 258a837`
 - **Method:** PO written critique, real in-game browser screenshots, DOM geometry assertions and Review-pane image preview
-- **Lifecycle state:** Implemented: **YES** · Tested: **YES (author-side gates complete)** · Verified: **YES (round 4 independent PASS)** · Human Validated: **YES (PO approved 2026-11-30)** · Deployed: **YES (RC7 cutover 2026-11-30)**
+- **Lifecycle state:** Implemented: **YES** · Tested: **YES (author-side gates complete)** · Verified: **PARTIAL** (round 4 source verification and live browser follow-up pass; release-audit traceability is NOT TESTED) · Human Validated: **YES (PO approved 2026-11-30)** · Deployed: **YES (RC7 cutover 2026-11-30)**
 
 ---
 
 ## 1. Evidence basis and honesty statement
 
-This model cannot visually decode PNG pixels and therefore does not independently judge the images. Human visual acceptance **is** recorded: the Product Owner reviewed the before/after images through the OpenCode Review pane and approved the road-first composition on 2026-11-30. The screenshots below were captured from real in-game browser sessions.
+The original QA evidence records human visual acceptance: the Product Owner reviewed the before/after images through the OpenCode Review pane and approved the road-first composition on 2026-11-30. The screenshots below were captured from real in-game browser sessions. The live RC7 follow-up in section 7 separately records the actual public browser rendering and its screenshots.
 
 - Before images were extracted from the committed KE-LIFE1 screenshot blobs at `HEAD` (`67ed0e2`), so they are genuine pre-redesign captures.
 - After images were captured by the final KE-UI1 layout Playwright run (`playwright-ke-ui1-layout-remediation6.log`) at `docs/reports/screenshots/ke-ui1/`.
 - Geometry, duplication, overflow, clipping, overlap and font-size checks were executed in the live DOM and are reproducible from that log.
-- PO visual acceptance was confirmed on 2026-11-30 through the OpenCode review prompt using these before/after images. This report does **not** assert independent technical verification; that gate remains open.
+- PO visual acceptance was confirmed on 2026-11-30 through the OpenCode review prompt using these before/after images. The original source-verification result is recorded in `KE-UI1_VERIFICATION_REPORT.md`; live browser evidence is in section 7.
 
 ---
 
@@ -100,4 +101,10 @@ The KE-PLAY1 suite additionally verifies `>=44 px` on the real drop-off action (
 - **Preservation browser evidence:** PASS on the final bundle (`playwright-ke-ui1-preservation-final.log`): `11 passed`, `4 pre-existing skips`, steady draw calls `97/114` desktop and `95/96` mobile (all `< 120`).
 - **Independent technical verification:** PASS (round 4). Rounds 1–3 failed on HUD, documentation and citation defects; all D1–D9 findings were remediated and independently closed in `docs/reports/KE-UI1_VERIFICATION_REPORT.md`.
 - **Human visual acceptance:** PO ACCEPTED on 2026-11-30. The Product Owner confirmed the road-first HUD meets the acceptance criterion from the before/after screenshots.
-- **Deployment:** NO. The live beta remains `0.9.0-rc.6`.
+- **Deployment:** YES. RC7 `258a837` is active. The live browser follow-up below confirms the KE-UI1 HUD is rendered after entering Open-World Driving Mode.
+
+## 7. Live browser verification follow-up (2026-12-01)
+
+The fresh-profile desktop and mobile captures in `docs/evidence/ke-ui1/live-verification-rc7/` show the actual public game after the campaign launch step and entry into driving. The live HTML references `play-BUa76jte.js` and `play-BOQ7Lifc.css`; those public files match the active RC7 server files byte-for-byte. Chrome loaded the JS, CSS, and Three.js vendor bundle with HTTP 200 at `1366×820` and `390×844`, with no cookies, Authorization header, page errors, console errors, failed requests, or mobile horizontal overflow.
+
+The gameplay check clicked `BOARD [E]` in the fresh local-only session and advanced the passenger count from `0/15` to `15/15`. This establishes that the road-first HUD is live and interactive, not just present in the HTML shell. The initial campaign/management screen is intentional; the KE-UI1 redesign is specifically the driving HUD and only appears after selecting **Drive**. Exact hashes, screenshot SHA-256 values, response evidence, and DOM measurements are in `docs/reports/KE-UI1_DEPLOYMENT_REPORT.md` and `docs/evidence/ke-ui1/live-verification-rc7/verification.json`.

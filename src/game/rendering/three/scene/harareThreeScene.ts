@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import type { SimulationSnapshot } from '../../../simulation/engine';
 import type { HarareMapData } from '../../../simulation/harareMap';
@@ -20,6 +21,9 @@ import {
   type SelectionState3D,
 } from '../selection/raycastSelector';
 import { RouteOverlay3D } from '../selection/routeOverlay3d';
+import {
+  LOADING_KOMBI_MODEL_PATH,
+} from '../assets/assetRegistry';
 import {
   getGraphicsQualityConfig,
   loadGraphicsQualityPreset,
@@ -55,6 +59,9 @@ export class HarareThreeScene {
   private readonly selector: RaycastSelector3D;
   private readonly routeOverlay: RouteOverlay3D;
   private readonly envRT: THREE.WebGLRenderTarget;
+  private readonly loadingScene = new THREE.Scene();
+  private readonly loadingCamera = new THREE.OrthographicCamera(-2, 2, 1, -1, 0.1, 100);
+  private readonly loadingPreviewHost: HTMLElement | null;
 
   private assets: LoadedAssetBundle | null = null;
   private pedestrians3d: PedestrianSystem3D | null = null;
@@ -68,6 +75,17 @@ export class HarareThreeScene {
   private lastSteadyDrawCalls = 0;
   private lastShadowPassDrawCalls = 0;
   private graphicsQuality: GraphicsQualityPreset = loadGraphicsQualityPreset();
+  private loadingKombi: THREE.Object3D | null = null;
+  private loadingPreviewCanvas: HTMLCanvasElement | null = null;
+  private loadingPreviewContext: CanvasRenderingContext2D | null = null;
+  private loadingPreviewTarget: THREE.WebGLRenderTarget | null = null;
+  private loadingPreviewManager: THREE.LoadingManager | null = null;
+  private loadingPreviewPixels = new Uint8Array(76 * 40 * 4);
+  private loadingPreviewImage: ImageData | null = null;
+  private loadingModelBoundsPx = { left: 0, right: 0, top: 0, bottom: 0 };
+  private loadingFrameId = 0;
+  private loadingProgress = 0;
+  private loadingTargetProgress = 0;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -89,6 +107,17 @@ export class HarareThreeScene {
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#273D5C');
+    this.loadingScene.background = null;
+    this.loadingPreviewHost = document.querySelector<HTMLElement>('.loading-progress-track');
+    this.loadingCamera.position.set(0, 0, 10);
+    this.loadingCamera.lookAt(0, 0, 0);
+    this.loadingScene.add(new THREE.HemisphereLight('#fff3d4', '#242b30', 2.2));
+    const loadingKey = new THREE.DirectionalLight('#fff1d2', 3.4);
+    loadingKey.position.set(-4, 8, 6);
+    this.loadingScene.add(loadingKey);
+    const loadingFill = new THREE.DirectionalLight('#88a9bb', 1.8);
+    loadingFill.position.set(4, 4, -5);
+    this.loadingScene.add(loadingFill);
 
     // Subtle PMREM environment reflections so automotive clearcoat paint, chrome grilles & glass gleam in Harare sun
     const pmrem = new THREE.PMREMGenerator(this.renderer);
@@ -98,6 +127,7 @@ export class HarareThreeScene {
     this.scene.environmentIntensity = 0.52;
     roomEnv.dispose();
     pmrem.dispose();
+    this.createLoadingPreview();
 
     this.cameraController = new IsoOrthoCameraController(
       window.innerWidth,
@@ -126,47 +156,6 @@ export class HarareThreeScene {
 
   public getEnvTexture(): THREE.Texture {
     return this.envRT.texture;
-  }
-
-  public async initialize(
-    map: HarareMapData,
-    initialSnapshot: SimulationSnapshot
-  ): Promise<void> {
-    this.assets = await this.assetLoader.loadAllGateAAssets();
-
-    // 1. Build instanced 3D Harare ground, roads, kerbs, zebra crossings & speed humps
-    buildHarareGround3D(this.scene, map, this.assets);
-
-    // 2. Build batched Harare commercial architecture, stalls, refined jacarandas, lamps & signs
-    buildHarareSliceEnvironment(this.scene, this.assets, this.lighting);
-
-    // 3. Dynamic Central Rank (L1/L2/L3), placed structures & 3D construction placement ghost
-    this.construction3d = new ConstructionRenderer3D(this.scene, this.assets);
-    this.construction3d.sync(
-      initialSnapshot.rank.level,
-      initialSnapshot.placedStructures
-    );
-
-    // 4. Instantiate modular 3D HiAce Kombi fleet (distinct bodies + wheels + roof + bumper + PBR)
-    for (const vehicle of initialSnapshot.fleet) {
-      this.spawnKombiInstance(vehicle);
-    }
-    this.rebuildPickables();
-
-    // 5. Instantiate 1-draw-call skeletal-animated 3D pedestrians & rank commuter queues
-    this.pedestrians3d = new PedestrianSystem3D(
-      this.scene,
-      this.assets.models.charCommuterRigged
-    );
-    this.pedestrians3d.initFromSnapshot(
-      initialSnapshot.pedestrians,
-      initialSnapshot.rank
-    );
-
-    // 6. Instantiate Living Harare Blender-sculpted civilian traffic (ADR-013, zero boxes)
-    this.ambientTraffic3d = new AmbientTraffic3D(this.scene, this.assets);
-
-    this.isReady = true;
   }
 
   private spawnKombiInstance(vehicle: FleetVehicle): void {
@@ -259,6 +248,325 @@ export class HarareThreeScene {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, gfx.maxPixelRatio));
     this.renderer.setSize(width, height, false);
     this.cameraController.setViewport(width, height);
+  }
+
+  private createLoadingPreview(): void {
+    if (!this.loadingPreviewHost) return;
+    const canvas = document.createElement('canvas');
+    canvas.className = 'loading-kombi-preview';
+    canvas.dataset.testid = 'loading-kombi-preview';
+    canvas.setAttribute('aria-hidden', 'true');
+    canvas.width = 76;
+    canvas.height = 40;
+    this.loadingPreviewHost.append(canvas);
+    const context = canvas.getContext('2d');
+    if (!context) {
+      canvas.remove();
+      console.warn(
+        '[KE-ART1] Loading vehicle preview canvas unavailable; continuing without the preview.'
+      );
+      return;
+    }
+    this.loadingPreviewCanvas = canvas;
+    this.loadingPreviewContext = context;
+    this.loadingPreviewTarget = new THREE.WebGLRenderTarget(76, 40, {
+      format: THREE.RGBAFormat,
+      type: THREE.UnsignedByteType,
+      depthBuffer: true,
+      stencilBuffer: false,
+    });
+    this.loadingPreviewTarget.texture.colorSpace = THREE.SRGBColorSpace;
+    this.loadingPreviewImage = new ImageData(76, 40);
+    canvas.dataset.rendererMode = 'shared-game-renderer';
+    this.loadingPreviewHost.dataset.rendererMode = 'shared-game-renderer';
+    this.loadingPreviewHost.dataset.previewDisposed = 'false';
+  }
+
+  public async initialize(
+    map: HarareMapData,
+    initialSnapshot: SimulationSnapshot,
+    onLoadingProgress?: (progress: number, label: string) => void
+  ): Promise<void> {
+    let completed = 0;
+    const total = this.assetLoader.getGateAAssetCount() + 1;
+    const report = (label: string) => {
+      completed += 1;
+      const progress = Math.min(78, Math.round((completed / total) * 78));
+      updateProgress(progress, label);
+    };
+    const updateProgress = (progress: number, label: string) => {
+      this.setLoadingProgress(progress);
+      onLoadingProgress?.(progress, label);
+    };
+    let previewSettled = false;
+    this.loadingPreviewManager = new THREE.LoadingManager();
+    let previewRequestAborted = false;
+    const previewLoad = this.loadingPreviewTarget && this.loadingPreviewContext
+      ? new GLTFLoader(this.loadingPreviewManager)
+          .loadAsync(LOADING_KOMBI_MODEL_PATH)
+          .then((gltf) => {
+            if (previewSettled || !this.loadingPreviewTarget) {
+              this.disposeLoadingModel(gltf.scene);
+              if (previewSettled) {
+                this.loadingPreviewHost?.setAttribute('data-late-model-disposed', 'true');
+              }
+              return;
+            }
+            this.prepareLoadingModel(gltf);
+            previewSettled = true;
+            report('Loading Harare route vehicle');
+          })
+          .catch((error: unknown) => {
+            if (previewRequestAborted) {
+              this.loadingPreviewHost?.setAttribute('data-preview-request-aborted', 'true');
+              return;
+            }
+            if (previewSettled) {
+              this.loadingPreviewHost?.setAttribute('data-late-model-failed', 'true');
+              console.warn('[KE-ART1] Skipped loading vehicle preview request failed.', error);
+              return;
+            }
+            previewSettled = true;
+            console.warn(
+              '[KE-ART1] Loading vehicle preview unavailable; continuing with the progress indicator.',
+              error
+            );
+            report('Loading vehicle preview unavailable');
+          })
+      : Promise.resolve().then(() => {
+          previewSettled = true;
+          report('Loading vehicle preview unavailable');
+        });
+    const assetsLoad = this.assetLoader.loadAllGateAAssets((_done, _assetTotal, label) => {
+      report(`Loading ${label}`);
+    });
+    const assets = await assetsLoad;
+    if (!previewSettled) {
+      await Promise.race([
+        previewLoad,
+        new Promise<void>((resolve) => window.setTimeout(resolve, 1_000)),
+      ]);
+      if (!previewSettled) {
+        previewSettled = true;
+        previewRequestAborted = true;
+        this.loadingPreviewManager?.abort();
+        console.warn(
+          '[KE-ART1] Loading vehicle preview did not finish in time; continuing with the progress indicator.'
+        );
+        report('Loading vehicle preview timed out');
+      }
+    }
+    this.assets = assets;
+    updateProgress(80, 'Building the Harare rank');
+
+    // 1. Build instanced 3D Harare ground, roads, kerbs, zebra crossings & speed humps
+    buildHarareGround3D(this.scene, map, this.assets);
+    updateProgress(84, 'Placing Harare streets and landmarks');
+
+    // 2. Build batched Harare commercial architecture, stalls, refined jacarandas, lamps & signs
+    buildHarareSliceEnvironment(this.scene, this.assets, this.lighting);
+    updateProgress(87, 'Setting up your transport rank');
+
+    // 3. Dynamic Central Rank (L1/L2/L3), placed structures & 3D construction placement ghost
+    this.construction3d = new ConstructionRenderer3D(this.scene, this.assets);
+    this.construction3d.sync(
+      initialSnapshot.rank.level,
+      initialSnapshot.placedStructures
+    );
+
+    // 4. Instantiate modular 3D HiAce Kombi fleet (distinct bodies + wheels + roof + bumper + PBR)
+    for (const vehicle of initialSnapshot.fleet) {
+      this.spawnKombiInstance(vehicle);
+    }
+    this.rebuildPickables();
+    updateProgress(91, 'Preparing the commuter fleet');
+
+    // 5. Instantiate 1-draw-call skeletal-animated 3D pedestrians & rank commuter queues
+    this.pedestrians3d = new PedestrianSystem3D(
+      this.scene,
+      this.assets.models.charCommuterRigged
+    );
+    this.pedestrians3d.initFromSnapshot(
+      initialSnapshot.pedestrians,
+      initialSnapshot.rank
+    );
+
+    // 6. Instantiate Living Harare Blender-sculpted civilian traffic (ADR-013, zero primitive boxes)
+    this.ambientTraffic3d = new AmbientTraffic3D(this.scene, this.assets);
+
+    this.isReady = true;
+    updateProgress(96, 'Opening the Harare map');
+  }
+
+  private prepareLoadingModel(gltf: GLTF): void {
+    if (!this.loadingPreviewContext) return;
+    const model = gltf.scene;
+    const bounds = new THREE.Box3().setFromObject(model);
+    const center = bounds.getCenter(new THREE.Vector3());
+    const size = bounds.getSize(new THREE.Vector3());
+    model.position.set(-center.x, -center.y, -center.z);
+    model.rotation.y = -0.24;
+    model.traverse((object) => {
+      if (object instanceof THREE.Mesh) {
+        object.castShadow = false;
+        object.receiveShadow = false;
+      }
+    });
+    this.loadingKombi = model;
+    this.loadingScene.add(model);
+    const viewHeight = Math.max(size.y * 1.35, (size.x / 1.9) * 1.35, 0.5);
+    this.loadingCamera.left = -viewHeight * 1.9 / 2;
+    this.loadingCamera.right = viewHeight * 1.9 / 2;
+    this.loadingCamera.top = viewHeight / 2;
+    this.loadingCamera.bottom = -viewHeight / 2;
+    this.loadingCamera.updateProjectionMatrix();
+    model.updateMatrixWorld(true);
+    this.loadingCamera.updateMatrixWorld(true);
+    const modelBounds = new THREE.Box3().setFromObject(model);
+    const projectedCorners = [
+      new THREE.Vector3(modelBounds.min.x, modelBounds.min.y, modelBounds.min.z),
+      new THREE.Vector3(modelBounds.min.x, modelBounds.min.y, modelBounds.max.z),
+      new THREE.Vector3(modelBounds.min.x, modelBounds.max.y, modelBounds.min.z),
+      new THREE.Vector3(modelBounds.min.x, modelBounds.max.y, modelBounds.max.z),
+      new THREE.Vector3(modelBounds.max.x, modelBounds.min.y, modelBounds.min.z),
+      new THREE.Vector3(modelBounds.max.x, modelBounds.min.y, modelBounds.max.z),
+      new THREE.Vector3(modelBounds.max.x, modelBounds.max.y, modelBounds.min.z),
+      new THREE.Vector3(modelBounds.max.x, modelBounds.max.y, modelBounds.max.z),
+    ].map((corner) => corner.project(this.loadingCamera));
+    const halfCanvasWidth = 38;
+    const halfCanvasHeight = 20;
+    this.loadingModelBoundsPx = {
+      left: Math.min(...projectedCorners.map((point) => (point.x + 1) * halfCanvasWidth)),
+      right: Math.max(...projectedCorners.map((point) => (point.x + 1) * halfCanvasWidth)),
+      top: Math.min(...projectedCorners.map((point) => (1 - point.y) * halfCanvasHeight)),
+      bottom: Math.max(...projectedCorners.map((point) => (1 - point.y) * halfCanvasHeight)),
+    };
+    if (this.loadingPreviewCanvas) {
+      this.loadingPreviewCanvas.dataset.carLeftPx = String(this.loadingModelBoundsPx.left);
+      this.loadingPreviewCanvas.dataset.carRightPx = String(this.loadingModelBoundsPx.right);
+      this.loadingPreviewCanvas.dataset.carTopPx = String(this.loadingModelBoundsPx.top);
+      this.loadingPreviewCanvas.dataset.carBottomPx = String(this.loadingModelBoundsPx.bottom);
+    }
+    if (this.loadingPreviewCanvas) this.loadingPreviewCanvas.dataset.modelReady = 'true';
+    if (this.loadingPreviewHost) this.loadingPreviewHost.dataset.modelReady = 'true';
+    this.loadingFrameId = requestAnimationFrame(this.renderLoadingPreview);
+  }
+
+  private disposeLoadingModel(model: THREE.Object3D): void {
+    const geometries = new Set<THREE.BufferGeometry>();
+    const materials = new Set<THREE.Material>();
+    const textures = new Set<THREE.Texture>();
+    model.traverse((object) => {
+      if (!(object instanceof THREE.Mesh)) return;
+      geometries.add(object.geometry);
+      for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
+        materials.add(material);
+        for (const value of Object.values(material)) {
+          if (value instanceof THREE.Texture) textures.add(value);
+        }
+      }
+    });
+    geometries.forEach((geometry) => geometry.dispose());
+    materials.forEach((material) => material.dispose());
+    textures.forEach((texture) => texture.dispose());
+  }
+
+  public setLoadingProgress(progress: number): void {
+    this.loadingTargetProgress = Math.max(0, Math.min(100, progress));
+  }
+
+  private renderLoadingPreview = (): void => {
+    if (
+      !this.loadingKombi ||
+      !this.loadingPreviewContext ||
+      !this.loadingPreviewTarget ||
+      !this.loadingPreviewImage ||
+      !this.loadingPreviewCanvas
+    ) return;
+    this.loadingProgress += (this.loadingTargetProgress - this.loadingProgress) * 0.18;
+    if (Math.abs(this.loadingTargetProgress - this.loadingProgress) < 0.08) {
+      this.loadingProgress = this.loadingTargetProgress;
+    }
+    const trackWidth = this.loadingPreviewHost?.clientWidth ?? 0;
+    const carWidth = this.loadingModelBoundsPx.right - this.loadingModelBoundsPx.left;
+    const carCenterX = carWidth / 2 + Math.max(0, trackWidth - carWidth) * this.loadingProgress / 100;
+    const canvasLeft = carCenterX - (this.loadingModelBoundsPx.left + this.loadingModelBoundsPx.right) / 2;
+    this.loadingPreviewCanvas.style.left = `${canvasLeft}px`;
+    this.loadingPreviewCanvas.dataset.loadingProgress = String(this.loadingProgress);
+    this.loadingPreviewCanvas.dataset.positionPx = String(carCenterX);
+    const previousTarget = this.renderer.getRenderTarget();
+    const previousClearColor = this.renderer.getClearColor(new THREE.Color()).clone();
+    const previousClearAlpha = this.renderer.getClearAlpha();
+    try {
+      this.renderer.setRenderTarget(this.loadingPreviewTarget);
+      this.renderer.setClearColor(0x000000, 0);
+      this.renderer.clear(true, true, true);
+      this.renderer.render(this.loadingScene, this.loadingCamera);
+      this.renderer.readRenderTargetPixels(
+        this.loadingPreviewTarget,
+        0,
+        0,
+        76,
+        40,
+        this.loadingPreviewPixels
+      );
+      const rowBytes = 76 * 4;
+      for (let y = 0; y < 40; y += 1) {
+        const sourceRow = 39 - y;
+        this.loadingPreviewImage.data.set(
+          this.loadingPreviewPixels.subarray(sourceRow * rowBytes, (sourceRow + 1) * rowBytes),
+          y * rowBytes
+        );
+      }
+      this.loadingPreviewContext.putImageData(this.loadingPreviewImage, 0, 0);
+    } catch (error) {
+      console.warn(
+        '[KE-ART1] Loading vehicle preview rendering failed; continuing with the progress indicator.',
+        error
+      );
+      this.stopLoadingPreview();
+      return;
+    } finally {
+      this.renderer.setRenderTarget(previousTarget);
+      this.renderer.setClearColor(previousClearColor, previousClearAlpha);
+    }
+    this.loadingFrameId = requestAnimationFrame(this.renderLoadingPreview);
+  };
+
+  public async finishLoadingPreview(): Promise<void> {
+    this.setLoadingProgress(100);
+    if (this.loadingPreviewContext && this.loadingKombi) {
+      await new Promise<void>((resolve) => {
+        const startedAt = performance.now();
+        const waitForFinalPosition = () => {
+          if (Math.abs(this.loadingTargetProgress - this.loadingProgress) < 0.08 ||
+              performance.now() - startedAt >= 1200) {
+            resolve();
+          } else {
+            requestAnimationFrame(waitForFinalPosition);
+          }
+        };
+        waitForFinalPosition();
+      });
+    }
+  }
+
+  public stopLoadingPreview(): void {
+    if (this.loadingFrameId) cancelAnimationFrame(this.loadingFrameId);
+    this.loadingFrameId = 0;
+    this.loadingPreviewManager?.abort();
+    this.loadingPreviewManager = null;
+    if (this.loadingKombi) this.loadingScene.remove(this.loadingKombi);
+    if (this.loadingKombi) this.disposeLoadingModel(this.loadingKombi);
+    this.loadingKombi = null;
+    this.loadingPreviewCanvas?.remove();
+    this.loadingPreviewTarget?.dispose();
+    this.loadingPreviewTarget = null;
+    this.loadingPreviewImage = null;
+    this.loadingPreviewPixels = new Uint8Array(0);
+    this.loadingPreviewContext = null;
+    this.loadingPreviewCanvas = null;
+    if (this.loadingPreviewHost) this.loadingPreviewHost.dataset.previewDisposed = 'true';
   }
 
   public pickAt(clientX: number, clientY: number): SelectionState3D {
@@ -493,6 +801,7 @@ export class HarareThreeScene {
   }
 
   public dispose(): void {
+    this.stopLoadingPreview();
     this.pedestrians3d?.dispose();
     this.construction3d?.dispose();
     this.selector.dispose();

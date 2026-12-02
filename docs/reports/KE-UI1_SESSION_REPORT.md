@@ -3,8 +3,9 @@
 - **Date:** 2026-11-30
 - **Role:** single-writer UI/HUD implementation lane
 - **Baseline commit:** `67ed0e20b4e882391b394c257aaff34722723d46`
-- **Candidate:** `0.9.0-rc.7` (undeployed QA candidate)
-- **Lifecycle state:** Implemented: **YES** · Tested: **YES (author-side gates complete)** · Verified: **YES (round 4 independent PASS)** · Human Validated: **YES (PO approved 2026-11-30)** · Deployed: **YES (RC7 cutover 2026-11-30)**
+- **Pre-release candidate:** `0.9.0-rc.7` (QA candidate before cutover)
+- **Deployed release:** `0.9.0-rc.7 @ 258a837`
+- **Lifecycle state:** Implemented: **YES** · Tested: **YES (author-side gates complete)** · Verified: **PARTIAL** (round 4 source verification PASS; release-audit traceability NOT TESTED) · Human Validated: **YES (PO approved 2026-11-30)** · Deployed: **YES (RC7 cutover 2026-11-30)**
 
 ---
 

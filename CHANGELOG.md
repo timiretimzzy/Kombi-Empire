@@ -30,7 +30,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-No changes yet.
+### Added & Implemented
+- Added a licensed Bungee display role, original Canvas 2D Kombi Empire brand mark, and canvas-rendered PNG favicon while retaining readable Inter body text and tabular IBM Plex Mono telemetry.
+- Reworked the existing loading overlay to show actual asset/scene progress and the Blender-authored `ke-art1-loading-kombi.glb` in the existing Three.js renderer; the preview advances with progress, is disposed at completion, and transitions to a ready state.
+- Replaced the driving/management SVG icon family and metropolitan SVG map with non-SVG glyphs, Canvas 2D roads, and accessible HTML district controls; replaced mobile steering arrows and text pedals with a rendered wheel and distinct gas/brake pedals.
+- Added a repeatable zero-SVG source/entry/public asset guard and focused unit/browser assertions. Loading-vehicle preview failures no longer block game boot; the optional request has a bounded wait and late model resources are disposed.
+- No simulation, driving physics/input authority, persistence, backend, or dependency changes. Deployment is authorized but remains blocked on the failing/incomplete full-suite and independent release-verification gates; no release was built or deployed.
+
+## [0.9.0-rc.8] — `KE-ART1`: Licensed Identity and Loading Preview (Release Candidate)
+
+### Release State
+- RC8 packages the licensed Bungee/Inter/IBM Plex Mono identity, original Canvas 2D Kombi Empire brand, Blender-authored loading kombi, and shared-renderer loading preview.
+- The optional GLB request is bounded and aborted through a dedicated Three.js loading manager on timeout or preview teardown; late GLB completion disposes the model defensively.
+- Production asset references must use `/kombi-empire/`; deploy artifacts must be built with `VITE_BASE_PATH=/kombi-empire/`.
+- Deployment authorization is explicit. This release preserves RC7 for rollback and makes no Nginx, database, backend, Save V12, or sibling-site changes.
 
 ---
 

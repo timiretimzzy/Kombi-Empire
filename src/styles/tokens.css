@@ -68,9 +68,12 @@
   --ke-disabled-opacity: 0.46;
 
   /* --- 5. Typography Families --- */
-  --ke-font-display: 'Barlow Condensed', 'Arial Narrow', 'Roboto Condensed', sans-serif;
+  --ke-font-display: 'Bungee', 'Barlow Condensed', 'Arial Narrow', sans-serif;
+  --ke-font-label: 'Barlow Condensed', 'Arial Narrow', sans-serif;
   --ke-font-body: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
   --ke-font-mono: 'IBM Plex Mono', ui-monospace, 'Cascadia Code', monospace;
+  --ke-font-hud: 'IBM Plex Mono', ui-monospace, 'Cascadia Code', monospace;
+  --ke-font-finance: 'IBM Plex Mono', ui-monospace, 'Cascadia Code', monospace;
 
   /* --- 6. Desktop Typography Scale (KE-VD1 Minimums Enforced) --- */
   --ke-text-display: 28px;      /* Main screen titles: 26–32px */

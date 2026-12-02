@@ -1,11 +1,15 @@
 # KE-UI1 — Independent Verification Report
 
 - **Date:** 2026-11-30
-- **Candidate:** `0.9.0-rc.7 @ 67ed0e2` (undeployed QA candidate)
+- **Deployed release:** `0.9.0-rc.7 @ 258a837` (live)
+- **Original QA candidate:** `0.9.0-rc.7 @ 67ed0e2`
 - **Verifier role:** independent, strictly read-only `technical-qa-verifier` session
 - **Model separation:** not asserted; the verifier inspected the actual working-tree diff and command evidence without editing files
-- **Latest independent verdict:** **PASS** (round 4) — technical sign-off only; deployment still requires clean RC7 commit, reconciled release manifest and release-auditor approval
-- **Lifecycle state:** Implemented: **YES** · Tested: **YES (author-side gates complete)** · Verified: **YES (round 4 independent PASS)** · Human Validated: **YES (PO approved 2026-11-30)** · Deployed: **YES (RC7 cutover 2026-11-30)**
+- **Source verification:** **PASS** (round 4, before cutover)
+- **Current live UI verification:** **PASS** (2026-12-01 coordinator-run fresh anonymous desktop/mobile browser run)
+- **Latest independent QA verdict:** **FAIL for full release sign-off only** — contradictory report states were found and corrected here; historical release-auditor authorization remains unverified because its separate report is not tracked
+- **Release-audit traceability:** **NOT TESTED** — the deployment report records a release-auditor authorization, but a separate auditor report is not present in tracked evidence
+- **Lifecycle state:** Implemented: **YES** · Tested: **YES (author-side gates complete)** · Verified: **PARTIAL** (round 4 source PASS and live UI follow-up PASS; release-audit traceability NOT TESTED) · Human Validated: **YES (PO approved 2026-11-30)** · Deployed: **YES (RC7 cutover 2026-11-30)**
 
 ---
 
@@ -91,7 +95,16 @@ Round 3 confirmed D1–D8 were genuinely remediated and independently reproduced
 
 Round 4 returned **PASS**. The verifier confirmed `docs/reports/KE-UI1_IMPLEMENTATION_REPORT.md:70` now cites `src/game/ui/drivingHud.ts:937` for visible alert copy and `:938` for full alert copy; those lines assign `elAlertText.textContent = visibleText` and `elAlertDetail.textContent = fullText`. D1–D8 remained closed, round 3 and D9 were honestly recorded, and no new unsupported claim or contradiction was introduced. Application code was byte-identical to round 3, so the verifier relied on round-3 command evidence rather than rerunning heavy suites; direct in-repo Playwright rerun remained `NOT TESTED` because the suites overwrite tracked screenshots. Model separation was not independently asserted.
 
-**Current gate decision:** technical verification is **PASS** (round 4). The subsequent release audit returned `RELEASE AUTHORIZED: YES` / `PROCEED WITH CUTOVER: YES`; the clean `258a837` build was atomically deployed and anonymous live smoke checks passed. Evidence is in `docs/reports/KE-UI1_DEPLOYMENT_REPORT.md`. PO visual acceptance is complete and the full single-worker Vitest suite is clean; broader `G10` unaided sessions remain `PENDING`.
+**Historical round-4 decision:** technical verification of the source candidate was **PASS**. The deployment report records a subsequent release-auditor `RELEASE AUTHORIZED: YES` / `PROCEED WITH CUTOVER: YES` result, but the independent 2026-12-01 audit could not reproduce that authorization from a separate tracked auditor report. The live symlink, RC7 manifest, deployed assets, and browser behavior are directly evidenced; this documentation gap does not change the observed public release state.
+
+### 2026-12-01 live follow-up
+
+- Anonymous public requests to `/kombi-empire/`, `/kombi-empire/play/`, `/kombi-empire/api/health`, and `/kombi-empire/build-manifest.json` returned HTTP 200.
+- The active symlink resolves to `/opt/kombi-empire/releases/0.9.0-rc.7`; deployed play HTML/JS/CSS hashes match the public response hashes. Ordinary and cache-busted requests returned identical bytes.
+- Fresh Chrome contexts at desktop `1366×820` and mobile `390×844` had no cookies or Authorization header. Both rendered KE-UI1 DOM markers; all referenced scripts and styles loaded with HTTP 200, mobile document width matched the viewport, and there were no page errors, console errors, or failed requests.
+- Clicking `BOARD [E]` advanced the fresh game from `0/15` to `15/15` passengers. Screenshots and structured evidence are recorded under `docs/evidence/ke-ui1/live-verification-rc7/`.
+- No RC8 build or deployment was made because the live artifact is correct. The former mismatch came from the initial URL opening the campaign/management entry flow and the former smoke check not exercising the driving entrypoint; KE-UI1 only replaces the driving HUD.
+- The separate release-auditor artifact and a full database restore drill remain **NOT TESTED**. G10 unaided player sessions remain **PENDING**.
 
 ---
 
@@ -101,6 +114,6 @@ Round 4 returned **PASS**. The verifier confirmed `docs/reports/KE-UI1_IMPLEMENT
 | --- | --- |
 | Implemented | YES — road-first HUD and stronger browser gates are in the working tree. |
 | Tested | YES — typecheck, build, layout, focused Vitest, pure-TS isolation, isolated long-economy file, clean full single-worker Vitest and final-bundle preservation browser suites all pass. |
-| Verified | YES — round 4 independent `technical-qa-verifier` PASS after D1–D9 remediation. |
+| Verified | PARTIAL — round 4 independent source `PASS`; live RC7 desktop/mobile UI exercised on 2026-12-01. Release-audit traceability remains NOT TESTED because the historical auditor artifact is not tracked. |
 | Human Validated | YES — PO approved the road-first HUD from before/after screenshots on 2026-11-30. |
-| Deployed | YES — live manifest reconciled to `0.9.0-rc.7 @ 258a837` after the audited atomic cutover. |
+| Deployed | YES — live manifest reconciled to `0.9.0-rc.7 @ 258a837` after the recorded atomic cutover. |

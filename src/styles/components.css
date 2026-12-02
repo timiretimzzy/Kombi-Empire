@@ -32,7 +32,7 @@
   border-bottom: 3px solid var(--ke-amber-deep);
   background: var(--ke-amber);
   color: var(--ke-action-primary-text);
-  font-family: var(--ke-font-display);
+  font-family: var(--ke-font-label);
   font-size: 18px;
   font-weight: 800;
   letter-spacing: 0.04em;
@@ -464,7 +464,7 @@
   border: 2px solid var(--ke-amber-deep);
 }
 
-.celebration-stamp svg {
+.celebration-stamp .ke-icon {
   width: 22px;
   height: 22px;
 }

@@ -89,26 +89,14 @@ type IconName =
   | 'steer-left'
   | 'steer-right';
 
-const ICON_PATHS: Record<IconName, string> = {
-  map: '<path d="M4 5.5 9.5 3.5l5 2 5.5-2v15l-5.5 2-5-2L4 20.5z"/><path d="M9.5 3.5v15M14.5 5.5v15"/>',
-  camera: '<path d="M4 8h3l1.4-2h7.2L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.2"/>',
-  light: '<path d="M9 17h6M10 20h4"/><path d="M8 14a6 6 0 1 1 8 0l-1 2H9z"/>',
-  compass: '<circle cx="12" cy="12" r="8.5"/><path d="m14.8 9.2-1.9 4.7-4.7 1.9 1.9-4.7z"/>',
-  assist: '<circle cx="12" cy="12" r="3"/><path d="M12 3.5v2M12 18.5v2M3.5 12h2M18.5 12h2M6 6l1.5 1.5M16.5 16.5 18 18M18 6l-1.5 1.5M7.5 16.5 6 18"/>',
-  exit: '<path d="M10 4H5v16h5M14 16l4-4-4-4M9 12h9"/>',
-  users: '<circle cx="9" cy="8.5" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><path d="M16 6.2a3 3 0 0 1 0 5.6M16.5 14.5a5 5 0 0 1 4 4.5"/>',
-  alert: '<path d="M12 4 2.8 20h18.4z"/><path d="M12 10v4M12 17.2h.01"/>',
-  chevron: '<path d="m7 14 5-5 5 5"/>',
-  engine: '<path d="M5 9h3l2-2h5l2 2h2v8H5z"/><path d="M9 13h6M8 17v2M16 17v2"/>',
-  close: '<path d="M6 6l12 12M18 6 6 18"/>',
-  minus: '<path d="M6 12h12"/>',
-  restart: '<path d="M20 12a8 8 0 1 1-2.5-5.8"/><path d="M20 4v5h-5"/>',
-  'steer-left': '<path d="m14 6-6 6 6 6"/>',
-  'steer-right': '<path d="m10 6 6 6-6 6"/>',
+const ICON_GLYPHS: Record<IconName, string> = {
+  map: '▧', camera: '◉', light: '✦', compass: '⊙', assist: '✣', exit: '⇥',
+  users: '♙', alert: '!', chevron: '⌃', engine: '⚙', close: '×', minus: '−',
+  restart: '↻', 'steer-left': '‹', 'steer-right': '›',
 };
 
 function icon(name: IconName, className = ''): string {
-  return `<svg class="drv-icon ${className}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${ICON_PATHS[name]}</svg>`;
+  return `<span class="drv-icon ${className}" aria-hidden="true">${ICON_GLYPHS[name]}</span>`;
 }
 
 const TURN_ICONS: Record<TurnManeuverKind, IconName> = {
@@ -466,12 +454,15 @@ export class DrivingHud {
 
       <div class="drv-touch-controls" data-testid="driving-touch-controls" role="group" aria-label="Touch driving controls">
         <div class="drv-touch-steer">
-          <button type="button" class="drv-touch-btn" data-touch="left" aria-label="Steer left" title="Steer left">${icon('steer-left')}</button>
-          <button type="button" class="drv-touch-btn" data-touch="right" aria-label="Steer right" title="Steer right">${icon('steer-right')}</button>
+          <div class="drv-wheel-control" data-testid="touch-steering-wheel" role="group" aria-label="Rendered steering wheel">
+            <div class="drv-wheel-illustration" aria-hidden="true"><span class="drv-wheel-spoke"></span><span class="drv-wheel-spoke"></span><span class="drv-wheel-spoke"></span><span class="drv-wheel-hub"></span></div>
+            <button type="button" class="drv-wheel-hit drv-wheel-hit--left" data-touch="left" aria-label="Steer left" title="Steer left"></button>
+            <button type="button" class="drv-wheel-hit drv-wheel-hit--right" data-touch="right" aria-label="Steer right" title="Steer right"></button>
+          </div>
         </div>
         <div class="drv-touch-pedals">
-          <button type="button" class="drv-touch-btn drv-touch-brake" data-touch="brake" aria-label="Brake or reverse" title="Brake or reverse">Brake</button>
-          <button type="button" class="drv-touch-btn drv-touch-gas" data-touch="gas" aria-label="Accelerate" title="Accelerate">Gas</button>
+          <button type="button" class="drv-touch-btn drv-touch-brake" data-touch="brake" aria-label="Brake or reverse" title="Brake or reverse"><span class="drv-pedal-tread" aria-hidden="true"></span><span class="drv-pedal-label">BRAKE</span><span class="drv-pedal-sub">REVERSE</span></button>
+          <button type="button" class="drv-touch-btn drv-touch-gas" data-touch="gas" aria-label="Accelerate" title="Accelerate"><span class="drv-pedal-tread" aria-hidden="true"></span><span class="drv-pedal-label">GAS</span><span class="drv-pedal-sub">ACCELERATE</span></button>
         </div>
       </div>
     `;
@@ -726,10 +717,15 @@ export class DrivingHud {
         el.addEventListener('pointerdown', (e) => {
           e.preventDefault();
           el.classList.add('pressed');
+          const wheel = this.root.querySelector<HTMLElement>('.drv-wheel-control');
+          if (wheel && (el.dataset.touch === 'left' || el.dataset.touch === 'right')) {
+            wheel.style.setProperty('--wheel-turn', el.dataset.touch === 'left' ? '-32deg' : '32deg');
+          }
           onDown();
         });
         const release = () => {
           el.classList.remove('pressed');
+          this.root.querySelector<HTMLElement>('.drv-wheel-control')?.style.setProperty('--wheel-turn', '0deg');
           onUp();
         };
         el.addEventListener('pointerup', release);

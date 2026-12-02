@@ -92,3 +92,6 @@ export const TEXTURE_PATHS = {
 } as const;
 
 export type TextureAssetKey = keyof typeof TEXTURE_PATHS;
+export const LOADING_KOMBI_MODEL_PATH = assetUrl(
+  'assets/models/vehicles/ke-art1-loading-kombi.glb'
+);

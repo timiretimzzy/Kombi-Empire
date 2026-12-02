@@ -67,20 +67,21 @@ export class ThreeAssetLoader {
   private readonly textureLoader = new THREE.TextureLoader();
   private readonly loadedTextures: THREE.Texture[] = [];
 
-  public async loadAllGateAAssets(): Promise<LoadedAssetBundle> {
+  public getGateAAssetCount(): number {
+    return Object.keys(MODEL_PATHS).length + Object.keys(TEXTURE_PATHS).length;
+  }
+
+  public async loadAllGateAAssets(
+    onProgress?: (completed: number, total: number, label: string) => void
+  ): Promise<LoadedAssetBundle> {
     const modelKeys = Object.keys(MODEL_PATHS) as ModelAssetKey[];
     const textureKeys = Object.keys(TEXTURE_PATHS) as TextureAssetKey[];
     const totalAssets = modelKeys.length + textureKeys.length;
     let completed = 0;
 
-    const reportProgress = () => {
+    const reportProgress = (label: string) => {
       completed += 1;
-      if (typeof document !== 'undefined') {
-        const sub = document.querySelector<HTMLElement>('.loading-sub');
-        if (sub) {
-          sub.textContent = `Loading Harare 3D World... (${completed}/${totalAssets})`;
-        }
-      }
+      onProgress?.(completed, totalAssets, label);
     };
 
     type Task =
@@ -113,7 +114,7 @@ export class ThreeAssetLoader {
         this.loadedTextures.push(tex);
         textures[task.key] = tex;
       }
-      reportProgress();
+      reportProgress(task.key);
     });
 
     return { models, textures };

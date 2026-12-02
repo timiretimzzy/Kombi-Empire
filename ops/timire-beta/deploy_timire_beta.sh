@@ -16,7 +16,7 @@
 
 set -euo pipefail
 
-RELEASE_VER="${RELEASE_VER:-0.9.0-rc.7}"
+RELEASE_VER="${RELEASE_VER:-0.9.0-rc.8}"
 RELEASE_BASE="/opt/kombi-empire/releases/${RELEASE_VER}"
 CURRENT_LINK="/opt/kombi-empire/current"
 BACKUP_ROOT="/var/backups/kombi-empire-beta"

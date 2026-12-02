@@ -1,0 +1,138 @@
+[
+  {
+    "profile": "desktop",
+    "status": 200,
+    "url": "https://timire.co.zw/kombi-empire/play/",
+    "freshContext": true,
+    "cookiesBefore": [],
+    "cookieHeaderSent": false,
+    "authHeaderSent": false,
+    "viewport": {
+      "width": 1366,
+      "height": 820
+    },
+    "launchVisible": true,
+    "ui": {
+      "innerWidth": 1366,
+      "innerHeight": 820,
+      "documentWidth": 1366,
+      "markers": {
+        ".drv-topstrip": 1,
+        ".drv-nav-cue": 1,
+        ".drv-minimap": 0,
+        ".drv-cluster": 1,
+        ".drv-prompt": 1,
+        ".drv-alert": 0,
+        ".drv-touch-controls": 0
+      },
+      "bodyText": "KOMBI EMPIRE\nLoading Harare 3D World... (65/65)\n60\nMbare Musika Terminus Corridor\nMbare Musika\nDESTINATION\nMbare Musika Terminus\n·\n9.5 km\n2/16\nHDG UP\nContinue straight\nOnto Mbare Musika Terminus Corridor\nContinue straight for 3.0 km · Toward Mbare Musika Terminus Corridor · 9.5 km left\nIN 3.0 km\nZRP CLEAR\nStep 2/5\nBoard commuters\nStop at the rank and press [E]\nBoard commuters at Harare Central Rank\nPull up to Harare Central Rank and press [E] to load waiting commuters.\nE\nBOARD\nBoard 15 passengers → Mbare Musika Terminus — Press [E] to load · Est. fares US$15.00\nBOARD [E]\nN\nE — BOARD 15 PASSENGERS → MBARE MUSIKA TERMINUS\n0\nkm/h\nN\nFuel\n38L\nCondition\n72%\nPax\n0/15",
+      "controls": [
+        {
+          "text": "BOARD [E]",
+          "visible": true,
+          "disabled": false
+        }
+      ]
+    },
+    "gameplay": {
+      "available": true,
+      "changed": true,
+      "before": "5.1 km\n2/16\nHDG UP\nTurn right\nOnto Patrice Lumumba Street\nTurn right in 70 m · Onto Patrice Lumumba Street · 5.1 km left\nIN 70 m\nZRP CLEAR\nStep 2/5\nBoard commuters\nStop at the rank and press [E]\nBoard commuters at Harare Central Rank\nPull up to Harare Central Rank and press [E] to load waiting commuters.\nE\nBOARD\nBoard 15 passengers → Mbare Musika Terminus — Press [E] to load · Est. fares US$15.00\nBOARD [E]\nN\nE — BOARD 15 PASSENGERS → MBARE MUSIKA TERMINUS\n0\nkm/h\nN\nFuel\n38L\nCondition\n72%\nPax\n0/15",
+      "after": "e Central Rank (CBD) · headed to Mbare Musika Terminus\n2/16\nHDG UP\nTurn right\nOnto Patrice Lumumba Street\nTurn right in 70 m · Onto Patrice Lumumba Street · 5.1 km left\nIN 70 m\nZRP CLEAR\nWrong stop\nWrong stop · Continue to Mbare Musika Terminus\nStep 4/5\nDrop off commuters\nStop at the drop-off and press [E]\nDrop off commuters at Mbare Musika Terminus\nStop inside Mbare Musika Terminus and press [E] to drop off commuters and collect fares.\nN\nGAS — PULL AWAY\n0\nkm/h\nN\nFuel\n38L\nCondition\n72%\nPax\n15/15"
+    },
+    "assets": [
+      {
+        "url": "https://timire.co.zw/kombi-empire/assets/play-BOQ7Lifc.css",
+        "status": 200,
+        "type": "stylesheet"
+      },
+      {
+        "url": "https://timire.co.zw/kombi-empire/assets/modulepreload-polyfill-BTn-X1SE.js",
+        "status": 200,
+        "type": "script"
+      },
+      {
+        "url": "https://timire.co.zw/kombi-empire/assets/play-BUa76jte.js",
+        "status": 200,
+        "type": "script"
+      },
+      {
+        "url": "https://timire.co.zw/kombi-empire/assets/three-vendor-bJbmSDF7.js",
+        "status": 200,
+        "type": "script"
+      }
+    ],
+    "pageErrors": [],
+    "consoleErrors": [],
+    "failed": [],
+    "screenshot": "C:\\Users\\TIMIRE\\Desktop\\KOMBI EMPIRE\\docs\\evidence\\ke-ui1\\live-verification-rc7\\ke-ui1-live-desktop.png"
+  },
+  {
+    "profile": "mobile",
+    "status": 200,
+    "url": "https://timire.co.zw/kombi-empire/play/",
+    "freshContext": true,
+    "cookiesBefore": [],
+    "cookieHeaderSent": false,
+    "authHeaderSent": false,
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "launchVisible": true,
+    "ui": {
+      "innerWidth": 390,
+      "innerHeight": 844,
+      "documentWidth": 390,
+      "markers": {
+        ".drv-topstrip": 1,
+        ".drv-nav-cue": 1,
+        ".drv-minimap": 0,
+        ".drv-cluster": 1,
+        ".drv-prompt": 1,
+        ".drv-alert": 0,
+        ".drv-touch-controls": 1
+      },
+      "bodyText": "KOMBI EMPIRE\nLoading Harare 3D World... (65/65)\n60\nMbare Musika Terminus Corridor\nMbare Musika Terminus\n·\n9.5 km\n2/16\nContinue straight\nOnto Mbare Musika Terminus Corridor\nContinue straight for 3.0 km · Toward Mbare Musika Terminus Corridor · 9.5 km left\nIN 3.0 km\nZRP CLEAR\nStep 2/5\nBoard commuters\nBoard commuters at Harare Central Rank\nPull up to Harare Central Rank and press [E] to load waiting commuters.\nE\nBOARD\nBoard 15 passengers → Mbare Musika Terminus — Press [E] to load · Est. fares US$15.00\nBOARD [E]\nN\nE — BOARD 15 PASSENGERS → MBARE MUSIKA TERMINUS\n0\nkm/h\nN\nFuel\n38L\nCondition\n72%\nPax\n0/15\nBrake\nGas",
+      "controls": [
+        {
+          "text": "BOARD [E]",
+          "visible": true,
+          "disabled": false
+        }
+      ]
+    },
+    "gameplay": {
+      "available": true,
+      "changed": true,
+      "before": "lson Mandela Avenue\nMbare Musika Terminus\n·\n5.4 km\n2/16\nTurn right\nOnto Fourth Street\nTurn right in 270 m · Onto Fourth Street · 5.4 km left\nIN 270 m\nZRP CLEAR\nStep 2/5\nBoard commuters\nBoard commuters at Harare Central Rank\nPull up to Harare Central Rank and press [E] to load waiting commuters.\nE\nBOARD\nBoard 15 passengers → Mbare Musika Terminus — Press [E] to load · Est. fares US$15.00\nBOARD [E]\nN\nE — BOARD 15 PASSENGERS → MBARE MUSIKA TERMINUS\n0\nkm/h\nN\nFuel\n38L\nCondition\n72%\nPax\n0/15\nBrake\nGas",
+      "after": " on board\nMbare Musika Terminus\nBoarded at Harare Central Rank (CBD) · headed to Mbare Musika Terminus\n2/16\nTurn right\nOnto Fourth Street\nTurn right in 270 m · Onto Fourth Street · 5.4 km left\nIN 270 m\nZRP CLEAR\nWrong stop\nWrong stop · Continue to Mbare Musika Terminus\nStep 4/5\nDrop off commuters\nDrop off commuters at Mbare Musika Terminus\nStop inside Mbare Musika Terminus and press [E] to drop off commuters and collect fares.\nN\nGAS — PULL AWAY\n0\nkm/h\nN\nFuel\n38L\nCondition\n72%\nPax\n15/15\nBrake\nGas"
+    },
+    "assets": [
+      {
+        "url": "https://timire.co.zw/kombi-empire/assets/play-BOQ7Lifc.css",
+        "status": 200,
+        "type": "stylesheet"
+      },
+      {
+        "url": "https://timire.co.zw/kombi-empire/assets/modulepreload-polyfill-BTn-X1SE.js",
+        "status": 200,
+        "type": "script"
+      },
+      {
+        "url": "https://timire.co.zw/kombi-empire/assets/play-BUa76jte.js",
+        "status": 200,
+        "type": "script"
+      },
+      {
+        "url": "https://timire.co.zw/kombi-empire/assets/three-vendor-bJbmSDF7.js",
+        "status": 200,
+        "type": "script"
+      }
+    ],
+    "pageErrors": [],
+    "consoleErrors": [],
+    "failed": [],
+    "screenshot": "C:\\Users\\TIMIRE\\Desktop\\KOMBI EMPIRE\\docs\\evidence\\ke-ui1\\live-verification-rc7\\ke-ui1-live-mobile.png"
+  }
+]

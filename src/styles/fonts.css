@@ -4,7 +4,16 @@
  * Licenses: SIL Open Font License 1.1 (verified in docs/06_ASSET_REGISTER.md)
  * ============================================================================ */
 
-/* Barlow Condensed — Display, Screen Titles, Panel Headings & Major Buttons */
+/* Bungee — distinctive transport-display identity and major titles */
+@font-face {
+  font-family: 'Bungee';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('./fonts/bungee-regular.ttf') format('truetype');
+}
+
+/* Barlow Condensed — compact labels and dense controls */
 @font-face {
   font-family: 'Barlow Condensed';
   font-style: normal;

@@ -90,6 +90,52 @@ import { getVehicleArchetype } from '../vehicles/catalog';
 import { getComponentById } from '../vehicles/components';
 import { computeRefuelCost, computeRepairCost } from '../vehicles/garage';
 import { ICONS } from './icons';
+import { drawBrandCanvases } from './brand';
+
+function drawMetropolitanNetwork(
+  canvas: HTMLCanvasElement,
+  unlockedDistrictIds: readonly string[],
+  fleet: SimulationSnapshot['fleet']
+): void {
+  const context = canvas.getContext('2d');
+  if (!context) return;
+  const sx = canvas.width / 320;
+  const sy = canvas.height / 255;
+  context.clearRect(0, 0, canvas.width, canvas.height);
+  context.fillStyle = '#232a31';
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  const cbd = getDistrictById('cbd')!;
+  const cx = cbd.mapX * 3.2;
+  const cy = cbd.mapY * 2.5;
+  for (const district of GREATER_HARARE_DISTRICTS) {
+    if (district.id === 'cbd') continue;
+    const unlocked = unlockedDistrictIds.includes(district.id);
+    context.beginPath();
+    context.setLineDash(unlocked ? [] : [8, 6]);
+    context.strokeStyle = unlocked ? `${district.color}c8` : '#8e98a16b';
+    context.lineWidth = unlocked ? 4 : 2;
+    context.moveTo(cx * sx, cy * sy);
+    context.lineTo(district.mapX * 3.2 * sx, district.mapY * 2.5 * sy);
+    context.stroke();
+  }
+  context.setLineDash([]);
+
+  for (const vehicle of fleet) {
+    const route = getRouteById(vehicle.assignedRouteId);
+    const district = route ? getDistrictById(route.district) : undefined;
+    if (!district || district.id === 'cbd') continue;
+    const progress = Math.max(0.06, Math.min(0.96, vehicle.metropolitan?.corridorProgress01 ?? 0.08));
+    const x = cx + (district.mapX * 3.2 - cx) * progress;
+    const y = cy + (district.mapY * 2.5 - cy) * progress;
+    context.beginPath();
+    context.fillStyle = vehicle.metropolitan?.simTier === 'offscreen_corridor' ? '#f59e0b' : '#579b4b';
+    context.strokeStyle = '#1f252b';
+    context.lineWidth = 3;
+    context.arc(x * sx, y * sy, 5.5, 0, Math.PI * 2);
+    context.fill();
+    context.stroke();
+  }
+}
 
 export type NavTab =
   | 'city'
@@ -416,11 +462,7 @@ export class GameHud {
     this.root.innerHTML = `
       <header class="hud-topbar" role="banner">
         <button class="brand-cluster brand-home-btn" id="btn-return-welcome" title="Save & Return to Welcome Page" data-testid="btn-return-welcome">
-          <div class="brand-emblem" aria-hidden="true">${ICONS.kombi}</div>
-          <div class="brand-text">
-            <span class="brand-title">KOMBI EMPIRE</span>
-            <span class="brand-sub">HARARE · CENTRAL RANK</span>
-          </div>
+          <canvas class="ke-brand-canvas ke-brand-canvas--hud" data-ke-brand aria-label="Kombi Empire — Harare Central Rank"></canvas>
         </button>
 
         <div class="kpi-strip">
@@ -565,6 +607,7 @@ export class GameHud {
         </div>
       </footer>
     `;
+    drawBrandCanvases(this.root);
 
     this.cashEl = this.root.querySelector('#hud-cash-val')!;
     this.cashDeltaSlotEl = this.root.querySelector('#hud-cash-delta-slot')!;
@@ -1631,49 +1674,15 @@ export class GameHud {
         rep >= selectedDist.minReputation &&
         cash >= selectedDist.unlockCostUsd;
 
-      // Build interactive Greater Harare SVG map elements
-      const cbdDist = getDistrictById('cbd')!;
-      const cbdSvgX = cbdDist.mapX * 3.2;
-      const cbdSvgY = cbdDist.mapY * 2.5;
-      const svgRoads = GREATER_HARARE_DISTRICTS.filter((d) => d.id !== 'cbd')
-        .map((d) => {
-          const x2 = d.mapX * 3.2;
-          const y2 = d.mapY * 2.5;
-          const unlocked = isDistrictUnlocked(metro, d.id);
-          return `<line x1="${cbdSvgX}" y1="${cbdSvgY}" x2="${x2}" y2="${y2}" stroke="${unlocked ? d.color : '#8E98A1'}" stroke-width="${unlocked ? 2.2 : 1.3}" stroke-dasharray="${unlocked ? '' : '4 3'}" opacity="${unlocked ? '0.78' : '0.42'}" />`;
-        })
-        .join('');
-
-      const svgVehicles = snapshot.fleet
-        .map((v) => {
-          const r = getRouteById(v.assignedRouteId);
-          const dist = r ? getDistrictById(r.district) : undefined;
-          if (!dist || dist.id === 'cbd') return '';
-          const prog = Math.max(0.06, Math.min(0.96, v.metropolitan?.corridorProgress01 ?? 0.08));
-          const vx = cbdSvgX + (dist.mapX * 3.2 - cbdSvgX) * prog;
-          const vy = cbdSvgY + (dist.mapY * 2.5 - cbdSvgY) * prog;
-          const isOff = v.metropolitan?.simTier === 'offscreen_corridor';
-          return `<circle cx="${vx.toFixed(1)}" cy="${vy.toFixed(1)}" r="${isOff ? 4.2 : 3.1}" fill="${isOff ? '#F59E0B' : '#579B4B'}" stroke="#1F252B" stroke-width="1.2" data-testid="map-kombi-${v.id}" />`;
-        })
-        .join('');
-
-      const svgNodes = GREATER_HARARE_DISTRICTS.map((d) => {
-        const cx = d.mapX * 3.2;
-        const cy = d.mapY * 2.5;
+      const metroNodes = GREATER_HARARE_DISTRICTS.map((d) => {
         const unlocked = isDistrictUnlocked(metro, d.id);
-        const isSel = d.id === selectedDist.id;
+        const isSelected = d.id === selectedDist.id;
         const radius = d.id === 'cbd' ? 8.5 : d.hasRankHub ? 6.5 : 5.2;
-        return `
-          <g class="metro-node ${unlocked ? 'is-unlocked' : 'is-locked'} ${isSel ? 'is-selected' : ''}"
-             data-map-district="${d.id}"
-             data-testid="map-district-${d.id}"
-             role="button"
-             tabindex="0">
-            ${isSel ? `<circle cx="${cx}" cy="${cy}" r="${radius + 4}" fill="none" stroke="#E9A13B" stroke-width="2" />` : ''}
-            <circle cx="${cx}" cy="${cy}" r="${radius}" fill="${unlocked ? d.color : '#475569'}" stroke="${unlocked ? '#FAF5EB' : '#94A3B8'}" stroke-width="1.6" />
-            <text x="${cx}" y="${cy + radius + 10}" text-anchor="middle" class="metro-node-label">${d.name.split(' ')[0]}</text>
-          </g>
-        `;
+        return `<button type="button" class="metro-node ${unlocked ? 'is-unlocked' : 'is-locked'} ${isSelected ? 'is-selected' : ''}"
+             style="--map-x:${(d.mapX * 3.2 / 320) * 100}%;--map-y:${(d.mapY * 2.5 / 255) * 100}%;--node-color:${unlocked ? d.color : '#475569'};--node-size:${radius * 2}px"
+             data-map-district="${d.id}" data-testid="map-district-${d.id}"
+             aria-label="${d.name}${unlocked ? ', unlocked' : ', locked'}" aria-pressed="${isSelected}">
+             <span>${d.name.split(' ')[0]}</span></button>`;
       }).join('');
 
       this.drawerEl.innerHTML = `
@@ -1705,15 +1714,13 @@ export class GameHud {
                     <div><span>Logged</span><strong>${Math.round(metro.totalOffscreenKmLogged)} km</strong></div>
                   </div>
 
-                  <div class="metro-svg-frame">
-                    <svg viewBox="0 0 320 255" class="metro-svg" role="img" aria-label="Greater Harare Metropolitan Transit Map">
-                      <rect x="0" y="0" width="320" height="255" rx="6" fill="#232A31" />
-                      <text x="160" y="13" text-anchor="middle" class="metro-compass">N · BORROWDALE / MOUNT PLEASANT</text>
-                      <text x="160" y="250" text-anchor="middle" class="metro-compass">S · GLEN VIEW / CHITUNGWIZA</text>
-                      ${svgRoads}
-                      ${svgVehicles}
-                      ${svgNodes}
-                    </svg>
+                  <div class="metro-map-frame">
+                    <div class="metro-network" role="group" aria-label="Greater Harare Metropolitan Transit Map">
+                      <canvas class="metro-network-canvas" width="640" height="510" aria-hidden="true"></canvas>
+                      ${metroNodes}
+                      <span class="metro-compass metro-compass--north">N · BORROWDALE / MOUNT PLEASANT</span>
+                      <span class="metro-compass metro-compass--south">S · GLEN VIEW / CHITUNGWIZA</span>
+                    </div>
                     <div class="metro-legend-row">
                       <span><i class="legend-dot" style="background:#579B4B"></i>Driving in Harare</span>
                       <span><i class="legend-dot" style="background:#F59E0B"></i>Out on the highway</span>
@@ -1830,6 +1837,11 @@ export class GameHud {
         </div>
       `;
 
+      const metroCanvas = this.drawerEl.querySelector<HTMLCanvasElement>('.metro-network-canvas');
+      if (metroCanvas) {
+        drawMetropolitanNetwork(metroCanvas, metro.unlockedDistrictIds, snapshot.fleet);
+      }
+
       this.drawerEl
         .querySelectorAll<HTMLButtonElement>('[data-routes-subtab]')
         .forEach((btn) => {
@@ -1841,7 +1853,7 @@ export class GameHud {
         });
 
       this.drawerEl
-        .querySelectorAll<SVGGElement>('[data-map-district]')
+        .querySelectorAll<HTMLButtonElement>('[data-map-district]')
         .forEach((node) => {
           node.addEventListener('click', () => {
             this.selectedDistrictId = node.dataset.mapDistrict as MetropolitanDistrictId;

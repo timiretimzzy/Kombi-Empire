@@ -7,6 +7,8 @@
 
 ---
 
+> **Historical snapshot, not current deployment status:** This document records the state during RC7 preparation before cutover. RC7 was subsequently deployed on 2026-11-30 and the live application was verified on 2026-12-01. The statements below that deployment was pending or blocked apply only to the end of this preparation phase. See `docs/reports/KE-UI1_DEPLOYMENT_REPORT.md` for the current server and browser evidence.
+
 ## 1. Baseline tag restored
 
 The initial audit found no local `v0.9.0-rc.3` tag. An annotated local tag was created at the final KE-WEB1 baseline evidence commit:
@@ -72,4 +74,6 @@ The first piped SSH invocation completed all remote backup and hash-verification
 - Baseline tag: **present**.
 - Deployment script: **remediated and pending re-audit**.
 - Fresh RC6 + native DB backup: **created and hash-verified**.
-- Deployment: **still blocked** until a new clean RC7 commit, reconciled release manifest with `git.dirty:false`, and release-auditor `PASS` / `PROCEED WITH CUTOVER: YES`.
+- Deployment (historical end-of-preparation state, before the RC7 cutover): **BLOCKED** pending a clean RC7 commit, reconciled release manifest with `git.dirty:false`, and release-auditor `PASS` / `PROCEED WITH CUTOVER: YES`.
+
+These were the gates at the end of preparation and were superseded by the later RC7 cutover. The live `/opt/kombi-empire/current` symlink now resolves to `0.9.0-rc.7`; no RC8 was required after direct browser verification confirmed the deployed KE-UI1 HUD.

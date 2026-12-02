@@ -954,7 +954,27 @@ class KombiEmpireApp {
     const anySaved = await hasAnyLocalSave();
     const restored = anySaved ? await this.tryRestoreAutosave() : false;
     await this.refreshSaveSlots();
-    await this.threeScene.initialize(this.engine.map, this.engine.getSnapshot());
+    const loadingProgress = document.querySelector<HTMLElement>('[data-testid="loading-progress"]');
+    const loadingFill = document.querySelector<HTMLElement>('.loading-progress-fill');
+    const loadingLabel = document.querySelector<HTMLElement>('[data-testid="loading-progress-label"]');
+    const loadingStatus = document.querySelector<HTMLElement>('[data-testid="loading-status"]');
+    const updateLoadingProgress = (progress: number, label: string) => {
+      const boundedProgress = Math.max(0, Math.min(100, Math.round(progress)));
+      this.threeScene.setLoadingProgress(boundedProgress);
+      loadingProgress?.setAttribute('aria-valuenow', String(boundedProgress));
+      if (loadingFill) loadingFill.style.width = `${boundedProgress}%`;
+      if (loadingLabel) loadingLabel.textContent = `${boundedProgress}%`;
+      if (loadingStatus) loadingStatus.textContent = label;
+    };
+    await this.threeScene.initialize(
+      this.engine.map,
+      this.engine.getSnapshot(),
+      updateLoadingProgress
+    );
+    updateLoadingProgress(100, 'Harare is ready. Your first shift awaits.');
+    await this.threeScene.finishLoadingPreview();
+    this.threeScene.stopLoadingPreview();
+    await new Promise((resolve) => window.setTimeout(resolve, 300));
     document.getElementById('loading-overlay')?.classList.add('done');
 
     // Genuine Fresh-Device Flow: Zero local saves -> pause cleanly and open the Harare First-Launch Experience!
