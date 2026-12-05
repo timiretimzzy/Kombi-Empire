@@ -1188,10 +1188,10 @@ export class GameHud {
                       <small>${speaker.name} · ${speaker.roleTitle}</small>
                     </div>
                   </div>
-                  <p class="story-brief-text">"${dynamicBrief}"</p>
-                  <div class="story-tip-box">
-                    <strong>Harare Ops Guide:</strong> ${chapter.onboardingTip}
-                  </div>
+                  <details class="story-lore-toggle" data-testid="story-lore-toggle">
+                    <summary>Story Journal · ${speaker.name}</summary>
+                    <p class="story-brief-text">"${dynamicBrief}"</p>
+                  </details>
 
                   <div class="staff-card ${decisionResolved ? '' : 'incident-open'}" data-testid="story-decision-card">
                     <div class="staff-card-head">
@@ -1206,7 +1206,7 @@ export class GameHud {
                     <p class="route-desc">"${dynamicPrimaryDialogue}"</p>
                     ${
                       decisionResolved
-                        ? `<p class="staff-depot-note">Decision recorded — persistent consequences are active in your Chronicle.</p>`
+                        ? `<p class="staff-depot-note">Recorded in Chronicle.</p>`
                         : `<div class="inspector-actions-stack">
                             ${primaryChoices
                               .map((choice) => {
@@ -1253,7 +1253,7 @@ export class GameHud {
                           <p class="route-desc">"${resolveDynamicDecisionDialogue(secDecision, st)}"</p>
                           ${
                             secResolved
-                              ? `<p class="staff-depot-note">Character event resolved — recorded in Harare cast memory.</p>`
+                              ? `<p class="staff-depot-note">Resolved.</p>`
                               : `<div class="inspector-actions-stack">
                                   ${secChoices
                                     .map((choice) => {
@@ -1312,12 +1312,12 @@ export class GameHud {
                   </div>
 
                   <details class="beta-quick-guide" data-testid="beta-quick-guide">
-                    <summary>Harare Operator Quick Guide (First-Time Tips)</summary>
+                    <summary>Quick Tips</summary>
                     <ul>
-                      <li><strong>Earn Early Cash:</strong> Your starter H100 runs Mbare automatically — click <b>Drive</b> in the top bar anytime to take the wheel yourself for contracts &amp; fares.</li>
-                      <li><strong>Protect Reputation:</strong> High Reputation (80+) is earned by clean fleet condition (75%+), rested crews, fair fares, and zero VID defects.</li>
-                      <li><strong>Choices Persist:</strong> Every Chapter 1–12 decision &amp; Character Event alters costs, perks, driving contracts, and which Chapter 12 Legacy Endings you earn.</li>
-                      <li><strong>Avoid Debt Traps:</strong> Keep a US$500+ fuel/repair cushion before buying a second route or kombi.</li>
+                      <li><strong>Drive or Manage:</strong> Tap <b>Drive</b> anytime to run routes yourself.</li>
+                      <li><strong>Reputation:</strong> Keep vehicles above 75%, crews rested, and discs valid.</li>
+                      <li><strong>Decisions:</strong> Choices shape costs, allies, and endings.</li>
+                      <li><strong>Cash Buffer:</strong> Keep $500+ before buying a second kombi.</li>
                     </ul>
                   </details>
                 </div>
@@ -1373,7 +1373,7 @@ export class GameHud {
                       <h4>Active Persistent Consequences (${conseq.activeTags.length})</h4>
                       ${
                         conseq.activeTags.length === 0
-                          ? `<p class="route-desc" style="margin:0">Make your opening decision in Chapter 1 to begin shaping Harare’s operating rules.</p>`
+                          ? `<p class="route-desc" style="margin:0">Make a Chapter 1 decision to start your Chronicle.</p>`
                           : conseq.activeTags
                               .map(
                                 (tag) => `
@@ -2300,7 +2300,7 @@ export class GameHud {
                           </div>
                         </div>
                       `
-                      : `<p class="route-empty-note">Compliant kombis &amp; licensed drivers pass routine ZRP/VID roadblocks cleanly (+0.5 Rep). Keep discs, tyres &amp; brakes healthy.</p>`
+                      : `<p class="route-empty-note">Valid discs &amp; brakes pass roadblocks (+0.5 Rep).</p>`
                   }
                   <div class="staff-resolved-section" data-testid="fleet-compliance-list">
                     <h4>Fleet Compliance Profiles (${snapshot.fleet.length})</h4>
@@ -2405,7 +2405,7 @@ export class GameHud {
                             </div>
                           </div>
                         `
-                        : `<p class="route-empty-note">Day-to-day Harare rank, road, mechanic, crew &amp; charter decisions appear here live.</p>`
+                        : `<p class="route-empty-note">No active rank issues.</p>`
                     }
                     <div class="staff-resolved-section" data-testid="currency-and-fuel-panel">
                       <h4>USD / ZiG Small-Change Float &amp; Fuel Source</h4>
@@ -2469,7 +2469,7 @@ export class GameHud {
                             }
                           </div>
                         `
-                        : `<p class="route-empty-note">Harare corridors are operating normally. City events, fuel spikes, storms, and derby surges appear here live.</p>`
+                        : `<p class="route-empty-note">Corridors clear.</p>`
                     }
                     ${
                       evt.history.length > 0
@@ -2922,7 +2922,7 @@ export class GameHud {
                   <div class="drawer-list" data-testid="finance-ledger-list">
                     ${
                       ledger.transactions.length === 0
-                        ? `<p class="route-empty-note">No transactions posted yet. Fare collections, fuel, staff, and construction events appear here live.</p>`
+                        ? `<p class="route-empty-note">No transactions yet.</p>`
                         : ledger.transactions
                             .slice(0, 28)
                             .map(
@@ -3115,7 +3115,7 @@ export class GameHud {
                               <strong>Share Diagnostics (Optional)</strong>
                               <span class="staff-role-pill ${consent ? 'role-conductor' : ''}" data-testid="telemetry-consent-badge">${consent ? `ON · ${count} events` : 'OFF'}</span>
                             </div>
-                            <p class="route-desc">A local log of game milestones only — no email, password, or personal details. It helps us smooth out the road ahead.</p>
+                            <p class="route-desc">Optional local milestone log. No personal data.</p>
                             <div class="staff-controls-row">
                               <button class="${consent ? 'mini-jump-btn' : 'mini-dispatch-btn'}" data-toggle-telemetry="1" data-testid="btn-toggle-telemetry">${consent ? 'Disable & Clear' : 'Opt In to Diagnostics'}</button>
                               <button class="mini-jump-btn" data-export-diagnostics="1" data-testid="btn-export-diagnostics">Export JSON</button>

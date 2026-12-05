@@ -182,8 +182,8 @@ export function getActiveOnboardingStep(
         id: nextId,
         stepNumber,
         totalSteps,
-        title: 'Take the wheel of your kombi',
-        hint: 'Click Drive at the top to roll onto Harare streets and run your first fare.',
+        title: 'Take the wheel',
+        hint: 'Tap Drive to start your first run.',
         mode: 'management',
       };
     case 'board_passengers':
@@ -191,10 +191,10 @@ export function getActiveOnboardingStep(
         id: nextId,
         stepNumber,
         totalSteps,
-        title: `Board commuters at ${pickup}`,
+        title: `Pick up at ${pickup}`,
         hint: context?.inDrivingMode
-          ? `Pull up to ${pickup} and press [E] to load waiting commuters.`
-          : `Click Drive to pick up waiting commuters at ${pickup}.`,
+          ? `Stop at ${pickup} and press [E].`
+          : `Tap Drive to pick up at ${pickup}.`,
         mode: 'driving',
       };
     case 'follow_gps':
@@ -202,8 +202,8 @@ export function getActiveOnboardingStep(
         id: nextId,
         stepNumber,
         totalSteps,
-        title: `Follow GPS toward ${dest}`,
-        hint: `Use WASD or Arrow keys and follow the amber GPS route to ${dest}.`,
+        title: `Drive to ${dest}`,
+        hint: `Follow the amber GPS route.`,
         mode: 'driving',
       };
     case 'deliver_passengers':
@@ -211,8 +211,8 @@ export function getActiveOnboardingStep(
         id: nextId,
         stepNumber,
         totalSteps,
-        title: `Drop off commuters at ${dest}`,
-        hint: `Stop inside ${dest} and press [E] to drop off commuters and collect fares.`,
+        title: `Drop off at ${dest}`,
+        hint: `Stop at ${dest} and press [E].`,
         mode: 'driving',
       };
     case 'return_manage':
@@ -220,10 +220,10 @@ export function getActiveOnboardingStep(
         id: nextId,
         stepNumber,
         totalSteps,
-        title: 'Return to Management Mode',
+        title: 'Back to Manage',
         hint: context?.inDrivingMode
-          ? 'Click Manage (or press Tab) to review your cashflow and grow your fleet.'
-          : 'Great run! Check your Cashflow, Fleet, or Routes to expand your company.',
+          ? 'Tap Manage (or Tab) to review cashflow.'
+          : 'Check Fleet or Routes to grow.',
         mode: 'driving',
       };
   }

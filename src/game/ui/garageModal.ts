@@ -192,7 +192,7 @@ export class GarageModal {
         <header class="garage-header">
           <div class="garage-title-group">
             <h2>HARARE KOMBI GARAGE &amp; DEALERSHIP</h2>
-            <span class="garage-sub">Workshop Upgrades · Live 360° Inspection · Fleet Showroom</span>
+            <span class="garage-sub">Upgrades · 360° View · Dealership</span>
           </div>
 
           <div class="garage-mode-tabs">

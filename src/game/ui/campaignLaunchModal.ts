@@ -2,14 +2,13 @@ import type { SaveSlotId, SaveSlotSummary } from '../persistence/storage';
 import type { OperatorOriginId } from '../simulation/types';
 
 /**
- * KE-BETA1 First-Launch Opening Experience & Campaign Slot Manager
- * ----------------------------------------------------------------
- * Presents a deliberate, story-grounded Zimbabwean opening on any brand-new device:
- *   - 06:00 AM Harare Central Rank narrative hook (Uncle Tendai's 1998 HiAce H100 keys)
- *   - Company naming + 3 Operator Origin backgrounds with real gameplay trade-offs
- *   - Campaign Save Slot selector (Slot 1 / Slot 2 / Slot 3) with explicit overwrite
- *     confirmation so existing campaigns can NEVER be accidentally destroyed!
- *   - Cloud Account Sign-In shortcut for returning players switching to a new device!
+ * KE-UX1 Game-First Opening & Campaign Slot Selector
+ * --------------------------------------------------
+ * Gets a brand-new player from launch to active Harare gameplay in under 30 seconds:
+ *   - Zero opening narrative paragraphs (lore lives in the optional Story Journal)
+ *   - Simple company name + 3 compact visual background cards with clear stat trade-offs
+ *   - Compact 1-row save slot selector with overwrite safety
+ *   - One unmistakable primary action in the lower-thumb zone on mobile
  */
 
 export interface NewCampaignConfig {
@@ -25,40 +24,67 @@ export interface CampaignLaunchCallbacks {
   onClose?: () => void;
 }
 
+const BASE = (import.meta.env?.BASE_URL ?? '/').replace(/\/?$/, '/');
+
+function escHtml(raw: string): string {
+  return raw
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+}
+
 const ORIGINS: readonly {
   id: OperatorOriginId;
   title: string;
-  badge: string;
-  mentor: string;
-  summary: string;
-  stats: string;
+  tag: string;
+  image: string;
+  mediaPos: string;
+  mediaSize: string;
+  cashLabel: string;
+  cashPct: number;
+  conditionLabel: string;
+  conditionPct: number;
+  bonusLabel: string;
 }[] = [
   {
     id: 'rank_protege',
-    title: 'Rank Marshal’s Protégé',
-    badge: 'BALANCED START',
-    mentor: 'Backed by Auntie Mai Rudo',
-    summary:
-      'You grew up helping Uncle Tendai organize queues at Bay 1. Commuters recognize your face and Mai Rudo vouches for your integrity.',
-    stats: 'US$1,450 float · H100 72% cond · 42 Rep · +Mai Rudo Trust',
+    title: 'Rank Connections',
+    tag: 'Balanced',
+    image: `${BASE}media/harare-rank-closeup.jpg`,
+    mediaPos: '15% 58%',
+    mediaSize: '185%',
+    cashLabel: '$1,450',
+    cashPct: 74,
+    conditionLabel: '72%',
+    conditionPct: 72,
+    bonusLabel: '+Rank Rep',
   },
   {
     id: 'mechanic_protege',
-    title: 'Tee’s Workshop Apprentice',
-    badge: 'MECHANICAL EDGE',
-    mentor: 'Trained with Tee Moyo',
-    summary:
-      'You spent two years under hi-roof gearboxes in Southerton. Your H100 starts freshly tuned, though working cash is tighter.',
-    stats: 'US$1,250 float · H100 80% cond · 40 Rep · +14 Tee Moyo Trust',
+    title: 'Workshop Trained',
+    tag: 'Tuned H100',
+    image: `${BASE}media/fleet-trio-blender.jpg`,
+    mediaPos: '50% 55%',
+    mediaSize: 'cover',
+    cashLabel: '$1,250',
+    cashPct: 64,
+    conditionLabel: '80%',
+    conditionPct: 80,
+    bonusLabel: '+Workshop',
   },
   {
     id: 'savings_hustler',
-    title: 'Disciplined Market Saver',
-    badge: 'CAPITAL CUSHION',
-    mentor: 'Advised by Chipo Dube',
-    summary:
-      'You scraped together extra startup capital before taking the keys. More breathing room for licenses, on a rougher H100.',
-    stats: 'US$1,950 float · H100 66% cond · 36 Rep · +12 Chipo Trust',
+    title: 'Saved Capital',
+    tag: 'Extra Cash',
+    image: `${BASE}media/harare-ops.jpg`,
+    mediaPos: '82% 62%',
+    mediaSize: '185%',
+    cashLabel: '$1,950',
+    cashPct: 100,
+    conditionLabel: '66%',
+    conditionPct: 66,
+    bonusLabel: '+Cash Float',
   },
 ];
 
@@ -133,7 +159,7 @@ export class CampaignLaunchModal {
     this.slots = slots;
     this.isFreshDeviceMode = isFreshDevice;
     this.pendingOverwriteConfirm = false;
-    // Prefer first empty campaign slot (slot-1..3) so we never nudge players to overwrite!
+    // Prefer first empty campaign slot (slot-1..3) so we never nudge players to overwrite
     const campaignSlots = slots.filter((s) => s.slotId !== 'autosave');
     const firstEmpty = campaignSlots.find((s) => !s.exists);
     this.selectedSlot = firstEmpty ? firstEmpty.slotId : 'slot-1';
@@ -160,13 +186,9 @@ export class CampaignLaunchModal {
     this.root.innerHTML = `
       <div class="cl-card" data-testid="campaign-launch-card">
         <div class="cl-header">
-          <div>
-            <div class="cl-kicker">HARARE, ZIMBABWE · 06:00 AM · FIRST SHIFT</div>
+          <div class="cl-brand-row">
             <h1 class="cl-title">KOMBI EMPIRE</h1>
-            <p class="cl-premise">
-              Auntie Mai Rudo drops Uncle Tendai’s worn <strong>1998 Toyota HiAce H100</strong> keys into your palm at Bay 1.
-              One kombi. One Mbare–CBD permit. Tight working capital. Every fare, repair, driver shift, and real Harare street you drive decides whether you survive the month — or build an empire across all 16 districts.
-            </p>
+            <span class="cl-kicker">HARARE · 06:00 AM</span>
           </div>
           ${
             !this.isFreshDeviceMode
@@ -179,14 +201,14 @@ export class CampaignLaunchModal {
           existingSaves.length > 0 && !this.isFreshDeviceMode
             ? `
           <div class="cl-existing-strip">
-            <div class="cl-label">PICK UP WHERE YOU LEFT OFF ON THIS DEVICE</div>
+            <div class="cl-label">CONTINUE</div>
             <div class="cl-existing-row">
               ${existingSaves
                 .map(
                   (s) => `
                 <button type="button" class="cl-existing-chip" data-cl-action="continue-slot" data-slot-id="${s.slotId}">
-                  <strong>${s.companyName ?? s.label}</strong>
-                  <span>${s.label} · Day ${s.day ?? 1} · US$${Math.round(s.cash ?? 0).toLocaleString()} · ${s.fleetCount ?? 1} kombi(s)</span>
+                  <strong>${escHtml(s.companyName ?? s.label)}</strong>
+                  <span>Day ${s.day ?? 1} · $${Math.round(s.cash ?? 0).toLocaleString()}</span>
                 </button>
               `
                 )
@@ -197,115 +219,105 @@ export class CampaignLaunchModal {
             : ''
         }
 
-        <div class="cl-grid">
-          <div class="cl-section">
-            <label class="cl-label" for="cl-company-input">1. NAME YOUR HARARE TRANSPORT COMPANY</label>
-            <input
-              id="cl-company-input"
-              class="cl-input"
-              type="text"
-              maxlength="32"
-              data-cl="company-name"
-              data-testid="input-company-name"
-              value="${prevName.replace(/"/g, '&quot;')}"
-              placeholder="e.g. Sunbeam Commuters"
-            />
+        <div class="cl-name-row">
+          <label class="cl-label" for="cl-company-input">COMPANY NAME</label>
+          <input
+            id="cl-company-input"
+            class="cl-input"
+            type="text"
+            maxlength="32"
+            data-cl="company-name"
+            data-testid="input-company-name"
+            value="${prevName.replace(/"/g, '&quot;')}"
+            placeholder="Sunbeam Commuters"
+          />
+        </div>
 
-            <div class="cl-label" style="margin-top: 14px;">2. CHOOSE YOUR STARTING BACKGROUND</div>
-            <div class="cl-origins">
-              ${ORIGINS.map(
-                (o) => `
+        <div class="cl-origins-wrap">
+          <div class="cl-label">STARTING BACKGROUND</div>
+          <div class="cl-origins" role="radiogroup" aria-label="Starting background">
+            ${ORIGINS.map(
+              (o) => `
+              <button
+                type="button"
+                class="cl-origin-card ${this.selectedOrigin === o.id ? 'selected' : ''}"
+                data-cl-action="select-origin"
+                data-origin-id="${o.id}"
+                data-testid="origin-${o.id}"
+                aria-pressed="${this.selectedOrigin === o.id}"
+              >
+                <div class="cl-origin-media" style="background-image:url('${o.image}');background-position:${o.mediaPos};background-size:${o.mediaSize}">
+                  <span class="cl-origin-badge">${o.tag}</span>
+                </div>
+                <div class="cl-origin-body">
+                  <strong class="cl-origin-title">${o.title}</strong>
+                  <div class="cl-stat-row">
+                    <span>Cash</span>
+                    <b>${o.cashLabel}</b>
+                  </div>
+                  <div class="cl-stat-bar"><span style="width:${o.cashPct}%"></span></div>
+                  <div class="cl-stat-row">
+                    <span>Kombi</span>
+                    <b>${o.conditionLabel}</b>
+                  </div>
+                  <div class="cl-stat-bar cl-stat-bar--cond"><span style="width:${o.conditionPct}%"></span></div>
+                  <div class="cl-origin-bonus">${o.bonusLabel}</div>
+                </div>
+              </button>
+            `
+            ).join('')}
+          </div>
+        </div>
+
+        <div class="cl-slot-strip">
+          <span class="cl-label cl-label--inline">SAVE SLOT</span>
+          <div class="cl-slots">
+            ${campaignSlots
+              .map((s) => {
+                const selected = this.selectedSlot === s.slotId;
+                return `
                 <button
                   type="button"
-                  class="cl-origin-card ${this.selectedOrigin === o.id ? 'selected' : ''}"
-                  data-cl-action="select-origin"
-                  data-origin-id="${o.id}"
-                  data-testid="origin-${o.id}"
+                  class="cl-slot-btn ${selected ? 'selected' : ''} ${s.exists ? 'occupied' : ''}"
+                  data-cl-action="select-slot"
+                  data-slot-id="${s.slotId}"
+                  data-testid="cl-slot-${s.slotId}"
                 >
-                  <div class="cl-origin-top">
-                    <strong>${o.title}</strong>
-                    <span class="cl-origin-badge">${o.badge}</span>
-                  </div>
-                  <div class="cl-origin-mentor">${o.mentor}</div>
-                  <p>${o.summary}</p>
-                  <div class="cl-origin-stats">${o.stats}</div>
+                  <strong>${s.label}</strong>
+                  <span>${s.exists ? `Day ${s.day ?? 1}` : 'Empty'}</span>
                 </button>
-              `
-              ).join('')}
-            </div>
+              `;
+              })
+              .join('')}
           </div>
+        </div>
 
-          <div class="cl-section cl-right-col">
-            <div class="cl-label">3. CHOOSE CAMPAIGN SAVE SLOT</div>
-            <div class="cl-slots">
-              ${campaignSlots
-                .map((s) => {
-                  const selected = this.selectedSlot === s.slotId;
-                  return `
-                  <button
-                    type="button"
-                    class="cl-slot-btn ${selected ? 'selected' : ''} ${s.exists ? 'occupied' : ''}"
-                    data-cl-action="select-slot"
-                    data-slot-id="${s.slotId}"
-                    data-testid="cl-slot-${s.slotId}"
-                  >
-                    <div class="cl-slot-head">
-                      <strong>${s.label}</strong>
-                      <span>${s.exists ? `Day ${s.day ?? 1}` : 'OPEN SLOT'}</span>
-                    </div>
-                    <small>${
-                      s.exists
-                        ? `${s.companyName ?? 'Saved Company'} · US$${Math.round(s.cash ?? 0).toLocaleString()} · ${s.fleetCount ?? 1} kombi(s)`
-                        : 'A fresh start — one kombi, one permit'
-                    }</small>
-                  </button>
-                `;
-                })
-                .join('')}
-            </div>
+        ${
+          this.pendingOverwriteConfirm && chosenSlotMeta?.exists
+            ? `<div class="cl-warn-box" data-testid="cl-overwrite-warning">
+                <strong>Overwrite ${escHtml(chosenSlotMeta.label)} (${escHtml(chosenSlotMeta.companyName ?? '')}, Day ${chosenSlotMeta.day})?</strong>
+                <span>A backup is kept. Tap again to confirm.</span>
+              </div>`
+            : ''
+        }
 
-            <div class="cl-start-summary">
-              <div class="cl-label">YOUR FIRST DAY — WHAT YOU START WITH</div>
-              <ul>
-                <li><b>1 Kombi:</b> 1998 Toyota HiAce H100 ("First Light")</li>
-                <li><b>1 Route:</b> Mbare Musika ↔ Harare CBD (Bay 1)</li>
-                <li><b>1 Crew:</b> Driver Tendai & Conductor Farai (US$36/day)</li>
-                <li><b>Goal 1:</b> Run Bay 1 or take the wheel yourself to earn your 2nd corridor!</li>
-              </ul>
-            </div>
-
-            ${
-              this.pendingOverwriteConfirm && chosenSlotMeta?.exists
-                ? `<div class="cl-warn-box" data-testid="cl-overwrite-warning">
-                    <strong>Confirm Overwrite of ${chosenSlotMeta.label}?</strong>
-                    <span>"${chosenSlotMeta.companyName}" (Day ${chosenSlotMeta.day}) will be backed up to recovery storage and replaced with your new campaign. Click again to confirm.</span>
-                  </div>`
-                : ''
-            }
-
-            <div class="cl-cta-stack">
-              <button
-                type="button"
-                class="cl-primary-btn"
-                data-cl-action="start-campaign"
-                data-testid="btn-start-fresh-campaign"
-              >
-                ${
-                  this.pendingOverwriteConfirm
-                    ? 'CONFIRM & START NEW CAMPAIGN →'
-                    : 'TAKE THE KEYS & START DAY 1 →'
-                }
-              </button>
-              <button
-                type="button"
-                class="cl-secondary-btn"
-                data-cl-action="cloud-signin"
-                data-testid="btn-cl-cloud-signin"
-              >
-                Returning Operator? Sign In to Restore Cloud Save
-              </button>
-            </div>
-          </div>
+        <div class="cl-cta-stack">
+          <button
+            type="button"
+            class="cl-primary-btn"
+            data-cl-action="start-campaign"
+            data-testid="btn-start-fresh-campaign"
+          >
+            ${this.pendingOverwriteConfirm ? 'CONFIRM OVERWRITE →' : 'START SHIFT →'}
+          </button>
+          <button
+            type="button"
+            class="cl-secondary-btn"
+            data-cl-action="cloud-signin"
+            data-testid="btn-cl-cloud-signin"
+          >
+            Sign In (Cloud Save)
+          </button>
         </div>
       </div>
     `;

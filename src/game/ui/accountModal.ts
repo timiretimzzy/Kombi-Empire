@@ -105,7 +105,7 @@ export class AccountModal {
       <div class="ke-acct-dialog" role="dialog" aria-modal="true" aria-label="Kombi Empire Operator Account">
         <div class="ke-acct-header">
           <div>
-            <div class="ke-acct-kicker">HARARE OPERATOR PASSBOOK · CLOUD DISPATCH</div>
+            <div class="ke-acct-kicker">CLOUD SAVES</div>
             <h2 class="ke-acct-title">${snap.authenticated ? esc(snap.user?.displayName ?? 'Operator Account') : 'Sign In & Cloud Saves'}</h2>
           </div>
           <button class="ke-acct-close" data-action="close" data-testid="btn-close-account" aria-label="Close">×</button>
@@ -161,8 +161,8 @@ export class AccountModal {
     }
 
     const migrationNote = hasLocal
-      ? `<div class="ke-acct-callout"><strong>Guest Empire Detected:</strong> Your local Harare progress will automatically upload to your account after you register or sign in — nothing is lost.</div>`
-      : `<div class="ke-acct-callout">Play offline as a Guest anytime, or create a free account to continue your Harare empire between phone and desktop.</div>`;
+      ? `<div class="ke-acct-callout">Local save found — it will upload when you sign in.</div>`
+      : `<div class="ke-acct-callout">Sign in to sync saves across phone and desktop.</div>`;
 
     const modeSwitcher = `
       <div class="ke-acct-subtabs">
@@ -258,7 +258,7 @@ export class AccountModal {
         .join('');
       return `
         ${tabs}
-        <p class="ke-acct-copy">You can stay signed in across unlimited phones, tablets, and desktops. Active cloud writes use safe revision locking so devices never overwrite each other.</p>
+        <p class="ke-acct-copy">Signed-in devices sync safely without overwriting each other.</p>
         <div class="ke-acct-list">${list || '<div class="ke-acct-meta">No other sessions found.</div>'}</div>
         <div class="ke-acct-actions">
           <button class="ke-btn-secondary" data-action="revoke-others" data-testid="btn-revoke-others">Sign Out All Other Devices</button>
@@ -294,7 +294,7 @@ export class AccountModal {
         </form>
         <form class="ke-acct-form" data-form="delete-account" style="margin-top:14px;padding-top:12px;border-top:1px solid rgba(31,41,55,0.16);">
           <div class="ke-acct-label" style="color:#991b1b;">DELETE ACCOUNT &amp; CLOUD DATA</div>
-          <p class="ke-acct-copy">Permanently removes your cloud saves, active sessions, and account credentials. Local browser saves stay untouched unless cleared.</p>
+          <p class="ke-acct-copy">Deletes cloud saves and account permanently. Local browser saves stay.</p>
           <label class="ke-field"><span>Confirm Password</span><input name="password" type="password" required data-testid="input-delete-acct-pw" /></label>
           <button type="submit" class="ke-btn-ghost" style="border-color:#b91c1c;color:#991b1b;" data-testid="btn-delete-account">Permanently Delete Account</button>
         </form>
@@ -303,7 +303,7 @@ export class AccountModal {
 
     const savesHtml =
       snap.cloudSaves.length === 0
-        ? `<div class="ke-acct-meta">No cloud saves uploaded yet. Click <strong>Sync Empire to Cloud</strong> below to back up your current Harare empire.</div>`
+        ? `<div class="ke-acct-meta">No cloud saves yet. Tap <strong>Sync Empire to Cloud</strong> to back up.</div>`
         : snap.cloudSaves
             .map(
               (s) => `
@@ -343,7 +343,7 @@ export class AccountModal {
   private renderFeedbackForm(): string {
     return `
       <form class="ke-acct-form" data-form="feedback">
-        <p class="ke-acct-copy">Tell us about a bug, a fare that feels wrong, a Harare detail that feels off, or a screen that is awkward on your phone.</p>
+        <p class="ke-acct-copy">Report a bug, balance issue, or mobile UX problem.</p>
         <label class="ke-field">
           <span>Category</span>
           <select name="category" data-testid="select-feedback-category">
@@ -381,7 +381,7 @@ export class AccountModal {
         </div>
         <label style="display:flex;align-items:flex-start;gap:8px;font-size:12px;line-height:1.4;color:#2c3440;cursor:pointer;">
           <input type="checkbox" name="attachDiagnostics" value="1" style="margin-top:2px;" data-testid="checkbox-feedback-diagnostics" />
-          <span>Include a short game diagnostic (graphics setting and chapter only — no personal details)</span>
+          <span>Attach graphics &amp; chapter info (no personal data)</span>
         </label>
         <button type="submit" class="ke-btn-primary" ${this.busy ? 'disabled' : ''} data-testid="btn-submit-feedback">Send Report</button>
       </form>
@@ -639,7 +639,7 @@ export class AccountModal {
       const res = await this.client.submitBetaFeedback({
         category: cat,
         message: formattedMessage.slice(0, 2000),
-        gameVersion: '0.9.0-rc.3',
+        gameVersion: '0.9.0-rc.9',
         viewport: `${window.innerWidth}x${window.innerHeight}`,
         context,
       });

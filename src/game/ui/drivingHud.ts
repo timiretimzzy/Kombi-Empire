@@ -345,7 +345,7 @@ export class DrivingHud {
 
       <div class="drv-drawer hidden" data-drv="drawer">
         <div class="drv-drawer-head">
-          <strong>Harare dispatch &amp; driver skills</strong>
+          <strong>Dispatch &amp; Controls</strong>
           <button type="button" class="drv-btn drv-drawer-close" data-action="close-drawer" aria-label="Close drawer" title="Close drawer">${icon('close')}</button>
         </div>
         <div class="drv-drawer-status">
@@ -354,11 +354,11 @@ export class DrivingHud {
         </div>
         <div class="drv-contract-pill hidden" data-drv="contract"></div>
         <div class="drv-drawer-section">
-          <div class="drv-drawer-label">Driver skills earned on the road</div>
+          <div class="drv-drawer-label">Driver skills</div>
           <div class="drv-mastery-strip" data-drv="drawer-mastery"></div>
         </div>
         <div class="drv-drawer-section" data-drv="drawer-assist">
-          <div class="drv-drawer-label">Controls &amp; driver assist</div>
+          <div class="drv-drawer-label">Controls &amp; assist</div>
           <div class="drv-controls-grid">
             <span><b>WASD / Arrows</b> Steer and drive</span>
             <span><b>Space</b> Handbrake</span>
@@ -393,14 +393,13 @@ export class DrivingHud {
             <button type="button" class="drv-btn" data-touch="horn" aria-label="Hold to sound horn">Hold horn</button>
             <button type="button" class="drv-btn" data-touch="handbrake" aria-label="Hold handbrake">Hold handbrake</button>
           </div>
-          <p class="drv-touch-note">On a phone use the steering and pedal buttons. Advanced controls live here.</p>
         </div>
         <div class="drv-drawer-section">
           <div class="drv-drawer-label">Available jobs</div>
           <div class="drv-drawer-list" data-drv="drawer-missions"></div>
         </div>
         <div class="drv-drawer-section">
-          <div class="drv-drawer-label">Harare districts — tap to set your base</div>
+          <div class="drv-drawer-label">Districts (tap to jump)</div>
           <div class="drv-district-grid" data-drv="drawer-districts"></div>
         </div>
       </div>

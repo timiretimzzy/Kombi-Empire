@@ -3,6 +3,14 @@
 All notable changes to **Kombi Empire** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.9.0-rc.9] — `KE-UX1`: Text Hell Elimination & Game-First UX Overhaul
+
+### Added & Changed (2026-12-05)
+- **30-Second Visual Onboarding (`src/game/ui/campaignLaunchModal.ts`, `src/style.css`):** Removed the opening narrative wall, character backstory paragraphs, and 4-bullet summary from launch. Replaced with compact visual background cards (`Rank Connections`, `Workshop Trained`, `Saved Capital`) using real Harare 3D art thumbnails, Cash/Kombi bars, single-row save slot pills, and one primary `START SHIFT →` CTA that fits cleanly in a single viewport on desktop (`1366×820`) and mobile (`390×844`) with zero scrolling and zero SVGs.
+- **Whole-Game Text Reduction (`hud.ts`, `drivingHud.ts`, `accountModal.ts`, `garageModal.ts`, `onboardingGuide.ts`):** Moved long chapter opening prose into a collapsed-by-default `Story Journal` toggle so players see actionable decisions and objectives immediately; shortened onboarding hints, empty-state notes, account/cloud callouts, quick tips, and drawer labels to crisp 1-sentence cues while preserving all Harare characters, lore, and `data-testid` hooks.
+- **Automated Desktop & Mobile UX QA (`tests/browser/ke_ux1_onboarding_and_text_qa.spec.ts`):** Added Playwright checks verifying zero `<p>` narrative walls on onboarding, `<= 70` total words, zero horizontal/vertical card overflow on desktop and mobile (`390×844`), `< 30s` time-to-play, collapsed Story Journal lore, and road-first driving HUD.
+- **Deployment:** Promoted from `0.9.0-rc.8` to `0.9.0-rc.9` and deployed atomically to `https://timire.co.zw/kombi-empire/` with `0.9.0-rc.8` + fresh PostgreSQL backup preserved for rollback.
+
 ## [0.9.0-rc.7] — `KE-LIFE1`: Living 1:1 Harare Open World (Release Candidate)
 
 ### Release Preparation (2026-11-30)
