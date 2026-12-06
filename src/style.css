@@ -6343,7 +6343,7 @@ body,
 
 @media (max-width: 900px), (pointer: coarse) {
   .driving-hud {
-    padding: 8px 10px 10px;
+    padding: 8px 10px 6px;
   }
   .drv-topbar {
     height: 46px;
@@ -6472,15 +6472,15 @@ body,
   .drv-bottom-row {
     justify-content: space-between;
     gap: 8px;
-    margin-bottom: 4px;
+    margin-bottom: 0;
   }
   .drv-minimap-wrap {
-    width: 104px;
+    width: 96px;
     padding: 4px;
   }
   .drv-minimap-wrap canvas {
-    width: 100px;
-    height: 100px;
+    width: 88px;
+    height: 88px;
   }
   .drv-cluster {
     width: calc(100% - 116px);
@@ -6512,7 +6512,7 @@ body,
     justify-content: space-between;
     width: 100%;
     gap: 8px;
-    margin-top: 6px;
+    margin-top: 0;
   }
   .drv-touch-btn {
     width: 62px;
@@ -6522,5 +6522,43 @@ body,
   .drv-drawer {
     top: 96px;
     max-height: calc(100vh - 118px);
+  }
+}
+
+/*
+ * KE-UI1-HUD-C1: wide touch screens (landscape tablets / touch laptops) were
+ * inheriting the narrow-phone cluster rule `width: calc(100% - 116px)`, which
+ * stretched the instrument cluster across the road centre. Keep the compact
+ * desktop cluster on coarse-pointer devices at >=901 px while retaining the
+ * large touch pedals.
+ */
+@media (pointer: coarse) and (min-width: 901px) {
+  .drv-cluster {
+    width: 224px;
+    min-height: 110px;
+    padding: 8px 10px;
+    gap: 6px;
+  }
+  .drv-speed-num {
+    font-size: 32px;
+  }
+  .drv-gear-badge {
+    width: 28px;
+    height: 28px;
+    font-size: 16px;
+  }
+  .drv-bottom-row {
+    margin-bottom: 8px;
+  }
+  .drv-minimap-wrap {
+    width: 152px;
+    padding: 5px;
+  }
+  .drv-minimap-wrap canvas {
+    width: 140px;
+    height: 140px;
+  }
+  .drv-touch-controls {
+    margin-top: 6px;
   }
 }

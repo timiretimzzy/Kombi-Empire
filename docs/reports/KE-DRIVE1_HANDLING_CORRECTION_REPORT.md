@@ -103,7 +103,35 @@ npm run test -> 48 passed / 1 failed / 1 skipped (236 passed / 1 failed / 1 skip
 
 The single failure is the pre-existing, unrelated `tests/integration/keBeta4SaveCloudSecurity.test.ts:302` (`expected 200 to be 409`, writer lock). It also fails at clean RC9 HEAD with the KE-DRIVE1 work stashed, so it is not caused by this change.
 
-## 6. Lifecycle honesty
+## 6. Browser QA and the KE-UI1 `HUD-C1` follow-up
+
+The browser gates use a root-base build (Playwright navigates `/play/`), so `dist/` is rebuilt with `VITE_BASE_PATH=/kombi-empire/` only for the deployable artefact.
+
+| Gate | Project | Result |
+| --- | --- | --- |
+| `tests/browser/open_world_driving_qa.spec.ts` | `chromium` | PASS — real OSM Harare driving, cockpit wheel, missions, night/rain |
+| `tests/browser/open_world_driving_qa.spec.ts` | `mobile-viewport-chrome` | PASS — mobile touch controls, management return |
+| `tests/browser/keLife1HudLayout.spec.ts` | `chromium` | FAIL at `:391` `touchCount >= 4` (stale, see below); all centre-intrusion/overflow/overlap/touch-size assertions pass |
+| `tests/browser/keLife1HudLayout.spec.ts` | `mobile-viewport-chrome` | FAIL at `:391` `touchCount >= 4` (same stale assertion) |
+
+### HUD-C1 correction
+
+The HUD gate initially failed on `centreIntruders` for `.drv-cluster` and `.drv-minimap-wrap`. A temporary geometry probe measured the real boxes before any CSS change:
+
+| Viewport / pointer | Cluster before | Minimap before | Centre intruders |
+| --- | --- | --- | --- |
+| `1366×820` fine | `224×111` at `y697` | `152×162` at `y646` | none |
+| `390×844` fine | `254×88` at `y624` (crosses centre line `633`) | `104×110` at `y602` | `.drv-minimap-wrap`, `.drv-cluster` |
+| `1366×820` coarse | `1230×88` (phone rule at desktop width) | `104px` | `.drv-cluster` |
+| `390×844` coarse | `254×88` | `104px` | `.drv-minimap-wrap`, `.drv-cluster` |
+
+The fix keeps the approved road-first composition and only changes spacing/scaling at the bottom edge: mobile padding `8px 10px 6px`, bottom-row margin `0`, minimap `96px` / canvas `88×88`, touch row `margin-top: 0`, plus `@media (pointer: coarse) and (min-width: 901px)` restoring the `224px` cluster, `152px` minimap and desktop spacing. After the fix, the probe reports `centreIntruders: []` in all four viewport/pointer combinations, and the desktop cluster/minimap geometry is byte-identical to the pre-fix measurement.
+
+### Stale `touchCount` contract (reported, not weakened)
+
+At RC7 `88e3d7f` the touch row held four `.drv-touch-btn` elements — steer left, steer right, brake and gas. The later cockpit steering wheel replaced the two steer buttons with `.drv-wheel-hit` hit zones, so the selector now counts two. The `>= 4` assertion is therefore pre-existing and stale, not a regression from KE-DRIVE1 or HUD-C1. It was left intact: the test was not weakened or deleted, and no unapproved touch buttons were added to satisfy it. The correct fix is a separate approved test-contract update that counts all visible touch targets (two pedals plus the two wheel hit zones); that is out of scope for this milestone and is recorded as an open item.
+
+## 7. Lifecycle honesty
 
 | State | Status |
 | --- | --- |
