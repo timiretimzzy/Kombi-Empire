@@ -84,6 +84,8 @@ import {
   hydrateOnboardingGuideState,
   type OnboardingGuideState,
 } from '../simulation/onboardingGuide';
+import { cloneMissionSystemState } from '../missions/missionEngine';
+import type { MissionSystemState } from '../missions/types';
 import {
   clampRouteFare,
   cloneManifest,
@@ -134,6 +136,8 @@ export interface SaveSnapshotV12 {
   drivingStats: DrivingCareerStats;
   /** KE-PLAY1 additive optional onboarding progress (100% backward compatible with existing V1..V12 saves) */
   onboardingGuide?: OnboardingGuideState;
+  /** KE-GAMEPLAY1 additive optional campaign mission state (100% backward compatible with V1..V12 saves) */
+  missionState?: MissionSystemState;
   placedStructures: PlacedStructure[];
   notifications: SimNotification[];
   passengerState: PassengerSimulationState;
@@ -245,6 +249,7 @@ export function createSaveSnapshot(
     zimbabweChaos: snap.zimbabweChaos,
     drivingStats: snap.drivingStats,
     onboardingGuide: snap.onboardingGuide,
+    missionState: snap.missionState,
     placedStructures: snap.placedStructures,
     notifications: snap.notifications,
     passengerState: snap.passengerState,
@@ -697,6 +702,10 @@ export function deserializeSnapshot(rawJson: string): SaveSnapshotV11 {
     zimbabweChaos: migratedZimChaos,
     drivingStats: migratedDrivingStats,
     onboardingGuide: migratedOnboardingGuide,
+    missionState:
+      candidate.missionState && typeof candidate.missionState === 'object'
+        ? cloneMissionSystemState(candidate.missionState as MissionSystemState)
+        : undefined,
     placedStructures,
     notifications: Array.isArray(candidate.notifications)
       ? (candidate.notifications as SimNotification[])

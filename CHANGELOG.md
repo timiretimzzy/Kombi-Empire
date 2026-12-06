@@ -3,6 +3,15 @@
 All notable changes to **Kombi Empire** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased] — `KE-GAMEPLAY1`: Story Campaign, Mission Engine & 6-Stage Progression
+
+### Added & Changed (2026-12-06)
+- **Pure-TS Campaign Mission Engine (`src/game/missions/{types,campaignMissions,missionEngine}.ts`):** Added a deterministic, DOM/Three-independent mission progression engine powering a **6-stage Empire ladder** (`Newcomer` → `Independent Operator` → `Established Operator` → `Route Owner` → `Fleet Owner` → `Transport Empire`) and **8 connected Chapter 1 Harare missions (`M1.1`–`M1.8`) plus Chapter 2 opener (`M2.1`)** covering all 8 mission categories (onboarding delivery, clean compliance run, timed express, vehicle service emergency, cashbox benchmark, reputation streak, rival race duel, and expansion finale) anchored to the 8 Harare cast characters.
+- **Anti-Farming, Failures & Recovery:** Enforced one-time reward locks (`completedMissionIds`, `claimedOptionalBonusIds`), start-of-mission revenue baselines (`M1.5`), workshop/service action enforcement (`M1.4` anti-auto-complete), wrong-stop drop-off rejection, explicit failure rules with reputation consequences and recovery hints, clean `Retry`, and optional `Pause (Free Play)` sandbox mode.
+- **Simulation, Driving & Save V12 Continuity (`engine.ts`, `drivingSession.ts`, `serializer.ts`):** Routed all mission payouts through `SimulationEngine.applyCashChange('progression_reward', ...)`, applied character trust deltas into `storyState.relationships`, persisted `missionState` additively in `SaveSnapshotV12` with backward-compatible legacy `V1..V12` hydration, and wired mission-aware GPS guidance (`poi_cbd_rank` pickup guidance when empty; direct `poi_highfield_stop` routing on `M1.7` once 10+ commuters are onboard).
+- **Mission Board & Driving Drawer UI (`hud.ts`, `drivingHud.ts`, `main.ts`, `style.css`):** Added the `Missions` subtab and `Ch.1` active-mission spotlight card with `Drive Now →`, `Retry`, and `Pause (Free Play)`, hid the floating onboarding strip while management drawers are open, and surfaced active campaign mission status inside the on-demand Driving `Dispatch & Controls` drawer on both desktop and mobile (`390×844`) with zero SVGs and `< 120` steady Management draw calls.
+- **Tests & Independent Verification:** Added `tests/unit/keGameplay1Missions.test.ts` and `tests/browser/ke_gameplay1_campaign_qa.spec.ts`. Passed `check-no-svg-game-ui.mjs` (`0/438`), `npm run typecheck`, full `tests/unit/` (`32/32` files, `176/176` tests), `npm run build`, Chromium desktop/mobile Playwright QA, and independent read-only `technical-qa-verifier` (`pro`) sign-off (`PASS`). Frozen `KE-DRIVE1` driving physics (`vehiclePhysics.ts`), `server/**`, and live `0.9.0-rc.10` remain untouched (`Human Validated: PENDING`, `Deployed: NO`). See `docs/reports/KE-GAMEPLAY1_SESSION_REPORT.md`.
+
 ## [0.9.0-rc.10] — `KE-DRIVE1`: Deliberate, Physical Kombi Handling
 
 ### Fixed (2026-12-06)

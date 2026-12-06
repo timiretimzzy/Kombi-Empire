@@ -278,6 +278,28 @@ import {
   type OnboardingGuideState,
   type OnboardingStepId,
 } from './onboardingGuide';
+import {
+  abandonActiveCampaignMission,
+  applyMissionDrivingEvent,
+  buildCampaignMissionSummary,
+  buildMissionBoard,
+  cloneMissionSystemState,
+  createInitialMissionSystemState,
+  evaluateCampaignMissions,
+  getActiveMissionNavGuidance,
+  hydrateMissionSystemState,
+  retryActiveCampaignMission,
+  startCampaignMission,
+} from '../missions/missionEngine';
+import { getMissionById } from '../missions/campaignMissions';
+import type {
+  ActiveMissionNavGuidance,
+  CampaignMissionSummary,
+  MissionBoardEntry,
+  MissionDrivingEvent,
+  MissionMetricsSnapshot,
+  MissionSystemState,
+} from '../missions/types';
 import { TRANSPORT_SIM_CONFIG } from './transportConfig';
 import type {
   CampaignMode,
@@ -377,6 +399,10 @@ export interface SimulationSnapshot {
   drivingMasterySummary: DrivingMasteryLevels;
   /** KE-PLAY1 progressive first-shift onboarding guide state */
   onboardingGuide: OnboardingGuideState;
+  /** KE-GAMEPLAY1 structured campaign mission & 6-stage empire progression state */
+  missionState: MissionSystemState;
+  missionBoard: MissionBoardEntry[];
+  missionSummary: CampaignMissionSummary;
   storyRelationshipPerks: StoryRelationshipPerks;
   playerDrivenVehicleId: string | null;
   placedStructures: PlacedStructure[];
@@ -506,6 +532,7 @@ export class SimulationEngine {
   private zimbabweChaosState: ZimbabweChaosState;
   private drivingStats: DrivingCareerStats;
   private onboardingGuide: OnboardingGuideState;
+  private missionState: MissionSystemState;
   private playerDrivenVehicleId: string | null = null;
   private placedStructures: PlacedStructure[];
   private pedestrians: PedestrianAgent[];
@@ -721,6 +748,10 @@ export class SimulationEngine {
       companyName: this.company.name,
     });
     this.congestion = this.recomputeCongestion();
+    this.missionState = createInitialMissionSystemState({
+      autoStartFirstMission: isFreshBeta,
+      initialMetrics: this.buildMissionMetrics(),
+    });
   }
 
   private hydrateStarterVehicleManifests(): void {
@@ -947,6 +978,147 @@ export class SimulationEngine {
     this.drivingStats.activePassengerTrip = cloneActivePassengerTrip(trip);
   }
 
+  public startCampaignMission(missionId: string): {
+    ok: boolean;
+    error?: string;
+    message?: string;
+  } {
+    const res = startCampaignMission(this.missionState, missionId, this.buildMissionMetrics());
+    if (!res.ok || !res.mission) {
+      return { ok: false, error: res.error ?? 'Could not start mission.' };
+    }
+    const msg = `Mission started: ${res.mission.title} — ${res.mission.briefing}`;
+    this.pushNotification('progression', msg);
+    this.evaluateAndApplyMissions();
+    return { ok: true, message: msg };
+  }
+
+  public abandonCampaignMission(): boolean {
+    const ok = abandonActiveCampaignMission(this.missionState);
+    if (ok) {
+      this.pushNotification('operations', 'Mission paused. Operate freely and resume from Missions anytime.');
+    }
+    return ok;
+  }
+
+  public retryCampaignMission(): {
+    ok: boolean;
+    error?: string;
+    message?: string;
+  } {
+    const res = retryActiveCampaignMission(this.missionState, this.buildMissionMetrics());
+    if (!res.ok || !res.mission) {
+      return { ok: false, error: res.error ?? 'Could not retry mission.' };
+    }
+    const msg = `Retrying mission: ${res.mission.title}.`;
+    this.pushNotification('progression', msg);
+    this.evaluateAndApplyMissions();
+    return { ok: true, message: msg };
+  }
+
+  public recordMissionDrivingEvent(event: MissionDrivingEvent): void {
+    applyMissionDrivingEvent(this.missionState, event);
+    this.evaluateAndApplyMissions();
+  }
+
+  public getActiveMissionDestinationPoiId(): string | null {
+    const active = this.missionState.activeMission;
+    if (!active || active.status !== 'active') return null;
+    const def = getMissionById(active.missionId);
+    return def?.destinationPoiId ?? null;
+  }
+
+  public getActiveMissionNavGuidance(): ActiveMissionNavGuidance | null {
+    return getActiveMissionNavGuidance(this.missionState);
+  }
+
+  private buildMissionMetrics(): MissionMetricsSnapshot {
+    const maxCond =
+      this.fleet.length > 0
+        ? Math.max(...this.fleet.map((v) => (v.condition / Math.max(1, v.maxCondition)) * 100))
+        : 0;
+    const avgCond =
+      this.fleet.length > 0
+        ? this.fleet.reduce((s, v) => s + (v.condition / Math.max(1, v.maxCondition)) * 100, 0) /
+          this.fleet.length
+        : 0;
+    const drivenVeh = this.playerDrivenVehicleId
+      ? this.fleet.find((v) => v.id === this.playerDrivenVehicleId)
+      : null;
+    const drivenCond = drivenVeh
+      ? (drivenVeh.condition / Math.max(1, drivenVeh.maxCondition)) * 100
+      : null;
+    const opStructures = this.placedStructures.filter(
+      (s) => s.state === 'operational'
+    ).length;
+    const mechanicCount = this.employees.filter(
+      (e) => e.role === 'mechanic' && e.status !== 'suspended'
+    ).length;
+
+    return {
+      currentDay: this.clock.getDay(),
+      cash: this.company?.finances?.cash ?? 0,
+      lifetimeRevenue: this.company?.finances?.lifetimeRevenue ?? 0,
+      reputation: this.company?.reputation ?? 40,
+      fleetCount: this.fleet.length,
+      ownedRoutesCount: (this.routeStates ?? []).filter((r) => r.owned).length,
+      rankLevel: this.rank?.level ?? 1,
+      operationalStructuresCount: opStructures,
+      mechanicCount,
+      totalCompletedJourneys: this.passengerState?.accounting?.totalCompleted ?? 0,
+      maxVehicleConditionPct: maxCond,
+      avgFleetConditionPct: avgCond,
+      activeDrivenVehicleConditionPct: drivenCond,
+      inDrivingMode: Boolean(this.playerDrivenVehicleId),
+    };
+  }
+
+  private evaluateAndApplyMissions(): void {
+    const evalRes = evaluateCampaignMissions(this.missionState, this.buildMissionMetrics());
+    if (evalRes.cashReward > 0 && evalRes.completedMission) {
+      this.applyCashChange(
+        'progression_reward',
+        evalRes.cashReward,
+        `Mission complete: ${evalRes.completedMission.title}${evalRes.optionalBonusEarned ? ' (+Bonus)' : ''}`,
+        evalRes.completedMission.id
+      );
+    }
+    if (evalRes.reputationDelta !== 0) {
+      this.company.reputation = applyConductReputationDelta(
+        this.company.reputation,
+        evalRes.reputationDelta,
+        evalRes.completedMission ? 'story_chapter' : 'compliance_violation'
+      );
+    }
+    for (const [charId, delta] of Object.entries(evalRes.characterTrustDeltas)) {
+      const rel = this.storyState.relationships[charId as keyof typeof this.storyState.relationships];
+      if (rel && typeof delta === 'number' && delta !== 0) {
+        rel.score = Math.max(-100, Math.min(100, roundCurrency(rel.score + delta)));
+      }
+    }
+    if (evalRes.completedMission) {
+      const bonusTxt = evalRes.optionalBonusEarned
+        ? ` + ${evalRes.completedMission.optionalBonusReward.label}`
+        : '';
+      this.pushNotification(
+        'progression',
+        `Mission Complete: ${evalRes.completedMission.title} (+US$${evalRes.cashReward}${bonusTxt})!`
+      );
+    }
+    if (evalRes.failedMission) {
+      this.pushNotification(
+        'operations',
+        `Mission Failed (${evalRes.failedMission.mission.title}): ${evalRes.failedMission.reason}`
+      );
+    }
+    if (evalRes.stagePromotedTo) {
+      this.pushNotification(
+        'progression',
+        `Campaign Stage ${evalRes.stagePromotedTo.stageIndex}: ${evalRes.stagePromotedTo.title} — ${evalRes.stagePromotedTo.unlockSummary}`
+      );
+    }
+  }
+
   public unlockDistrict(districtId: MetropolitanDistrictId): DistrictUnlockResult {
     const res = unlockMetropolitanDistrict({
       state: this.metropolitanWorld,
@@ -1140,6 +1312,9 @@ export class SimulationEngine {
         `Story Chapter ${storyEval.chapterCompleted.chapterNumber} Complete: ${storyEval.chapterCompleted.completionSummary}`
       );
     }
+
+    // KE-GAMEPLAY1: Evaluate active campaign mission & 6-stage progression
+    this.evaluateAndApplyMissions();
 
     // KE-D17: Evaluate Daily Operating Challenges
     const avgFleetCond =
@@ -1338,6 +1513,7 @@ export class SimulationEngine {
 
     this.applyCashChange('staff_recruitment', -res.cost, `Recruited ${res.data?.employee.fullName ?? 'staff'}`, res.data?.employee.id);
     this.pushNotification('staff', res.message);
+    this.evaluateAndApplyMissions();
     return res;
   }
 
@@ -1576,6 +1752,7 @@ export class SimulationEngine {
     this.applyCashChange('route_license', -res.cost, `Acquired ${res.data?.route.name ?? routeId} corridor license`, routeId);
     this.company.reputation = Math.min(100, roundCurrency(this.company.reputation + 1.5));
     this.pushNotification('operations', res.message);
+    this.evaluateAndApplyMissions();
     return res;
   }
 
@@ -1633,6 +1810,7 @@ export class SimulationEngine {
     this.syncRankBayCountersFromQueues();
     this.congestion = this.recomputeCongestion();
     this.pushNotification('operations', res.message);
+    this.evaluateAndApplyMissions();
     return res;
   }
 
@@ -1676,6 +1854,7 @@ export class SimulationEngine {
     this.syncRankBayCountersFromQueues();
     this.congestion = this.recomputeCongestion();
     this.pushNotification('operations', res.message);
+    this.evaluateAndApplyMissions();
     return res;
   }
 
@@ -1769,6 +1948,7 @@ export class SimulationEngine {
     this.fleet.push(res.data);
     this.congestion = this.recomputeCongestion();
     this.pushNotification('operations', res.message);
+    this.evaluateAndApplyMissions();
     return res;
   }
 
@@ -1910,6 +2090,10 @@ export class SimulationEngine {
     vehicle.condition = vehicle.maxCondition;
     const msg = `Repaired ${vehicle.name} to ${vehicle.maxCondition}% condition (-$${cost.toFixed(2)}).`;
     this.pushNotification('operations', msg);
+    this.recordMissionDrivingEvent({
+      kind: 'repair_vehicle',
+      newConditionPct: (vehicle.condition / Math.max(1, vehicle.maxCondition)) * 100,
+    });
     return { ok: true, cost, message: msg };
   }
 
@@ -2228,6 +2412,14 @@ export class SimulationEngine {
       drivingStats: cloneDrivingCareerStats(this.drivingStats),
       drivingMasterySummary: this.getDrivingMasterySummary(),
       onboardingGuide: cloneOnboardingGuideState(this.onboardingGuide),
+      ...(() => {
+        const mMetrics = this.buildMissionMetrics();
+        return {
+          missionState: cloneMissionSystemState(this.missionState),
+          missionBoard: buildMissionBoard(this.missionState, mMetrics),
+          missionSummary: buildCampaignMissionSummary(this.missionState, mMetrics),
+        };
+      })(),
       storyRelationshipPerks: computeStoryRelationshipPerks(this.storyState),
       campaignConsequences: computeCampaignConsequences(this.storyState),
       playerDrivenVehicleId: this.playerDrivenVehicleId,
@@ -2296,6 +2488,7 @@ export class SimulationEngine {
     zimbabweChaos?: ZimbabweChaosState;
     drivingStats?: DrivingCareerStats;
     onboardingGuide?: OnboardingGuideState;
+    missionState?: MissionSystemState;
     placedStructures: PlacedStructure[];
     notifications: SimNotification[];
     passengerState?: PassengerSimulationState;
@@ -2428,6 +2621,11 @@ export class SimulationEngine {
 
     this.syncRankBayCountersFromQueues();
     this.congestion = this.recomputeCongestion();
+    this.missionState = hydrateMissionSystemState(
+      payload.missionState,
+      this.buildMissionMetrics(),
+      !isVeteranRestored
+    );
   }
 
   /**

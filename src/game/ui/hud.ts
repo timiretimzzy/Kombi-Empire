@@ -68,6 +68,8 @@ import {
   getRouteById,
   resolveRouteDirectionalPath,
 } from '../routes/harareRoutes';
+import { CAMPAIGN_STAGES } from '../missions/campaignMissions';
+import type { MissionBoardEntry } from '../missions/types';
 import { getChapterByNumber, HARARE_STORY_CHAPTERS } from '../story/chapters';
 import {
   getCharacterById,
@@ -159,7 +161,7 @@ export type MarketSubTab =
   | 'reputation';
 export type RoutesSubTab = 'corridors' | 'map';
 export type FleetFilter = 'all' | 'local' | 'offscreen' | 'alerts';
-export type StorySubTab = 'chapter' | 'cast' | 'chronicle';
+export type StorySubTab = 'chapter' | 'missions' | 'cast' | 'chronicle';
 
 export interface ActiveBuildBannerState {
   active: boolean;
@@ -211,6 +213,10 @@ export interface HudCallbacks {
   onUnlockDistrict: (districtId: MetropolitanDistrictId) => void;
   onMakeStoryDecision: (decisionId: string, choiceId: string) => void;
   onDismissOnboarding: () => void;
+  onStartCampaignMission?: (missionId: string) => void;
+  onRetryCampaignMission?: () => void;
+  onAbandonCampaignMission?: () => void;
+  onEnterDrivingFromMission?: () => void;
   /** Progressive first-shift guide — additive optional hooks (story dismissal above is separate). */
   onMarkOnboardingStep?: (stepId: OnboardingStepId) => void;
   onSetOnboardingSkipped?: (skipped: boolean) => void;
@@ -921,7 +927,8 @@ export class GameHud {
       destinationName: snapshot.routes[0]?.name ?? 'Mbare Musika Terminus',
     });
     const paused = skipped || minimized;
-    const visible = !complete && (Boolean(step) || paused);
+    const drawerOpen = this.activeTab !== 'city';
+    const visible = !drawerOpen && !complete && (Boolean(step) || paused);
     this.onboardingStripEl.classList.toggle('hidden', !visible);
     if (!visible) {
       this.lastOnboardingStripKey = '';
@@ -992,27 +999,43 @@ export class GameHud {
 
     const chapter = getChapterByNumber(story.currentChapterNumber);
     const nextObj = snapshot.activeStoryObjectives.find((o) => !o.completed);
-    const key = `${chapter.chapterNumber}|${snapshot.storyDecisionPending ? 1 : 0}|${snapshot.storySecondaryDecisionPending ? 1 : 0}|${nextObj ? `${nextObj.id}:${nextObj.current}/${nextObj.target}` : 'done'}`;
+    const activeMission = snapshot.missionSummary.activeEntry;
+    const nextMissionObj = activeMission?.primaryProgress.find((o) => !o.completed);
+    const key =
+      `${chapter.chapterNumber}|${snapshot.storyDecisionPending ? 1 : 0}|${snapshot.storySecondaryDecisionPending ? 1 : 0}|` +
+      `${nextObj ? `${nextObj.id}:${nextObj.current}/${nextObj.target}` : 'done'}|` +
+      `${activeMission ? `${activeMission.mission.id}:${activeMission.availability}:${nextMissionObj ? `${nextMissionObj.current}/${nextMissionObj.target}` : 'ok'}` : `none:${snapshot.missionSummary.completedCount}`}`;
     if (key === this.lastStoryPillKey) return;
     this.lastStoryPillKey = key;
 
-    const speaker = getCharacterById(chapter.leadSpeakerId);
+    const speaker = activeMission
+      ? getCharacterById(activeMission.mission.giverId)
+      : getCharacterById(chapter.leadSpeakerId);
     const secSpeaker = chapter.secondaryDecision
       ? getCharacterById(chapter.secondaryDecision.speakerId)
       : speaker;
-    const summaryText = snapshot.storyDecisionPending
-      ? `${speaker.name}: Decision ready`
-      : snapshot.storySecondaryDecisionPending
-        ? `${secSpeaker.name}: Character event ready`
-        : nextObj
-          ? `${nextObj.label} (${nextObj.current}/${nextObj.target})`
-          : 'All chapter goals ready';
+    const kickerText = activeMission
+      ? `Stage ${snapshot.missionSummary.stage.stageIndex} · M${activeMission.mission.chapterNumber}.${activeMission.mission.sequenceIndex} ${activeMission.mission.title}`
+      : `${chapter.monthLabel} · Ch.${chapter.chapterNumber} ${chapter.title}`;
+    const summaryText = activeMission
+      ? activeMission.availability === 'failed'
+        ? `Failed — tap to retry`
+        : nextMissionObj
+          ? `${nextMissionObj.label} (${nextMissionObj.current}/${nextMissionObj.target})`
+          : 'Completing mission...'
+      : snapshot.storyDecisionPending
+        ? `${speaker.name}: Decision ready`
+        : snapshot.storySecondaryDecisionPending
+          ? `${secSpeaker.name}: Character event ready`
+          : nextObj
+            ? `${nextObj.label} (${nextObj.current}/${nextObj.target})`
+            : 'All chapter goals ready';
 
     this.storyPillEl.classList.remove('hidden');
     this.storyPillEl.innerHTML = `
       <span class="story-pill-avatar" style="background:${speaker.accentColor}">${speaker.monogram}</span>
       <button class="story-pill-main" id="btn-story-pill-open" data-testid="btn-story-pill-open">
-        <span class="story-pill-kicker">${chapter.monthLabel} · Ch.${chapter.chapterNumber} ${chapter.title}</span>
+        <span class="story-pill-kicker">${kickerText}</span>
         <strong class="story-pill-task">${summaryText}</strong>
       </button>
       <button class="story-pill-close" id="btn-story-pill-dismiss" data-testid="btn-story-pill-dismiss" title="Dismiss Guide" aria-label="Dismiss Guide">×</button>
@@ -1058,9 +1081,14 @@ export class GameHud {
     let key = `${this.activeTab}|`;
     if (this.activeTab === 'story') {
       const st = snapshot.storyState;
+      const ms = snapshot.missionSummary;
+      const activeMsKey = ms.activeEntry
+        ? `${ms.activeEntry.mission.id}:${ms.activeEntry.availability}:${ms.activeEntry.primaryProgress.map((o) => `${o.current}/${o.target}`).join(',')}:${ms.activeEntry.remainingTimeSec ?? ''}`
+        : `none:${ms.nextRecommendedMissionId ?? ''}`;
       key +=
         `${this.activeStorySubTab}|${st.currentChapterNumber}|${st.storyCompleted ? 1 : 0}|` +
         `${st.resolvedDecisionIds.length}|${st.history.length}|${Math.floor(snapshot.company.finances.cash / 20)}|` +
+        `${ms.stage.id}:${ms.completedCount}:${ms.operatorXp}:${activeMsKey}|` +
         snapshot.activeStoryObjectives.map((o) => `${o.id}:${o.current}`).join(',');
     } else if (this.activeTab === 'fleet') {
       key +=
@@ -1154,32 +1182,174 @@ export class GameHud {
       const secChoices = secDecision ? getAvailableChoicesForDecision(secDecision, st) : [];
       const conseq = snapshot.campaignConsequences;
       const totalChapters = HARARE_STORY_CHAPTERS.length;
+      const msSum = snapshot.missionSummary;
+      const renderActiveMissionCard = (entry: MissionBoardEntry | null): string => {
+        if (!entry) {
+          const nextEntry = msSum.nextRecommendedMissionId
+            ? snapshot.missionBoard.find((b) => b.mission.id === msSum.nextRecommendedMissionId) ?? null
+            : null;
+          return `
+            <div class="staff-card mission-card-compact" data-testid="active-campaign-mission-card">
+              <div class="staff-card-head">
+                <strong>${nextEntry ? `Next: ${nextEntry.mission.title}` : 'Free Operations Mode'}</strong>
+                <span class="status-pill status-boarding">Stage ${msSum.stage.stageIndex}/6 · ${msSum.stage.title}</span>
+              </div>
+              <p class="route-desc">${nextEntry ? nextEntry.mission.briefing : 'Run your Harare fleet freely or check Chapter 2 goals.'}</p>
+              ${
+                nextEntry
+                  ? `<div class="staff-controls-row">
+                       <button class="mini-dispatch-btn" data-mission-start="${nextEntry.mission.id}" data-testid="btn-start-mission-${nextEntry.mission.id}">Start Mission (+$${nextEntry.mission.reward.cash})</button>
+                       <button class="mini-jump-btn" data-story-subtab="missions" data-testid="btn-open-mission-board">All Missions (${msSum.completedCount}/${snapshot.missionBoard.length})</button>
+                     </div>`
+                  : ''
+              }
+            </div>
+          `;
+        }
+        const giver = getCharacterById(entry.mission.giverId);
+        const isFailed = entry.availability === 'failed';
+        const timerBadge =
+          entry.remainingTimeSec !== null
+            ? `<span class="status-pill status-staff-fatigued">${entry.remainingTimeSec}s left</span>`
+            : `<span class="status-pill ${isFailed ? 'status-staff-fatigued' : 'status-boarding'}">${isFailed ? 'Failed' : `M${entry.mission.chapterNumber}.${entry.mission.sequenceIndex}`}</span>`;
+        return `
+          <div class="staff-card mission-card-compact ${isFailed ? 'incident-open' : ''}" data-testid="active-campaign-mission-card">
+            <div class="staff-card-head">
+              <div class="story-inline-speaker">
+                <span class="story-avatar-sm" style="background:${giver.accentColor}">${giver.monogram}</span>
+                <strong>${entry.mission.title}</strong>
+              </div>
+              ${timerBadge}
+            </div>
+            <p class="route-desc">${entry.mission.briefing}</p>
+            ${
+              isFailed
+                ? `<div class="mission-fail-box" data-testid="mission-fail-box">
+                     <strong>${entry.failedReason ?? 'Mission failed.'}</strong>
+                     <span>${entry.failedRecoveryHint ?? 'Retry when ready.'}</span>
+                   </div>`
+                : `<div class="mission-obj-list">
+                     ${entry.primaryProgress
+                       .map(
+                         (o) => `<div class="mission-obj-item ${o.completed ? 'is-done' : ''}">
+                           <span>${o.completed ? '✓' : '○'} ${o.label}</span>
+                           <b>${o.current}/${o.target}</b>
+                         </div>`
+                       )
+                       .join('')}
+                     ${entry.optionalProgress
+                       .map(
+                         (o) => `<div class="mission-obj-item is-opt ${o.failed ? 'is-missed' : ''}">
+                           <span>★ Bonus: ${o.label}</span>
+                           <b>${o.failed ? 'Missed' : `+$${entry.mission.optionalBonusReward.cash}`}</b>
+                         </div>`
+                       )
+                       .join('')}
+                   </div>`
+            }
+            <div class="mission-reward-line">Reward: <b>+$${entry.mission.reward.cash}</b> · <b>+${entry.mission.reward.reputation} Rep</b> · <b>+${entry.mission.reward.xp} XP</b></div>
+            <div class="staff-controls-row">
+              ${
+                isFailed
+                  ? `<button class="mini-dispatch-btn" data-mission-retry="1" data-testid="btn-retry-campaign-mission">Retry Mission</button>`
+                  : entry.mission.destinationPoiId
+                    ? `<button class="mini-dispatch-btn" data-mission-drive="1" data-testid="btn-mission-drive-now">Drive Now →</button>`
+                    : ''
+              }
+              <button class="mini-jump-btn" data-mission-abandon="1" data-testid="btn-abandon-campaign-mission">Pause (Free Play)</button>
+              <button class="mini-jump-btn" data-story-subtab="missions">All Missions</button>
+            </div>
+          </div>
+        `;
+      };
 
       this.drawerEl.innerHTML = `
         <div class="panel-header">
           <div>
             <h3>Harare Campaign &amp; Cast</h3>
-            <span class="panel-sub">${st.storyCompleted ? '12-Chapter Campaign Complete · Endless Harare' : `${chapter.monthLabel} · Ch.${chapter.chapterNumber}/${totalChapters} · ${chapter.seasonTitle ?? 'Harare Arc'}`}</span>
+            <span class="panel-sub">Stage ${msSum.stage.stageIndex}/6 · ${msSum.stage.title} · Ch.${chapter.chapterNumber}/${totalChapters}</span>
           </div>
           <button class="close-btn" data-close-drawer aria-label="Close">×</button>
         </div>
         <div class="panel-body">
-          <div class="drawer-subtabs" role="tablist">
+          <div class="drawer-subtabs subtabs-4" role="tablist">
             <button class="subtab-btn ${this.activeStorySubTab === 'chapter' ? 'active' : ''}" data-story-subtab="chapter" data-testid="story-subtab-chapter">
-              Chapter ${chapter.chapterNumber}
+              Ch.${chapter.chapterNumber}
+            </button>
+            <button class="subtab-btn ${this.activeStorySubTab === 'missions' ? 'active' : ''}" data-story-subtab="missions" data-testid="story-subtab-missions">
+              Missions (${msSum.completedCount}/${snapshot.missionBoard.length})
             </button>
             <button class="subtab-btn ${this.activeStorySubTab === 'cast' ? 'active' : ''}" data-story-subtab="cast" data-testid="story-subtab-cast">
-              Cast (8)
+              Cast
             </button>
             <button class="subtab-btn ${this.activeStorySubTab === 'chronicle' ? 'active' : ''}" data-story-subtab="chronicle" data-testid="story-subtab-chronicle">
-              Chronicle (${conseq.activeTags.length})
+              Log (${conseq.activeTags.length})
             </button>
           </div>
 
           ${
-            this.activeStorySubTab === 'chapter'
+            this.activeStorySubTab === 'missions'
+              ? `
+                <div class="story-panel" data-testid="story-missions-panel">
+                  <div class="ledger-summary-banner is-profit" data-testid="campaign-stage-banner">
+                    <div>
+                      <span class="ledger-banner-label">Empire Progression · ${msSum.operatorXp} XP</span>
+                      <strong class="ledger-banner-val">Stage ${msSum.stage.stageIndex}/6 · ${msSum.stage.title}</strong>
+                    </div>
+                    <span class="status-pill status-boarding">Ch.1 ${msSum.chapter1Completed}/${msSum.chapter1Total}</span>
+                  </div>
+                  <div class="mission-stage-strip" data-testid="campaign-stage-ladder">
+                    ${CAMPAIGN_STAGES.map(
+                      (stSpec) => `
+                        <span class="mission-stage-pip ${stSpec.stageIndex < msSum.stage.stageIndex ? 'is-done' : stSpec.stageIndex === msSum.stage.stageIndex ? 'is-current' : ''}" title="${stSpec.title}: ${stSpec.shortGoal}">
+                          ${stSpec.stageIndex}. ${stSpec.title.split(' ')[0]}
+                        </span>
+                      `
+                    ).join('')}
+                  </div>
+                  ${renderActiveMissionCard(msSum.activeEntry)}
+                  <div class="staff-resolved-section" data-testid="mission-board-list">
+                    <h4>Campaign Missions</h4>
+                    ${snapshot.missionBoard
+                      .map((entry) => {
+                        const giver = getCharacterById(entry.mission.giverId);
+                        const pill =
+                          entry.availability === 'completed'
+                            ? '<span class="status-pill status-boarding">Done</span>'
+                            : entry.availability === 'active'
+                              ? '<span class="status-pill status-boarding">Active</span>'
+                              : entry.availability === 'failed'
+                                ? '<span class="status-pill status-staff-fatigued">Failed</span>'
+                                : entry.availability === 'available'
+                                  ? '<span class="status-pill">Ready</span>'
+                                  : '<span class="status-pill">Locked</span>';
+                        return `
+                          <div class="staff-card mission-row-card is-${entry.availability}" data-testid="mission-row-${entry.mission.id}">
+                            <div class="staff-card-head">
+                              <strong>M${entry.mission.chapterNumber}.${entry.mission.sequenceIndex} · ${entry.mission.title}</strong>
+                              ${pill}
+                            </div>
+                            <div class="mission-row-meta">${giver.name} · +$${entry.mission.reward.cash} · +${entry.mission.reward.reputation} Rep · ★${entry.mission.difficulty}/5</div>
+                            ${
+                              entry.availability === 'locked'
+                                ? `<div class="mission-lock-note">Locked: ${entry.lockReasons.join(' · ')}</div>`
+                                : entry.availability === 'available'
+                                  ? `<button class="mini-dispatch-btn" style="margin-top:5px" data-mission-start="${entry.mission.id}" data-testid="btn-start-mission-${entry.mission.id}">Accept Mission</button>`
+                                  : entry.availability === 'completed'
+                                    ? `<div class="mission-done-note">${entry.mission.reward.unlockSummary}${entry.optionalBonusClaimed ? ' · ★ Bonus Earned' : ''}</div>`
+                                    : ''
+                            }
+                          </div>
+                        `;
+                      })
+                      .join('')}
+                  </div>
+                </div>
+              `
+              : this.activeStorySubTab === 'chapter'
               ? `
                 <div class="story-panel" data-testid="story-chapter-panel">
+                  ${renderActiveMissionCard(msSum.activeEntry)}
                   <div class="story-chapter-banner">
                     <span class="story-avatar-lg" style="background:${speaker.accentColor}">${speaker.monogram}</span>
                     <div class="story-chapter-head-text">
@@ -1438,6 +1608,36 @@ export class GameHud {
             this.activeStorySubTab = btn.dataset.storySubtab as StorySubTab;
             this.lastDrawerKey = '';
             this.renderDrawerIfNeeded(snapshot, selection);
+          });
+        });
+
+      this.drawerEl
+        .querySelectorAll<HTMLButtonElement>('[data-mission-start]')
+        .forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const mid = btn.dataset.missionStart;
+            if (mid) this.callbacks.onStartCampaignMission?.(mid);
+          });
+        });
+      this.drawerEl
+        .querySelectorAll<HTMLButtonElement>('[data-mission-retry]')
+        .forEach((btn) => {
+          btn.addEventListener('click', () => {
+            this.callbacks.onRetryCampaignMission?.();
+          });
+        });
+      this.drawerEl
+        .querySelectorAll<HTMLButtonElement>('[data-mission-abandon]')
+        .forEach((btn) => {
+          btn.addEventListener('click', () => {
+            this.callbacks.onAbandonCampaignMission?.();
+          });
+        });
+      this.drawerEl
+        .querySelectorAll<HTMLButtonElement>('[data-mission-drive]')
+        .forEach((btn) => {
+          btn.addEventListener('click', () => {
+            this.callbacks.onEnterDrivingFromMission?.();
           });
         });
 

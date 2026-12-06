@@ -3060,6 +3060,11 @@ body,
 .drawer-subtabs.subtabs-4 {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
+.drawer-subtabs.subtabs-4 .subtab-btn {
+  font-size: 9.5px;
+  padding: 6px 3px;
+  letter-spacing: 0.01em;
+}
 
 .ledger-tx-row {
   display: flex;
@@ -4663,7 +4668,6 @@ body,
   .driving-hud {
     padding: 10px 10px 12px;
   }
-  .drv-contract-pill,
   .drv-context-hint {
     display: none !important;
   }
@@ -5358,6 +5362,106 @@ body,
 }
 .story-lore-toggle .story-brief-text {
   margin: 6px 0 0;
+}
+
+/* KE-GAMEPLAY1 Campaign Mission Board & 6-Stage Empire Progression */
+.mission-stage-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  margin-bottom: 10px;
+}
+.mission-stage-pip {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  border: 1px solid rgba(24, 30, 36, 0.14);
+  background: rgba(24, 30, 36, 0.04);
+  color: #4b5563;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mission-stage-pip.is-done {
+  background: rgba(34, 197, 94, 0.14);
+  border-color: rgba(34, 197, 94, 0.4);
+  color: #166534;
+  font-weight: 700;
+}
+.mission-stage-pip.is-current {
+  background: rgba(233, 161, 59, 0.22);
+  border-color: #d98a2b;
+  color: #7c4a08;
+  font-weight: 700;
+}
+.mission-card-compact {
+  margin-bottom: 8px;
+}
+.mission-obj-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 6px 0;
+}
+.mission-obj-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #1f2937;
+}
+.mission-obj-item.is-done {
+  color: #166534;
+  text-decoration: line-through;
+}
+.mission-obj-item.is-opt {
+  font-size: 11px;
+  color: #7c4a08;
+}
+.mission-obj-item.is-missed {
+  color: #9ca3af;
+  text-decoration: line-through;
+}
+.mission-reward-line {
+  font-size: 11px;
+  color: #374151;
+  margin: 4px 0 6px;
+}
+.mission-fail-box {
+  background: rgba(185, 28, 28, 0.1);
+  border: 1px solid rgba(185, 28, 28, 0.35);
+  border-radius: 6px;
+  padding: 6px 8px;
+  margin: 6px 0;
+  font-size: 11px;
+  color: #991b1b;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.mission-row-card {
+  margin-bottom: 6px;
+}
+.mission-row-card.is-locked {
+  opacity: 0.72;
+}
+.mission-row-meta {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: #4b5563;
+  margin-top: 2px;
+}
+.mission-lock-note {
+  font-size: 11px;
+  color: #991b1b;
+  margin-top: 3px;
+}
+.mission-done-note {
+  font-size: 11px;
+  color: #166534;
+  margin-top: 3px;
 }
 
 /* KE-BETA3 Earned Ending Badges, Quick Guide & Conduct Reputation Rows */

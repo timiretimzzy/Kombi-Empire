@@ -13,6 +13,7 @@ import {
 } from '../world/harareOpenWorldMap';
 import { getDistrictById, type MetropolitanDistrictId } from '../world/metropolitanHarare';
 import type { OnboardingStepId } from '../simulation/onboardingGuide';
+import type { ActiveMissionNavGuidance, MissionDrivingEvent } from '../missions/types';
 import type { DrivingMasteryLevels } from './drivingMastery';
 import {
   computeTurnByTurnGuidance,
@@ -243,6 +244,9 @@ export interface DrivingBusinessBridge {
   recordDiscoveredDistrict?: (districtId: string) => boolean;
   getDiscoveredDistrictIds?: () => readonly string[];
   markOnboardingStep?: (stepId: OnboardingStepId) => boolean;
+  recordMissionDrivingEvent?: (event: MissionDrivingEvent) => void;
+  getActiveMissionDestinationPoiId?: () => string | null;
+  getActiveMissionNavGuidance?: () => ActiveMissionNavGuidance | null;
   setVehiclePlayerDriven(vehicleId: string | null): void;
 }
 
@@ -333,6 +337,7 @@ export class HarareDrivingSession {
     this.bridge.setVehiclePlayerDriven(vehicleId);
     this.bridge.recordDiscoveredDistrict?.(this.physics.districtId);
     this.bridge.markOnboardingStep?.('enter_driving');
+    this.bridge.recordMissionDrivingEvent?.({ kind: 'enter_driving' });
     this.lastDistrictSeen = this.physics.districtId;
 
     // If the kombi already has commuters onboard from Management Mode, assign their clear destination immediately!
@@ -353,6 +358,11 @@ export class HarareDrivingSession {
         estimatedFareUsd: Number((vehicle.passengersOnBoard * farePerPax).toFixed(2)),
       };
       this.bridge.markOnboardingStep?.('board_passengers');
+      this.bridge.recordMissionDrivingEvent?.({
+        kind: 'board_passengers',
+        count: vehicle.passengersOnBoard,
+        stopPoiId: originPoi.id,
+      });
       this.lastNotification = `${vehicle.passengersOnBoard} passengers onboard for ${destPoi.name}. Follow the amber GPS route.`;
     } else {
       this.lastNotification = `${vehicle.name} ready on ${this.physics.roadName}. Board commuters at Harare Central Rank.`;
@@ -895,6 +905,9 @@ export class HarareDrivingSession {
     if (res.fineUsd > 0) {
       this.finesIncurredThisSession += res.fineUsd;
     }
+    if (decision.kind === 'citation') {
+      this.bridge.recordMissionDrivingEvent?.({ kind: 'speeding_citation' });
+    }
     const message = res.fineUsd > 0
       ? `${decision.message} ${res.message}`
       : decision.message;
@@ -1050,13 +1063,34 @@ export class HarareDrivingSession {
       if (this.activeContract && !this.activeContract.completed) {
         this.activeContract.contractPotholes += this.physics.potholeHitsDelta;
       }
+      this.bridge.recordMissionDrivingEvent?.({ kind: 'pothole' });
       this.lastNotification = `Hit Harare pothole on ${this.physics.roadName}! Suspension wear logged.`;
     } else if (this.physics.collisionImpactsDelta > 0) {
       this.lastAudioPulses.collisionHit = true;
       if (this.activeContract && !this.activeContract.completed) {
         this.activeContract.contractCollisions += this.physics.collisionImpactsDelta;
       }
+      this.bridge.recordMissionDrivingEvent?.({ kind: 'collision' });
       this.lastNotification = `Collision impact! Vehicle condition reduced — visit a workshop to repair.`;
+    }
+
+    this.bridge.recordMissionDrivingEvent?.({
+      kind: 'driving_step',
+      dtSec: dt,
+      speedKmh: this.physics.speedKmh,
+      vehicleConditionPct: (vehicle.condition / Math.max(1, vehicle.maxCondition)) * 100,
+    });
+
+    const activeMissionPoiId = this.bridge.getActiveMissionDestinationPoiId?.();
+    if (activeMissionPoiId && this.physics.speedKmh < 16) {
+      const mPoi = HARARE_OPEN_WORLD.pois.find((p) => p.id === activeMissionPoiId);
+      if (mPoi && Math.hypot(this.physics.x - mPoi.x, this.physics.z - mPoi.z) <= mPoi.radiusMeters + 8) {
+        this.bridge.recordMissionDrivingEvent?.({
+          kind: 'reach_poi',
+          poiId: activeMissionPoiId,
+          passengersOnBoard: vehicle.passengersOnBoard,
+        });
+      }
     }
 
     // Evaluate live contract constraints (Zero-Damage VIP, Max-Speed, Time-Budget, Condition)
@@ -1345,6 +1379,11 @@ export class HarareDrivingSession {
         this.kmDrivenWithPassengers = 0;
         this.legTargetMode = destPoi.id === 'poi_cbd_rank' ? 'cbd_rank' : 'destination';
         this.bridge.markOnboardingStep?.('board_passengers');
+        this.bridge.recordMissionDrivingEvent?.({
+          kind: 'board_passengers',
+          count: res.boarded,
+          stopPoiId: prompt.poi.id,
+        });
         this.recomputeNavRoute(true);
       }
       this.lastNotification = res.message;
@@ -1368,6 +1407,12 @@ export class HarareDrivingSession {
         this.kmDrivenWithPassengers = 0;
         this.legTargetMode = prompt.poi.kind === 'rank_bay' ? 'destination' : 'cbd_rank';
         this.bridge.markOnboardingStep?.('deliver_passengers');
+        this.bridge.recordMissionDrivingEvent?.({
+          kind: 'deliver_passengers',
+          count: res.alighted,
+          destinationPoiId: prompt.poi.id,
+          fareEarnedUsd: res.fareEarned,
+        });
         this.recomputeNavRoute(true);
       }
       this.lastNotification = res.message;
@@ -1383,7 +1428,14 @@ export class HarareDrivingSession {
 
     if (prompt.kind === 'repair') {
       const res = this.bridge.performDrivingRepair(this.vehicleId);
-      if (res.ok) this.repairSpentThisSession += res.costUsd;
+      if (res.ok) {
+        this.repairSpentThisSession += res.costUsd;
+        const updatedVeh = this.getVehicle();
+        this.bridge.recordMissionDrivingEvent?.({
+          kind: 'repair_vehicle',
+          newConditionPct: (updatedVeh.condition / Math.max(1, updatedVeh.maxCondition)) * 100,
+        });
+      }
       this.lastNotification = res.message;
       return { ok: res.ok, message: res.message };
     }
@@ -1392,7 +1444,25 @@ export class HarareDrivingSession {
   }
 
   public getNavigationTarget(): HarareWorldPoi {
-    // 1. Onboard passengers ALWAYS dictate the active GPS destination!
+    const vehicle = this.getVehicle();
+    const missionGuide = this.bridge.getActiveMissionNavGuidance?.() ?? null;
+
+    // 1. Active campaign mission overrides:
+    //    - If it requires passengers first and we don't have enough yet, guide to Harare Central Rank first.
+    //    - If it is a direct reach-POI duel (e.g. M1.7 Machipisa) and we have the required passengers onboard,
+    //      route straight to the mission POI even if commuters boarded on an existing route tag.
+    if (missionGuide) {
+      if (missionGuide.requiresPassengersFirst && vehicle.passengersOnBoard < missionGuide.minPassengers) {
+        const pickup = HARARE_OPEN_WORLD.pois.find((p) => p.id === 'poi_cbd_rank');
+        if (pickup) return pickup;
+      }
+      if (missionGuide.overrideTripDestination && vehicle.passengersOnBoard >= missionGuide.minPassengers) {
+        const missionPoi = HARARE_OPEN_WORLD.pois.find((p) => p.id === missionGuide.poiId);
+        if (missionPoi) return missionPoi;
+      }
+    }
+
+    // 2. Onboard passengers dictate the active GPS drop-off destination for regular & delivery missions.
     if (this.activePassengerTrip) {
       const tripDest = HARARE_OPEN_WORLD.pois.find(
         (p) => p.id === this.activePassengerTrip!.destinationPoiId
@@ -1400,9 +1470,19 @@ export class HarareDrivingSession {
       if (tripDest) return tripDest;
     }
 
-    const vehicle = this.getVehicle();
+    // 3. Direct non-passenger campaign mission POI (e.g. M1.4 Tee's Workshop)
+    if (missionGuide) {
+      const missionPoi = HARARE_OPEN_WORLD.pois.find((p) => p.id === missionGuide.poiId);
+      if (missionPoi) return missionPoi;
+    } else {
+      const missionPoiId = this.bridge.getActiveMissionDestinationPoiId?.();
+      if (missionPoiId) {
+        const missionPoi = HARARE_OPEN_WORLD.pois.find((p) => p.id === missionPoiId);
+        if (missionPoi) return missionPoi;
+      }
+    }
 
-    // 2. Active contract (if it requires passengers and kombi is empty, guide player to Central Rank first!)
+    // 3. Active contract (if it requires passengers and kombi is empty, guide player to Central Rank first!)
     if (this.activeContract && !this.activeContract.completed && !this.activeContract.failedReason) {
       const minPax = this.activeContract.constraints?.minPassengersOnboard ?? 0;
       if (minPax > 0 && vehicle.passengersOnBoard < minPax) {

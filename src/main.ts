@@ -518,6 +518,25 @@ class KombiEmpireApp {
         this.engine.dismissStoryOnboarding();
         this.forceHudUpdate();
       },
+      onStartCampaignMission: (missionId) => {
+        const res = this.engine.startCampaignMission(missionId);
+        this.hud.showToast(res.ok ? (res.message ?? 'Mission started.') : (res.error ?? 'Mission locked.'));
+        this.forceHudUpdate();
+      },
+      onRetryCampaignMission: () => {
+        const res = this.engine.retryCampaignMission();
+        this.hud.showToast(res.ok ? (res.message ?? 'Retrying mission.') : (res.error ?? 'Could not retry.'));
+        this.forceHudUpdate();
+      },
+      onAbandonCampaignMission: () => {
+        if (this.engine.abandonCampaignMission()) {
+          this.hud.showToast('Mission paused. Operate freely and resume from Missions anytime.');
+          this.forceHudUpdate();
+        }
+      },
+      onEnterDrivingFromMission: () => {
+        this.enterDrivingMode();
+      },
       onMarkOnboardingStep: (stepId) => {
         this.engine.markOnboardingStep(stepId);
         this.forceHudUpdate();
@@ -905,6 +924,17 @@ class KombiEmpireApp {
       onRetryContract: () => {
         if (this.drivingSession?.retryActiveContract()) {
           this.audio.playClick();
+        }
+      },
+      onRetryCampaignMission: () => {
+        const res = this.engine.retryCampaignMission();
+        if (res.ok) this.audio.playClick();
+        if (res.message || res.error) this.hud.showToast(res.message ?? res.error!);
+      },
+      onAbandonCampaignMission: () => {
+        if (this.engine.abandonCampaignMission()) {
+          this.audio.playClick();
+          this.hud.showToast('Mission paused — Free Play active.');
         }
       },
       onJumpDistrict: (districtId) => {

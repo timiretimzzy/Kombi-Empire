@@ -63,6 +63,8 @@ export interface DrivingHudCallbacks {
   onToggleEngine: () => void;
   onSelectMission: (missionId: string) => void;
   onRetryContract?: () => void;
+  onRetryCampaignMission?: () => void;
+  onAbandonCampaignMission?: () => void;
   onJumpDistrict: (districtId: MetropolitanDistrictId) => void;
   onRestartGuide?: () => void;
   onMarkOnboardingStep?: (stepId: OnboardingStepId) => void;
@@ -674,6 +676,14 @@ export class DrivingHud {
         case 'close-drawer':
           this.closeDrawer();
           break;
+        case 'retry-campaign-mission':
+          this.callbacks.onRetryCampaignMission?.();
+          this.lastHudSignature = '';
+          break;
+        case 'abandon-campaign-mission':
+          this.callbacks.onAbandonCampaignMission?.();
+          this.lastHudSignature = '';
+          break;
         case 'select-mission': {
           const mid = btn.dataset.missionId;
           if (mid) {
@@ -1051,6 +1061,10 @@ export class DrivingHud {
       this.currentAssist.assistMode, this.currentAssist.steeringSensitivity,
       step?.id ?? '', snapshot.onboardingGuide.skipped,
       snapshot.onboardingGuide.minimized, snapshot.onboardingGuide.completedSteps.length,
+      snapshot.missionSummary.activeEntry?.mission.id ?? '',
+      snapshot.missionSummary.activeEntry?.availability ?? '',
+      snapshot.missionSummary.activeEntry?.remainingTimeSec ?? '',
+      snapshot.missionSummary.activeEntry?.primaryProgress.map((o) => `${o.current}/${o.target}`).join(',') ?? '',
       this.minimapMode,
     ].join('|');
     if (sig === this.lastHudSignature) return;
@@ -1073,7 +1087,27 @@ export class DrivingHud {
     this.elCamLabel.textContent = cameraMode.replace('_', ' ').toUpperCase();
     this.elExploreCount.textContent = `${summary.discoveredDistrictCount}/16`;
 
-    if (summary.activeContract && !summary.activeContract.completed) {
+    const activeCampaignMission = snapshot.missionSummary.activeEntry;
+    if (activeCampaignMission) {
+      const m = activeCampaignMission.mission;
+      if (activeCampaignMission.availability === 'failed') {
+        this.elContract.className = 'drv-contract-pill drv-contract-failed';
+        this.elContract.innerHTML = `
+          <span>Mission Failed: ${activeCampaignMission.failedReason ?? m.title}</span>
+          <button type="button" class="drv-pill-retry" data-action="retry-campaign-mission" data-testid="btn-drv-retry-mission">Retry</button>
+          <button type="button" class="drv-pill-retry" data-action="abandon-campaign-mission">Free Play</button>
+        `;
+      } else {
+        const nextObj = activeCampaignMission.primaryProgress.find((o) => !o.completed);
+        const timerTxt =
+          activeCampaignMission.remainingTimeSec !== null
+            ? ` · ${activeCampaignMission.remainingTimeSec}s`
+            : '';
+        this.elContract.className = 'drv-contract-pill';
+        this.elContract.textContent = `M${m.chapterNumber}.${m.sequenceIndex} ${m.title}${timerTxt} · ${nextObj ? `${nextObj.label} (${nextObj.current}/${nextObj.target})` : 'Ready'}`;
+      }
+      this.elContract.classList.remove('hidden');
+    } else if (summary.activeContract && !summary.activeContract.completed) {
       const c = summary.activeContract;
       if (c.failedReason) {
         this.elContract.className = 'drv-contract-pill drv-contract-failed';
