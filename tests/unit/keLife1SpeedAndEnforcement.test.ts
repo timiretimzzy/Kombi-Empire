@@ -139,48 +139,63 @@ const EMPTY_WET: SweepScenario = { passengersOnBoard: 0, conditionPct: 100, isRa
 const LOADED_WET: SweepScenario = { passengersOnBoard: 12, conditionPct: 72, isRaining: true };
 
 describe('KE-LIFE1 Lane A — real high speed, controlled low speed & deterministic enforcement', () => {
-  it('reaches a genuine ~160 km/h H100 ceiling with real acceleration after 58 km/h', () => {
-    const sweep = runThrottleSweep(20, EMPTY_DRY);
-    expect(sweep.speedAt['5s']).toBeGreaterThan(40);
-    expect(sweep.speedAt['10s']).toBeGreaterThan(sweep.speedAt['5s']!);
-    expect(sweep.finalKmh).toBeGreaterThanOrEqual(155);
-    expect(sweep.finalKmh).toBeLessThanOrEqual(166);
-    expect(sweep.finalKmh).toBeGreaterThan(sweep.speedAt['10s']! + 40);
-    expect(Number(sweep.gear)).toBeGreaterThanOrEqual(5);
+  it('builds H100 speed progressively to its physical power-limited ceiling', () => {
+    // KE-DRIVE1: the 3.1x overdrive band was removed. A 58 kW H100 now follows
+    // min(traction, power/speed) and cannot realistically reach 160 km/h.
+    const sweep = runThrottleSweep(120, EMPTY_DRY);
+    // Low-speed pull-away stays close to the well-liked original (46.4 km/h @ 5 s).
+    expect(sweep.speedAt['5s']!).toBeGreaterThan(44);
+    expect(sweep.speedAt['5s']!).toBeLessThan(49);
+    expect(sweep.speedAt['10s']!).toBeGreaterThan(65);
+    expect(sweep.speedAt['10s']!).toBeLessThan(74);
+    // Reaching 100 km/h must take real time, not 5-10 seconds.
+    expect(sweep.speedAt['20s']!).toBeLessThan(100);
+    expect(sweep.speedAt['30s']!).toBeLessThan(116);
+    // Achievable ceiling is set by power vs drag, not an explosive overdrive.
+    expect(sweep.finalKmh).toBeGreaterThanOrEqual(126);
+    expect(sweep.finalKmh).toBeLessThanOrEqual(140);
+    expect(sweep.finalKmh).toBeLessThan(160);
+    expect(Number(sweep.gear)).toBe(5);
+    // It must still be a usable highway vehicle, not the old ~54 km/h ceiling.
+    expect(sweep.finalKmh).toBeGreaterThan(120);
   });
 
-  it('also reaches the highway band when the H100 is full, worn or driven in rain', () => {
-    const loadedDry = runThrottleSweep(20, LOADED_DRY);
-    const emptyWet = runThrottleSweep(20, EMPTY_WET);
-    const loadedWet = runThrottleSweep(20, LOADED_WET);
+  it('loses speed with load, wear and rain without ever becoming explosive', () => {
+    const loadedDry = runThrottleSweep(120, LOADED_DRY);
+    const emptyWet = runThrottleSweep(120, EMPTY_WET);
+    const loadedWet = runThrottleSweep(120, LOADED_WET);
 
     for (const sweep of [loadedDry, emptyWet, loadedWet]) {
-      expect(sweep.finalKmh).toBeGreaterThanOrEqual(155);
-      expect(sweep.finalKmh).toBeLessThanOrEqual(166);
+      expect(sweep.finalKmh).toBeGreaterThan(105);
+      expect(sweep.finalKmh).toBeLessThan(140);
       expect(Number(sweep.gear)).toBe(5);
     }
-    // The cruise assist ramps in only after 32 km/h; the rank-speed sample
-    // remains far below the highway band for a fully loaded wet kombi.
-    expect(loadedWet.speedAt['5s']!).toBeLessThan(32);
+    // Mass and rain both impose real penalties, in that order.
+    expect(loadedDry.finalKmh).toBeLessThan(emptyWet.finalKmh);
+    expect(loadedWet.finalKmh).toBeLessThan(loadedDry.finalKmh);
+    // A fully loaded wet kombi is still slow during the first five seconds.
+    expect(loadedWet.speedAt['5s']!).toBeLessThan(26);
+    // Even the lightest wet run never jumps straight to a highway speed.
+    expect(emptyWet.speedAt['5s']!).toBeLessThan(42);
   });
 
-  it('preserves the original low-speed band for loaded, wet and rank-like driving', () => {
+  it('preserves the original low-speed pull-away band for loaded, wet and rank-like driving', () => {
     const emptyDry = runThrottleSweep(5, EMPTY_DRY);
     const loadedDry = runThrottleSweep(5, LOADED_DRY);
     const emptyWet = runThrottleSweep(5, EMPTY_WET);
     const loadedWet = runThrottleSweep(5, LOADED_WET);
 
-    // Baseline H100 sweep was 46.4 / 32.1 / 38.7 / 26.2 km/h at 5 s; the
-    // post-change sweep is 51.0 / 34.6 / 44.2 / 27.6. Bounds are deliberately
-    // tight around those values so a future handling rewrite cannot hide here.
-    expect(emptyDry.speedAt['5s']!).toBeGreaterThan(49);
-    expect(emptyDry.speedAt['5s']!).toBeLessThan(53);
-    expect(loadedDry.speedAt['5s']!).toBeGreaterThan(33);
-    expect(loadedDry.speedAt['5s']!).toBeLessThan(37);
-    expect(emptyWet.speedAt['5s']!).toBeGreaterThan(42);
-    expect(emptyWet.speedAt['5s']!).toBeLessThan(47);
-    expect(loadedWet.speedAt['5s']!).toBeGreaterThan(26);
-    expect(loadedWet.speedAt['5s']!).toBeLessThan(30);
+    // Original (pre-KE-LIFE1) H100 sweep was 46.4 / 32.1 / 38.7 / 26.2 km/h at
+    // 5 s. KE-DRIVE1 keeps that low-speed character; the differences below are
+    // only the physical payload/rain penalties.
+    expect(emptyDry.speedAt['5s']!).toBeGreaterThan(44);
+    expect(emptyDry.speedAt['5s']!).toBeLessThan(49);
+    expect(loadedDry.speedAt['5s']!).toBeGreaterThan(28);
+    expect(loadedDry.speedAt['5s']!).toBeLessThan(32);
+    expect(emptyWet.speedAt['5s']!).toBeGreaterThan(36);
+    expect(emptyWet.speedAt['5s']!).toBeLessThan(40);
+    expect(loadedWet.speedAt['5s']!).toBeGreaterThan(20);
+    expect(loadedWet.speedAt['5s']!).toBeLessThan(24);
   });
 
   it('makes high-speed braking physically longer while keeping the stop stable', () => {

@@ -249,17 +249,20 @@ describe('KE-VD2 Real 1:1 Harare OpenStreetMap World, Physics, Traffic & Busines
     expect(boardRes.ok).toBe(true);
     expect(engine.getVehicleById(veh.id)!.passengersOnBoard).toBeGreaterThan(0);
 
-    // 2. Pull onto the tarmac & drive for 5 seconds at 1:1 scale -> real fuel burn & odometer delta while other kombis keep running!
+    // 2. Pull onto the tarmac & drive for 7 seconds at 1:1 scale -> real fuel burn & odometer delta while other kombis keep running!
+    // KE-DRIVE1: the physically corrected H100 needs a slightly longer pull-away
+    // to cover the same ground, so the window is extended to keep the odometer
+    // assertion meaningful rather than loosening its threshold.
     session.recoverToRoad();
     const otherKombi = engine.getFleet()[1];
     const otherPosBefore = { ...otherKombi.position };
-    for (let i = 0; i < 150; i += 1) {
+    for (let i = 0; i < 210; i += 1) {
       session.step({ throttle: 1, brake: 0, steer: 0, handbrake: false, horn: false }, 1 / 30);
       engine.tick(1 / 30);
     }
     session.flushTelemetryToEngine();
     expect(engine.getVehicleById(veh.id)!.fuelLevelLitres).toBeLessThan(fuelBefore);
-    expect(engine.getSnapshot().drivingStats.totalPlayerDrivenKm).toBeGreaterThan(0.02);
+    expect(engine.getSnapshot().drivingStats.totalPlayerDrivenKm).toBeGreaterThan(0.03);
     const otherMoved =
       Math.hypot(
         otherKombi.position.x - otherPosBefore.x,

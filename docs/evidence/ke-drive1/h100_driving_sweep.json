@@ -1,0 +1,404 @@
+{
+  "milestone": "KE-DRIVE1",
+  "generatedAtIso": "2026-12-06T10:15:47.792Z",
+  "commit": "f4c3820397cc7a3bd79307ce656673f05af16996",
+  "method": "Pure-TS stepVehiclePhysics at fixed 0.05 s steps, full throttle/brake, full-lock steering, rolling-road pose reset, zero obstacles, real hydrated Harare OSM surface.",
+  "assumptions": {
+    "airDensityKgM3": 1.2,
+    "drivetrainEfficiency": 0.82,
+    "passengerMassKg": 70,
+    "enginePowerKw": {
+      "old_hiace": 58,
+      "standard_hiace": 75,
+      "newer_hiace": 120,
+      "nissan_caravan": 80,
+      "coaster_bus": 96
+    },
+    "note": "The 1998 H100 stock engine is the game catalog's 2.4L diesel. 58 kW is a documented factory rating, so the achievable ceiling is about 130-135 km/h rather than the previous artificial ~164 km/h."
+  },
+  "segment": {
+    "id": "s_422",
+    "name": "Prince Edward Street",
+    "districtId": "cbd",
+    "osmHighway": "secondary",
+    "surfaceType": "asphalt",
+    "speedLimitKmh": 60,
+    "surfaceWear": 0.44,
+    "widthMeters": 13.4,
+    "lengthMeters": 496,
+    "start": {
+      "x": -1300.7,
+      "z": -86.7
+    },
+    "headingRad": -2.899303
+  },
+  "h100": {
+    "emptyDry": {
+      "t40": 4.1,
+      "t60": 7.65,
+      "t100": 22.65,
+      "t120": 41.9,
+      "t140": null,
+      "t160": null,
+      "finalKmh": 133.6,
+      "finalGear": "5",
+      "finalRpm": 4238,
+      "samples": {
+        "5s": 46.2,
+        "10s": 69.5,
+        "20s": 95.4,
+        "30s": 109.9,
+        "45s": 121.8,
+        "60s": 127.7,
+        "90s": 132.1,
+        "120s": 133.3,
+        "180s": 133.6
+      }
+    },
+    "loadedDry": {
+      "t40": 7,
+      "t60": 13.3,
+      "t100": 44.9,
+      "t120": null,
+      "t140": null,
+      "t160": null,
+      "finalKmh": 119.8,
+      "finalGear": "5",
+      "finalRpm": 3348,
+      "samples": {
+        "5s": 29.8,
+        "10s": 50.9,
+        "20s": 73.6,
+        "30s": 87.3,
+        "45s": 100,
+        "60s": 107.6,
+        "90s": 115.2,
+        "120s": 118.2,
+        "180s": 119.8
+      }
+    },
+    "emptyWet": {
+      "t40": 5.25,
+      "t60": 8.8,
+      "t100": 24.4,
+      "t120": 45.5,
+      "t140": null,
+      "t160": null,
+      "finalKmh": 131.7,
+      "finalGear": "5",
+      "finalRpm": 4115,
+      "samples": {
+        "5s": 38.3,
+        "10s": 65,
+        "20s": 92.4,
+        "30s": 107.5,
+        "45s": 119.7,
+        "60s": 125.7,
+        "90s": 130.2,
+        "120s": 131.4,
+        "180s": 131.7
+      }
+    },
+    "loadedWet": {
+      "t40": 9.15,
+      "t60": 15.6,
+      "t100": 49.9,
+      "t120": null,
+      "t140": null,
+      "t160": null,
+      "finalKmh": 117,
+      "finalGear": "5",
+      "finalRpm": 3168,
+      "samples": {
+        "5s": 22.1,
+        "10s": 43.5,
+        "20s": 69.2,
+        "30s": 83.7,
+        "45s": 97,
+        "60s": 104.8,
+        "90s": 112.4,
+        "120s": 115.4,
+        "180s": 117
+      }
+    }
+  },
+  "archetypes": {
+    "old_hiace": {
+      "t40": 4.1,
+      "t60": 7.65,
+      "t100": 22.65,
+      "t120": 41.9,
+      "t140": null,
+      "t160": null,
+      "finalKmh": 133.6,
+      "finalGear": "5",
+      "finalRpm": 4238,
+      "samples": {
+        "5s": 46.2,
+        "10s": 69.5,
+        "20s": 95.4,
+        "30s": 109.9,
+        "45s": 121.8,
+        "60s": 127.7,
+        "90s": 132.1,
+        "120s": 133.3,
+        "180s": 133.6
+      }
+    },
+    "standard_hiace": {
+      "t40": 3.6,
+      "t60": 6.5,
+      "t100": 18.05,
+      "t120": 30.05,
+      "t140": 62.65,
+      "t160": null,
+      "finalKmh": 145.6,
+      "finalGear": "5",
+      "finalRpm": 4650,
+      "samples": {
+        "5s": 51,
+        "10s": 76.1,
+        "20s": 104.2,
+        "30s": 119.9,
+        "45s": 132.9,
+        "60s": 139.2,
+        "90s": 144,
+        "120s": 145.2,
+        "180s": 145.6
+      }
+    },
+    "newer_hiace": {
+      "t40": 2.8,
+      "t60": 4.7,
+      "t100": 11.4,
+      "t120": 16.95,
+      "t140": 25.4,
+      "t160": 40.8,
+      "finalKmh": 175,
+      "finalGear": "5",
+      "finalRpm": 4650,
+      "samples": {
+        "5s": 62.9,
+        "10s": 93.7,
+        "20s": 128.3,
+        "30s": 147.7,
+        "45s": 163.3,
+        "60s": 170.8,
+        "90s": 175,
+        "120s": 175,
+        "180s": 175
+      }
+    },
+    "nissan_caravan": {
+      "t40": 3.6,
+      "t60": 6.3,
+      "t100": 16.65,
+      "t120": 26.9,
+      "t140": 50.15,
+      "t160": null,
+      "finalKmh": 149.6,
+      "finalGear": "5",
+      "finalRpm": 4650,
+      "samples": {
+        "5s": 51.7,
+        "10s": 78.4,
+        "20s": 107.8,
+        "30s": 124.1,
+        "45s": 137.3,
+        "60s": 143.6,
+        "90s": 148.2,
+        "120s": 149.3,
+        "180s": 149.6
+      }
+    },
+    "coaster_bus": {
+      "t40": 6.85,
+      "t60": 12.4,
+      "t100": 44.1,
+      "t120": null,
+      "t140": null,
+      "t160": null,
+      "finalKmh": 112.9,
+      "finalGear": "5",
+      "finalRpm": 2904,
+      "samples": {
+        "5s": 29.6,
+        "10s": 52.7,
+        "20s": 76.3,
+        "30s": 89.4,
+        "45s": 100.4,
+        "60s": 106.2,
+        "90s": 111,
+        "120s": 112.3,
+        "180s": 112.9
+      }
+    }
+  },
+  "braking": [
+    {
+      "fromKmh": 40,
+      "seconds": 0.95,
+      "distanceM": 5
+    },
+    {
+      "fromKmh": 60,
+      "seconds": 1.4,
+      "distanceM": 11
+    },
+    {
+      "fromKmh": 100,
+      "seconds": 2.3,
+      "distanceM": 31
+    },
+    {
+      "fromKmh": 130,
+      "seconds": 2.95,
+      "distanceM": 52
+    }
+  ],
+  "steering": {
+    "assisted": [
+      {
+        "entryKmh": 20,
+        "mode": "assisted",
+        "headingDegIn1s": 56.9,
+        "exitKmh": 19.2
+      },
+      {
+        "entryKmh": 40,
+        "mode": "assisted",
+        "headingDegIn1s": 59.8,
+        "exitKmh": 39.1
+      },
+      {
+        "entryKmh": 60,
+        "mode": "assisted",
+        "headingDegIn1s": 59.9,
+        "exitKmh": 58.9
+      },
+      {
+        "entryKmh": 90,
+        "mode": "assisted",
+        "headingDegIn1s": 59.9,
+        "exitKmh": 88.3
+      },
+      {
+        "entryKmh": 120,
+        "mode": "assisted",
+        "headingDegIn1s": 59.9,
+        "exitKmh": 117.2
+      },
+      {
+        "entryKmh": 130,
+        "mode": "assisted",
+        "headingDegIn1s": 59.9,
+        "exitKmh": 126.9
+      }
+    ],
+    "standard": [
+      {
+        "entryKmh": 20,
+        "mode": "standard",
+        "headingDegIn1s": 61,
+        "exitKmh": 19.2
+      },
+      {
+        "entryKmh": 40,
+        "mode": "standard",
+        "headingDegIn1s": 72.6,
+        "exitKmh": 39.1
+      },
+      {
+        "entryKmh": 60,
+        "mode": "standard",
+        "headingDegIn1s": 72.7,
+        "exitKmh": 58.9
+      },
+      {
+        "entryKmh": 90,
+        "mode": "standard",
+        "headingDegIn1s": 72.7,
+        "exitKmh": 88
+      },
+      {
+        "entryKmh": 120,
+        "mode": "standard",
+        "headingDegIn1s": 72.7,
+        "exitKmh": 117
+      },
+      {
+        "entryKmh": 130,
+        "mode": "standard",
+        "headingDegIn1s": 72.7,
+        "exitKmh": 126.7
+      }
+    ]
+  },
+  "frameRate": {
+    "acceleration10s": {
+      "30fps": {
+        "t40": 4.1,
+        "t60": 7.63,
+        "t100": null,
+        "t120": null,
+        "t140": null,
+        "t160": null,
+        "finalKmh": 69.5,
+        "finalGear": "4",
+        "finalRpm": 2158,
+        "samples": {
+          "5s": 46.1,
+          "10s": 69.5
+        }
+      },
+      "60fps": {
+        "t40": 4.1,
+        "t60": 7.63,
+        "t100": null,
+        "t120": null,
+        "t140": null,
+        "t160": null,
+        "finalKmh": 69.5,
+        "finalGear": "4",
+        "finalRpm": 2150,
+        "samples": {
+          "5s": 46.1,
+          "10s": 69.5
+        }
+      },
+      "144fps": {
+        "t40": 4.1,
+        "t60": 7.63,
+        "t100": null,
+        "t120": null,
+        "t140": null,
+        "t160": null,
+        "finalKmh": 69.5,
+        "finalGear": "4",
+        "finalRpm": 2145,
+        "samples": {
+          "5s": 46.1,
+          "10s": 69.5
+        }
+      }
+    },
+    "braking100": {
+      "30fps": {
+        "fromKmh": 100,
+        "seconds": 2.3,
+        "distanceM": 31
+      },
+      "60fps": {
+        "fromKmh": 100,
+        "seconds": 2.28,
+        "distanceM": 31
+      },
+      "144fps": {
+        "fromKmh": 100,
+        "seconds": 2.26,
+        "distanceM": 31
+      }
+    }
+  },
+  "simulationSpeed": "Driving mode steps on real frame dt (src/main.ts:2116-2154). Management SimSpeed only affects SimulationEngine.tick; tests/unit/keDrive1Handling.test.ts asserts 1x and 4x produce identical physics."
+}

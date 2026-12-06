@@ -3,6 +3,17 @@
 All notable changes to **Kombi Empire** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.9.0-rc.10] — `KE-DRIVE1`: Deliberate, Physical Kombi Handling
+
+### Fixed (2026-12-06)
+- **Root cause (`src/game/driving/vehiclePhysics.ts`):** The `KE-LIFE1` commit `55138e4` introduced a synthetic "overdrive" band from `58–94 km/h` with `OVERDRIVE_TORQUE_MULTIPLIER = 3.1`, a `LOADED_CRUISE_TORQUE_MULTIPLIER = 1.65` assist, sharply reduced rolling/aero drag, archetype ceilings raised to `164–186 km/h`, `HIGH_SPEED_GRIP_LOSS_MAX = 0.32`, and gear thresholds of `[22, 42, 72, 108, 168]`. That produced roughly `0–100 km/h` in `14.6 s`, `0–160 km/h` in `16.3 s`, a `164 km/h` top speed, and full-lock yaw above `140°/s` at highway speed. The last known-good physics commit was `4b8c55a`, whose top speed was only ~`54 km/h` because linear rolling drag dominated.
+- **Correction:** Replaced the piecewise overdrive with a physical longitudinal model — `drive force = min(low-speed traction limit, engine power / speed)` and `resistance = constant rolling resistance + quadratic aerodynamic drag`. The stock H100 is now modelled with its documented `58 kW` 2.4 diesel (`eng_stock`), so it reaches ~`130–135 km/h` only after a long open-road run instead of exploding past `160`. H200 `75 kW`, Quantum `120 kW`, Caravan `80 kW`, and Coaster `96 kW` keep distinct ceilings.
+- **Stability:** Removed the high-speed grip tax and mechanical stress overlay. Full-lock steering now uses a yaw-rate bound (`ASSISTED_MAX_YAW_RATE = 1.15`, `STANDARD_MAX_YAW_RATE = 1.35`) so a full-lock input holds a predictable ~`60–73°/s` from `20–130 km/h` instead of spinning the kombi. Gear thresholds follow the physical ceiling (`[20, 40, 65, 95, 140]`).
+- **Measured H100 (empty, dry):** 0–40 `4.1 s`, 0–60 `7.65 s`, 0–100 `22.65 s`, 0–120 `41.9 s`, top ~`133.6 km/h` in 5th. Loaded dry top ~`119.8 km/h`; empty wet ~`131.7`; loaded wet ~`117`. Braking `60–0` `11 m`, `100–0` `31 m`, `130–0` `52 m`. 30/60/144 fps produce identical acceleration and ≤`1 m` braking variance.
+- **Tests:** Added `tests/unit/keDrive1Handling.test.ts` (7 objective tests: progressive acceleration, mass/rain penalties, progressive braking without abrupt reverse, yaw consistency, coast-down, frame-rate stability, and 1×/4× SimSpeed invariance). Updated the explosive-overdrive expectations in `tests/unit/keLife1SpeedAndEnforcement.test.ts` to assert the new physical behaviour and extended the `tests/unit/openWorldDriving.test.ts` odometer window rather than weakening its threshold. Reproducible evidence in `docs/evidence/ke-drive1/`.
+- **Known unrelated failure:** `tests/integration/keBeta4SaveCloudSecurity.test.ts:302` (writer lock expected `409`, got `200`) also fails at clean RC9 HEAD and is not caused by this change.
+- **Deployment:** Promoted from `0.9.0-rc.9` to `0.9.0-rc.10`; `0.9.0-rc.9` is preserved for rollback.
+
 ## [0.9.0-rc.9] — `KE-UX1`: Text Hell Elimination & Game-First UX Overhaul
 
 ### Added & Changed (2026-12-05)

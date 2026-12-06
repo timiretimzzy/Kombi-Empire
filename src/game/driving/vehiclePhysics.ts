@@ -54,9 +54,17 @@ export interface VehicleHandlingSpec {
   archetypeId: VehicleArchetypeId;
   label: string;
   baseMassKg: number;
+  /** Safety ceiling only. Achievable top speed is set by engine power vs drag. */
   maxForwardKmh: number;
   maxReverseKmh: number;
+  /** Low-speed traction-limited acceleration (m/s^2). */
   engineAccelMs2: number;
+  /** Rated crank power (kW) used for the high-speed power-limited force curve. */
+  enginePowerKw: number;
+  /** Cd x frontal area (m^2) for aerodynamic drag. */
+  dragAreaCdM2: number;
+  /** Constant rolling-resistance deceleration on asphalt (m/s^2). */
+  rollingResistanceMs2: number;
   brakeDecelMs2: number;
   lateralGrip: number;
   handbrakeGrip: number;
@@ -75,9 +83,13 @@ export const KOMBI_HANDLING_SPECS: Record<VehicleArchetypeId, VehicleHandlingSpe
     archetypeId: 'old_hiace',
     label: '1998 Toyota HiAce H100',
     baseMassKg: 1850,
-    maxForwardKmh: 164,
+    maxForwardKmh: 140,
     maxReverseKmh: 24,
-    engineAccelMs2: 5.6,
+    // 1998 H100 2.4 diesel: ~58 kW, tall body, modest low-speed traction.
+    engineAccelMs2: 3.2,
+    enginePowerKw: 58,
+    dragAreaCdM2: 1.1,
+    rollingResistanceMs2: 0.2,
     brakeDecelMs2: 11.2,
     lateralGrip: 5.4,
     handbrakeGrip: 1.65,
@@ -94,9 +106,13 @@ export const KOMBI_HANDLING_SPECS: Record<VehicleArchetypeId, VehicleHandlingSpe
     archetypeId: 'standard_hiace',
     label: '2007 Toyota HiAce H200 Siyaya',
     baseMassKg: 2050,
-    maxForwardKmh: 174,
+    maxForwardKmh: 155,
     maxReverseKmh: 28,
-    engineAccelMs2: 6.4,
+    // 2007 H200 2.5 D-4D: ~75 kW.
+    engineAccelMs2: 3.6,
+    enginePowerKw: 75,
+    dragAreaCdM2: 1.15,
+    rollingResistanceMs2: 0.19,
     brakeDecelMs2: 12.8,
     lateralGrip: 6.2,
     handbrakeGrip: 1.85,
@@ -113,9 +129,13 @@ export const KOMBI_HANDLING_SPECS: Record<VehicleArchetypeId, VehicleHandlingSpe
     archetypeId: 'newer_hiace',
     label: '2018+ Toyota Quantum H300',
     baseMassKg: 2220,
-    maxForwardKmh: 186,
+    maxForwardKmh: 175,
     maxReverseKmh: 30,
-    engineAccelMs2: 7.4,
+    // 2018+ Quantum 2.8 GD: ~120 kW.
+    engineAccelMs2: 4.4,
+    enginePowerKw: 120,
+    dragAreaCdM2: 1.1,
+    rollingResistanceMs2: 0.17,
     brakeDecelMs2: 14.5,
     lateralGrip: 7.1,
     handbrakeGrip: 2.1,
@@ -132,9 +152,13 @@ export const KOMBI_HANDLING_SPECS: Record<VehicleArchetypeId, VehicleHandlingSpe
     archetypeId: 'nissan_caravan',
     label: 'Nissan Caravan E25 Commuter',
     baseMassKg: 2020,
-    maxForwardKmh: 170,
+    maxForwardKmh: 150,
     maxReverseKmh: 26,
-    engineAccelMs2: 6.2,
+    // Nissan Caravan E25 2.5 diesel: ~80 kW.
+    engineAccelMs2: 3.5,
+    enginePowerKw: 80,
+    dragAreaCdM2: 1.15,
+    rollingResistanceMs2: 0.19,
     brakeDecelMs2: 12.4,
     lateralGrip: 6.0,
     handbrakeGrip: 1.8,
@@ -151,9 +175,13 @@ export const KOMBI_HANDLING_SPECS: Record<VehicleArchetypeId, VehicleHandlingSpe
     archetypeId: 'coaster_bus',
     label: 'Toyota Coaster 30-Seater',
     baseMassKg: 4300,
-    maxForwardKmh: 148,
+    maxForwardKmh: 130,
     maxReverseKmh: 20,
-    engineAccelMs2: 4.5,
+    // Coaster 4.2 1HZ: ~96 kW and a large frontal area.
+    engineAccelMs2: 2.0,
+    enginePowerKw: 96,
+    dragAreaCdM2: 2.5,
+    rollingResistanceMs2: 0.24,
     brakeDecelMs2: 10.4,
     lateralGrip: 4.9,
     handbrakeGrip: 1.5,
@@ -291,27 +319,36 @@ export interface PhysicsStepContext {
 const FIXED_DT_MAX = 0.05;
 
 /**
- * KE-LIFE1 overdrive band. The torque/drag formulas below `OVERDRIVE_START_KMH`
- * are unchanged; only the archetype ceiling itself is raised, so low-speed feel
- * stays close to baseline. Above the band a higher-ratio top gear supplies real
- * acceleration toward the genuine ~160 km/h ceiling while wet and worn roads
- * still impose measurable resistance. A separate loaded-cruise assist begins
- * only after 32 km/h so a full, worn H100 can also reach the highway band
- * without altering rank, parking or reversing behaviour.
+ * KE-DRIVE1 longitudinal model.
+ *
+ * The KE-LIFE1 "overdrive" band multiplied torque by 3.1x above 58 km/h, cut
+ * rolling/aero drag and then taxed lateral grip above 90 km/h. That produced
+ * 100-160 km/h in roughly 7 seconds and an unstable top end.
+ *
+ * The corrected model is physical instead of piecewise:
+ *   drive force  = min(low-speed traction limit, engine power / speed)
+ *   resistance   = constant rolling resistance + quadratic aerodynamic drag
+ *
+ * `engineAccelMs2` therefore remains the low-speed traction limit (preserving
+ * the well-liked rank/parking feel), while `enginePowerKw` sets how quickly the
+ * van can keep accelerating at road speed. A 58 kW H100 naturally tops out
+ * around 130-135 km/h after a long open-road run; the Quantum's 120 kW reaches
+ * a higher ceiling. No arbitrary mid-range torque boost is used.
+ *
+ * Air density is folded into the 0.6 coefficient below:
+ *   aero decel = 0.5 * rho * CdA / mass * v^2, with rho = 1.2 kg/m^3.
  */
-const OVERDRIVE_START_KMH = 58;
-const OVERDRIVE_FULL_KMH = 94;
-const OVERDRIVE_TORQUE_MULTIPLIER = 3.1;
-const OVERDRIVE_HIGH_SPEED_TORQUE_FALLOFF = 0.18;
-const LOADED_CRUISE_START_KMH = 32;
-const LOADED_CRUISE_FULL_KMH = 56;
-const LOADED_CRUISE_TORQUE_MULTIPLIER = 1.65;
-const OVERDRIVE_ROLLING_DRAG = 0.062;
-const OVERDRIVE_AIR_DRAG = 0.00155;
-const OVERDRIVE_WET_AIR_DRAG = 0.0008;
-const HIGH_SPEED_STRESS_START_KMH = 125;
-const HIGH_SPEED_GRIP_LOSS_START_KMH = 90;
-const HIGH_SPEED_GRIP_LOSS_MAX = 0.32;
+const DRIVETRAIN_EFFICIENCY = 0.82;
+const AIR_DENSITY_HALF = 0.6;
+/**
+ * Full-lock yaw rates. The old speed-damping reduced steer angle linearly with
+ * speed, which still let yaw rate grow without bound once the kombi could pass
+ * ~90 km/h. Capping yaw explicitly keeps the same low-speed steering feel but
+ * makes a full-lock input behave the same at 40 and 130 km/h instead of
+ * spinning the van. Standard mode remains slightly more direct than Assisted.
+ */
+const ASSISTED_MAX_YAW_RATE = 1.15;
+const STANDARD_MAX_YAW_RATE = 1.35;
 
 export function stepVehiclePhysics(
   state: DrivingPhysicsState,
@@ -360,28 +397,20 @@ export function stepVehiclePhysics(
   const maxF = (spec.maxForwardKmh / 3.6) * (0.78 + 0.22 * conditionFactor);
   const maxR = spec.maxReverseKmh / 3.6;
   const prevVF = vF;
-  const overdrive = Math.max(
-    0,
-    Math.min(1, (state.speedKmh - OVERDRIVE_START_KMH) / (OVERDRIVE_FULL_KMH - OVERDRIVE_START_KMH))
-  );
-  // A full, worn or wet H100 otherwise stalls below the overdrive band. This
-  // cruise assist only engages after 32 km/h, so rank, parking, traffic and
-  // reversing behaviour keep their original low-speed torque curve.
-  const cruiseAssistNeed = Math.min(
-    1,
-    Math.max(0, 1 - payloadRatio) * 2.4 +
-      Math.max(0, 1 - conditionFactor) * 1.2 +
-      (ctx.isRaining ? 0.28 : 0)
-  );
-  const loadedCruise =
-    Math.max(
-      0,
-      Math.min(
-        1,
-        (state.speedKmh - LOADED_CRUISE_START_KMH) /
-          (LOADED_CRUISE_FULL_KMH - LOADED_CRUISE_START_KMH)
-      )
-    ) * cruiseAssistNeed;
+
+  // Total moving mass includes passengers, so a full kombi is genuinely slower.
+  const totalMassKg = spec.baseMassKg + Math.max(0, ctx.passengersOnBoard) * 70;
+  // Wheel force is limited by traction at low speed and by engine power at road
+  // speed. `Math.max(2, |vF|)` avoids a divide-by-zero spike while pulling away.
+  const tractionAccel =
+    spec.engineAccelMs2 * payloadRatio * conditionFactor * surface.surfaceFriction;
+  // Power is a drivetrain limit, not a tyre-friction limit: rain reduces the
+  // low-speed traction ceiling (above) but does not cut engine power at speed.
+  const powerAccel =
+    (spec.enginePowerKw * 1000 * DRIVETRAIN_EFFICIENCY) /
+    (totalMassKg * Math.max(2, Math.abs(vF))) *
+    conditionFactor;
+  const driveAccel = Math.min(tractionAccel, powerAccel);
 
   const throttle = canDrive ? Math.max(0, Math.min(1, input.throttle)) : 0;
   const brake = Math.max(0, Math.min(1, input.brake));
@@ -399,14 +428,7 @@ export function stepVehiclePhysics(
       vF += spec.brakeDecelMs2 * surface.surfaceFriction * dt;
       state.braking = true;
     } else {
-      const baseTorqueCurve = Math.max(0.22, 1.0 - 0.62 * Math.max(0, vF) / maxF);
-      const overdriveTorqueCurve =
-        Math.max(0.8, 1.0 - OVERDRIVE_HIGH_SPEED_TORQUE_FALLOFF * Math.max(0, vF) / maxF) *
-        (1 + (OVERDRIVE_TORQUE_MULTIPLIER - 1) * overdrive);
-      const torqueCurve =
-        baseTorqueCurve * (1 - overdrive) + overdriveTorqueCurve * overdrive;
-      const cruiseTorqueBoost = 1 + loadedCruise * LOADED_CRUISE_TORQUE_MULTIPLIER;
-      vF += throttle * spec.engineAccelMs2 * payloadRatio * conditionFactor * torqueCurve * cruiseTorqueBoost * surface.surfaceFriction * dt;
+      vF += throttle * driveAccel * dt;
     }
   } else if (brake > 0.02) {
     if (vF > 0.35) {
@@ -433,29 +455,37 @@ export function stepVehiclePhysics(
     state.braking = true;
   }
 
-  // Rolling resistance + aerodynamic drag + off-road penalty. Low-speed values
-  // are unchanged; the overdrive band reduces drag only after 58 km/h.
-  const rollingDragBase = 0.16 * (1 - overdrive) + OVERDRIVE_ROLLING_DRAG * overdrive;
-  const offRoadDrag = surface.onRoad
-    ? rollingDragBase
+  // Constant rolling resistance (not proportional to speed) plus quadratic
+  // aerodynamic drag. Shoulders and verges add a real resistance penalty.
+  const rollingMultiplier = surface.onRoad
+    ? (ctx.isRaining ? 1.12 : 1.0)
     : surface.onShoulder
-      ? 0.52 * (1 - overdrive) + 0.22 * overdrive
-      : 1.15 * (1 - overdrive) + 0.45 * overdrive;
-  vF -= vF * offRoadDrag * dt;
-  const airDrag =
-    0.0042 * (1 - overdrive) +
-    OVERDRIVE_AIR_DRAG * overdrive +
-    (ctx.isRaining ? OVERDRIVE_WET_AIR_DRAG * overdrive : 0);
-  vF -= vF * Math.abs(vF) * airDrag * dt;
+      ? 2.6
+      : 5.8;
+  const rollingDrag = spec.rollingResistanceMs2 * rollingMultiplier;
+  if (Math.abs(vF) <= rollingDrag * dt) {
+    vF = 0;
+  } else {
+    vF -= Math.sign(vF) * rollingDrag * dt;
+  }
+  const airDragCoeff = (AIR_DENSITY_HALF * spec.dragAreaCdM2) / totalMassKg;
+  vF -= vF * Math.abs(vF) * airDragCoeff * dt;
   vF = Math.max(-maxR, Math.min(maxF, vF));
   if (Math.abs(vF) < 0.04 && throttle < 0.02 && brake < 0.02) {
     vF = 0;
   }
 
-  // Speed-sensitive steering smoothing & configurable sensitivity (preserves H100/H200/Quantum feel)
+  // Speed-sensitive steering smoothing & configurable sensitivity (preserves H100/H200/Quantum feel).
+  // Low-speed lock stays close to baseline; above walking pace the yaw-rate cap
+  // becomes the active limit so a full-lock input cannot spin the vehicle at speed.
   const speedRatio = Math.min(1, Math.abs(vF) / 26);
   const speedDamp = isAssisted ? 0.66 : 0.54;
-  const dynamicMaxSteer = spec.maxSteerAngleRad * (1 - speedDamp * speedRatio);
+  const lowSpeedMaxSteer = spec.maxSteerAngleRad * (1 - speedDamp * speedRatio);
+  const maxYawRate = isAssisted ? ASSISTED_MAX_YAW_RATE : STANDARD_MAX_YAW_RATE;
+  const yawLimitedSteer = Math.atan(
+    (maxYawRate * spec.wheelbaseMeters) / Math.max(0.5, Math.abs(vF))
+  );
+  const dynamicMaxSteer = Math.min(lowSpeedMaxSteer, yawLimitedSteer);
   const scaledSteerInput = Math.max(-1, Math.min(1, input.steer * assist.steeringSensitivity));
   const targetSteer = scaledSteerInput * dynamicMaxSteer;
   const isReturningToCenter = Math.abs(scaledSteerInput) < 0.04;
@@ -486,19 +516,13 @@ export function stepVehiclePhysics(
     }
   }
 
-  // MIT-adapted lateral tyre grip decay (higher cornering stability in Assisted mode).
-  // KE-LIFE1: high-speed stability tax starts only above 90 km/h, so rank/traffic
-  // handling is untouched while 160 km/h cornering demands respect.
+  // MIT-adapted lateral tyre grip decay (higher cornering stability in Assisted
+  // mode). Grip stays predictable at every road speed; speed-sensitive steering
+  // already reduces the available steer angle, so no artificial high-speed tax.
   const gripAssistMul = isAssisted ? 1.24 : 1.0;
-  const highSpeedGripLoss =
-    Math.max(
-      0,
-      Math.min(1, (state.speedKmh - HIGH_SPEED_GRIP_LOSS_START_KMH) / (160 - HIGH_SPEED_GRIP_LOSS_START_KMH))
-    ) * HIGH_SPEED_GRIP_LOSS_MAX;
   const effectiveGrip =
     (input.handbrake ? spec.handbrakeGrip : spec.lateralGrip * gripAssistMul) *
-    surface.surfaceFriction *
-    (1 - highSpeedGripLoss);
+    surface.surfaceFriction;
   vL *= Math.exp(-effectiveGrip * dt);
 
   // Reconstruct world velocity along new heading
@@ -585,13 +609,6 @@ export function stepVehiclePhysics(
     }
   }
 
-  // KE-LIFE1: sustained high-speed running adds gentle mechanical stress through
-  // the existing condition-damage accumulator. No new cash path and no Save V12 change.
-  const stressKmh = Math.max(0, state.speedKmh - HIGH_SPEED_STRESS_START_KMH);
-  if (stressKmh > 0 && surface.onRoad) {
-    state.conditionDamageDelta += Number((stressKmh * 0.0009 * dt).toFixed(4));
-  }
-
   // Suspension spring-damper pitch (nose dive on brake / squat on accel), roll (cornering), and bounce
   const longAccel = (vF - prevVF) / dt;
   const targetPitch = Math.max(-0.075, Math.min(0.075, -longAccel * 0.0055));
@@ -624,7 +641,9 @@ export function stepVehiclePhysics(
     state.gear = 'N';
     state.rpm = 820;
   } else {
-    const thresholds = [22, 42, 72, 108, 168];
+    // Gear bands follow the realistic ceiling of each archetype; top gear is
+    // still reachable at highway speed instead of being an unreachable 168 km/h.
+    const thresholds = [20, 40, 65, 95, 140];
     let gearIdx = 0;
     for (let i = 0; i < thresholds.length; i += 1) {
       if (state.speedKmh <= thresholds[i]) {
