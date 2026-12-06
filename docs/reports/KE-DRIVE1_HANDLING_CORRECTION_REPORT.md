@@ -103,6 +103,8 @@ npm run test -> 48 passed / 1 failed / 1 skipped (236 passed / 1 failed / 1 skip
 
 The single failure is the pre-existing, unrelated `tests/integration/keBeta4SaveCloudSecurity.test.ts:302` (`expected 200 to be 409`, writer lock). It also fails at clean RC9 HEAD with the KE-DRIVE1 work stashed, so it is not caused by this change.
 
+Independent re-verification on the same machine observed a second, environmental failure: `tests/integration/keBeta2LongTermEconomy.test.ts` group A exceeded the global `360 s` test timeout during a full parallel run (`374 s`), then passed standalone in `225.7 s` with a larger timeout (`npx vitest run keBeta2LongTermEconomy -t "core & expansion" --testTimeout=900000`). It is a management-only suite that does not call the driving physics and is a hardware-load timeout, not a regression. No timeout was changed to hide it.
+
 ## 6. Browser QA and the KE-UI1 `HUD-C1` follow-up
 
 The browser gates use a root-base build (Playwright navigates `/play/`), so `dist/` is rebuilt with `VITE_BASE_PATH=/kombi-empire/` only for the deployable artefact.
@@ -113,6 +115,8 @@ The browser gates use a root-base build (Playwright navigates `/play/`), so `dis
 | `tests/browser/open_world_driving_qa.spec.ts` | `mobile-viewport-chrome` | PASS — mobile touch controls, management return |
 | `tests/browser/keLife1HudLayout.spec.ts` | `chromium` | FAIL at `:391` `touchCount >= 4` (stale, see below); all centre-intrusion/overflow/overlap/touch-size assertions pass |
 | `tests/browser/keLife1HudLayout.spec.ts` | `mobile-viewport-chrome` | FAIL at `:391` `touchCount >= 4` (same stale assertion) |
+
+After deployment, `tests/browser/ke_drive1_live_smoke.spec.ts` (new, env-gated on `KE_DRIVE1_LIVE_URL`) ran against the live public beta: the RC10 build launched Driving Mode with hydrated OSM sectors, and 8 s of full throttle from a standstill produced `35.8 km/h` at 6 s, `44.9 km/h` at 8 s and `55.1 m` travelled — smooth, monotonic acceleration with no overdrive explosion. The same live session cleared the mobile `390×844` road-centre box (`centreIntruders: []`) with no horizontal overflow and visible touch controls. Only HTTP/2 transport errors from the constrained operator link appeared in the console. Full record in `KE-DRIVE1_DEPLOYMENT_REPORT.md`.
 
 ### HUD-C1 correction
 
@@ -136,9 +140,9 @@ At RC7 `88e3d7f` the touch row held four `.drv-touch-btn` elements — steer lef
 | State | Status |
 | --- | --- |
 | Implemented | YES |
-| Tested | YES — typecheck, new suite, updated suites, full Vitest and the browser QA recorded below |
-| Verified | _to be recorded after independent technical QA and release audit_ |
+| Tested | YES — typecheck, new suite, updated suites, full Vitest, and desktop + mobile browser QA |
+| Verified | YES — independent read-only technical QA `PASS` (assertions re-baselined not weakened, simulation independence intact, no new failure) and independent release audit `RELEASE AUTHORIZED: YES` |
 | Human Validated | PO riding-feel sign-off **PENDING**; broader G10 unaided five-session validation remains **PENDING** |
-| Deployed | _to be recorded after authorized cutover and live verification_ |
+| Deployed | YES — `0.9.0-rc.10` cut over to `https://timire.co.zw/kombi-empire/` on 2026-12-06T11:15:23Z; see `KE-DRIVE1_DEPLOYMENT_REPORT.md` |
 
 This report does not claim that unaided human riding sessions occurred.
