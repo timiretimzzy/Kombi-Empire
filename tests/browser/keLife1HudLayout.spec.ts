@@ -300,9 +300,13 @@ async function readLayout(page: Page) {
         )
         .map((entry) => entry.key)
       : [];
-    const touchButtons = Array.from(
+    const touchPedals = Array.from(
       document.querySelectorAll<HTMLElement>('[data-testid="driving-touch-controls"] .drv-touch-btn')
     ).filter(isVisible);
+    const touchWheelHits = Array.from(
+      document.querySelectorAll<HTMLElement>('[data-testid="driving-touch-controls"] .drv-wheel-hit')
+    ).filter(isVisible);
+    const touchButtons = [...touchPedals, ...touchWheelHits];
     return {
       overflowPx: document.documentElement.scrollWidth - window.innerWidth,
       topHeight: Math.round(top.height),
@@ -338,6 +342,8 @@ async function readLayout(page: Page) {
       visibleAlert: isVisible(alertEl),
       onboardingVisible: isVisible(document.querySelector('[data-testid="drv-driving-onboarding"]')),
       touchCount: touchButtons.length,
+      touchPedalCount: touchPedals.length,
+      touchWheelHitCount: touchWheelHits.length,
       minTouchSize: touchButtons.reduce(
         (min, btn) => Math.min(min, btn.getBoundingClientRect().width, btn.getBoundingClientRect().height),
         Number.POSITIVE_INFINITY
@@ -388,7 +394,9 @@ function expectRoadFirstMobile(layout: Awaited<ReturnType<typeof readLayout>>): 
   expect(layout.duplicateVisibleTotalDistanceTextNodes).toEqual([]);
   expect(layout.enforcementFontPx).toBeGreaterThanOrEqual(12);
   expect(layout.visibleContextHint).toBe(false);
-  expect(layout.touchCount).toBeGreaterThanOrEqual(4);
+  expect(layout.touchPedalCount, 'two pedal controls (brake + gas)').toBe(2);
+  expect(layout.touchWheelHitCount, 'two steering-wheel hit zones (left + right)').toBe(2);
+  expect(layout.touchCount, 'four visible interactive touch targets').toBe(4);
   expect(layout.minTouchSize).toBeGreaterThanOrEqual(44);
 }
 

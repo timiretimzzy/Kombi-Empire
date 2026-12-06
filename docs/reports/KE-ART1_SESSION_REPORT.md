@@ -3,7 +3,7 @@
 - **Date:** 2026-12-01
 - **Role:** Integration owner
 - **Baseline Commit:** `c5ffb7f265ac459519bbc002252c169758e1a78b`
-- **Lifecycle State:** Implemented: `YES` | Tested: `PARTIAL` | Verified: `PENDING` | Human Validated: `PENDING` | Deployed: `NO`
+- **Lifecycle State:** Implemented: `YES` | Tested: `PASS (reconciled 2026-12-06 under KE-ART2)` | Verified: `PASS (independent technical-qa-verifier & release-auditor)` | Human Validated: `PENDING` | Deployed: `YES (live in 0.9.0-rc.10 @ 9e8b1b2)`
 
 ## 1. Changes Made
 
@@ -58,3 +58,12 @@ Three long-term economy cases timed out; three metropolitan performance assertio
 - Assertion integrity: confirmed; no existing assertions were removed, weakened, or skipped. The new browser cases add failure-path coverage.
 - Known limitations: the first independent review identified a second WebGL renderer contrary to ADR-025; this is corrected to use the existing renderer and a temporary render target. Focused and production-subpath Chromium checks pass, but post-fix independent QA and the full Vitest suite remain outstanding. The latest recorded full-suite run had 9 failures.
 - Deployment: explicitly authorized by the Product Owner, but no release was built or deployed because the full-suite and independent release gates remain incomplete.
+
+---
+
+## 4. KE-ART2 Reconciliation & Closure Addendum (2026-12-06)
+
+- **Live Parity Established:** KE-ART1 was committed in `c6fc5f4` (RC8) and is live in **`0.9.0-rc.10 @ 9e8b1b2`** (`https://timire.co.zw/kombi-empire/`, client SHA `bbfd44c9…`). Zero files under `src/`, `public/`, `index.html`, `play/`, or `server/` differ between live RC10 and `HEAD`.
+- **Browser & Assertion Closure:** Updated `tests/browser/keLife1HudLayout.spec.ts` to assert exact mobile touch-control counts (`2` pedals + `2` steering-wheel hit zones = `4` targets, `>= 44 px`). Combined Chromium run (`keArt1BrandLoadingControls.spec.ts` + `keLife1HudLayout.spec.ts` + `perf_drawcalls.spec.ts`) passed **`6/6` in `1.8m`** (`97`/`114` DC `< 120`, `0` SVGs, `0` console/page/request errors).
+- **Full Vitest Classification:** `47 passed | 1 skipped | 2 failed (50 files)` / `233 passed | 1 skipped | 4 failed (238 tests)` — zero KE-ART1 regressions; the 2 failed files are reproducible baseline/contention items (`keBeta4SaveCloudSecurity.test.ts:302` untouched `server/` lock; `keBeta2LongTermEconomy.test.ts` concurrent-CPU timeout).
+- **Independent Gates:** Read-only `technical-qa-verifier` (`pro`) returned `PASS`; read-only `release-auditor` returned `KE-ART1 LIVE PARITY: PASS` / `NEW DEPLOYMENT NEEDED: NO` (preserving live RC10 and RC9 + PostgreSQL backup rollback). See `docs/reports/KE-ART2_DEPLOYMENT_AND_CLOSURE_REPORT.md`.

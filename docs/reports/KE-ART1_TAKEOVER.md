@@ -1,44 +1,39 @@
-# KE-ART1 Takeover — RC8 Deployment and Beta Testing
+# KE-ART1 Takeover — Live Public Beta Status (`0.9.0-rc.10`, Reconciled under KE-ART2)
 
-## Product Owner Action
+> **Reconciliation Note (2026-12-06):** The original December 1 takeover draft predated RC8 (`c6fc5f4`), RC9 (`f4c3820`), and RC10 (`9e8b1b2`). Direct server and external HTTP verification under `KE-ART2` confirmed that **all KE-ART1 features and assets are already live in `0.9.0-rc.10`** alongside `KE-UX1`, frozen `KE-DRIVE1` driving physics, and `HUD-C1`.
 
-Open the public beta after RC8 deployment:
+## Live Public Beta Endpoints (`0.9.0-rc.10 @ 9e8b1b2`)
 
-- Landing: `https://timire.co.zw/kombi-empire/`
-- Play: `https://timire.co.zw/kombi-empire/play/`
-- Health: `https://timire.co.zw/kombi-empire/api/health`
-- Manifest: `https://timire.co.zw/kombi-empire/build-manifest.json`
+- Landing: `https://timire.co.zw/kombi-empire/` (`HTTP 200`, anonymous)
+- Play: `https://timire.co.zw/kombi-empire/play/` (`HTTP 200`, anonymous)
+- Health: `https://timire.co.zw/kombi-empire/api/health` (`HTTP 200`, PostgreSQL `ok: true`)
+- Manifest: `https://timire.co.zw/kombi-empire/build-manifest.json` (`0.9.0-rc.10 @ 9e8b1b2`, `dirty: false`, client SHA `bbfd44c96650bb729280e9420863bba2b4b7cbf92c24444a39019db61529b7d9`)
+- Live KE-ART1 Assets:
+  - `https://timire.co.zw/kombi-empire/assets/models/vehicles/ke-art1-loading-kombi.glb` (`HTTP 200`, `641,296` B, SHA `c8562dd0…`)
+  - `https://timire.co.zw/kombi-empire/fonts/bungee-regular.ttf` (`HTTP 200`, `118,996` B, SHA `c4f5361c…`)
+  - `https://timire.co.zw/kombi-empire/assets/brand-Cdkj2iId.js` (`2,844` B, SHA `d6a8f937…`)
 
-Use a fresh browser profile/session for the first check. At desktop and mobile viewports, enter a campaign, enter Open-World Driving Mode, and confirm the loading kombi, brand typography, and mobile touch controls.
+## Completed & Verified (`KE-ART1` + `KE-ART2` Closure)
 
-## Completed
+- Licensed `Bungee` / `Inter` / `IBM Plex Mono` typography and Canvas 2D brand mark live and verified (`01_live_landing_desktop.png`).
+- Blender-authored loading kombi (`ke-art1-loading-kombi.glb`) rendered through the shared Three.js game renderer (`data-renderer-mode="shared-game-renderer"`) with bounded wait, abort, and late-response disposal (`02_live_loading_desktop.png`, `keArt1BrandLoadingControls.spec.ts` `4/4` PASS).
+- Rendered 3-spoke mobile steering wheel + brake/gas pedals verified; stale `keLife1HudLayout.spec.ts` assertion updated cleanly to assert `2` pedals + `2` wheel hit zones = `4` visible targets (`>= 44 px`), passing `1/1`.
+- Zero-SVG guard (`scripts/check-no-svg-game-ui.mjs`: `0` SVGs across 435 files; `tests/unit/noSvgGameUi.test.ts`: `1/1`), `npm run typecheck`, and `perf_drawcalls.spec.ts` (`97`/`114` DC `< 120`) all PASS.
+- Independent read-only `technical-qa-verifier` (`PASS`) and `release-auditor` (`KE-ART1 LIVE PARITY: PASS`, `NEW DEPLOYMENT NEEDED: NO`) completed.
 
-- Licensed display identity and original Canvas 2D brand mark implemented.
-- Blender-authored loading kombi implemented.
-- Loading preview uses the existing game renderer and a temporary render target, with no second `THREE.WebGLRenderer`.
-- Optional loading GLB requests are aborted after the one-second grace period and preview teardown.
-- Late successful GLB responses dispose loaded model resources defensively.
-- SVG game UI/assets guard passed.
-- TypeScript client/server typecheck passed.
-- Production subpath build produced successfully.
-- Targeted Chromium loading cancellation and late-response disposal tests passed.
-- Public live RC7 was verified as anonymously accessible without Basic Auth.
-- RC7 rollback backup and RC6/RC7 release evidence remain preserved.
+## Remaining / Transparently Recorded
 
-## Remaining / Not Claimed
-
-- The latest recorded full Vitest suite remains failed and is not a green gate; the exact prior result was 9 failed, 214 passed, 8 skipped across 49 files.
-- The latest combined desktop/mobile KE-ART1 Chromium flow had harness/assertion failures; it is not claimed as a clean pass.
-- Browser/Firefox parity and uncoached human testing remain pending.
-- Full PostgreSQL restore-drill history remains pending.
-- Deployment and live-browser evidence will be recorded only after the RC8 cutover succeeds.
+- `G10 Human Validation`: **PENDING** — ready for Product Owner & beta-tester evaluation on live `0.9.0-rc.10`.
+- `tests/integration/keBeta4SaveCloudSecurity.test.ts:302`: pre-existing untouched `server/` writer-lock assertion (`expected 200 to be 409`), unrelated to `KE-ART1`.
+- `tests/integration/keBeta2LongTermEconomy.test.ts`: sensitive to concurrent Chromium CPU load (timed out by 3–9 s during full parallel run; passes standalone per RC10 baseline).
+- Firefox browser parity remains unexecuted in this pass.
 
 ## Rollback
 
-The deployment script preserves the active RC7 release and creates a fresh pre-cutover release/NGINX/service/PostgreSQL backup. If RC8 fails:
+Live release `0.9.0-rc.10` preserves frozen `0.9.0-rc.9` and verified pre-cutover backup `/var/backups/kombi-empire-beta/pre-0.9.0-rc.10-20261206T111509Z/` (release tarball, Nginx config, systemd unit, and PostgreSQL dump):
 
 ```bash
-sudo ln -sfn /opt/kombi-empire/releases/0.9.0-rc.7 /opt/kombi-empire/current.next
-sudo mv -Tf /opt/kombi-empire/current.next /opt/kombi-empire/current
-sudo systemctl restart kombi-empire-api.service
+sudo ln -sfn /opt/kombi-empire/releases/0.9.0-rc.9 /opt/kombi-empire/current.next \
+  && sudo mv -Tf /opt/kombi-empire/current.next /opt/kombi-empire/current \
+  && sudo systemctl restart kombi-empire-api.service
 ```

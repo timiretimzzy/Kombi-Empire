@@ -17,6 +17,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Deployed live verification:** `ke_drive1_live_smoke.spec.ts` ran against `https://timire.co.zw/kombi-empire/play/` after cutover — Driving Mode launched with hydrated OSM, 8 s of full throttle produced `35.8 km/h` at 6 s and `44.9 km/h` at 8 s over `55.1 m` (no overdrive explosion), and the mobile `390×844` `centreIntruders` array was empty. Details in `docs/reports/KE-DRIVE1_DEPLOYMENT_REPORT.md`.
 - **Deployment:** Promoted from `0.9.0-rc.9` to `0.9.0-rc.10` and cut over atomically to `https://timire.co.zw/kombi-empire/` at `2026-12-06T11:15:23Z`, after independent technical QA `PASS` and release-auditor `RELEASE AUTHORIZED: YES`. Backup `pre-0.9.0-rc.10-20261206T111509Z` (RC9 release tarball, Nginx config, systemd unit and a read-only `pg_dump`) is preserved and `0.9.0-rc.9` remains a frozen rollback release. See `docs/reports/KE-DRIVE1_DEPLOYMENT_REPORT.md`.
 
+- **KE-ART2 closure & live parity reconciliation (2026-12-06):** Direct Git and live server audit confirmed `KE-ART1` (`c6fc5f4`, RC8) is already live in `0.9.0-rc.10 @ 9e8b1b2` with byte-identical client assets (`ke-art1-loading-kombi.glb`, `bungee-regular.ttf`, `brand-Cdkj2iId.js`, `drv-wheel-control`, `0` SVGs) and zero runtime code diff since `9e8b1b2`. Updated the stale mobile touch-control assertion in `tests/browser/keLife1HudLayout.spec.ts` to assert `2` pedals + `2` steering-wheel hit zones = `4` targets (`>= 44 px`) without weakening it; Chromium QA passed `6/6` (`keArt1BrandLoadingControls` `4/4`, `keLife1HudLayout` `1/1`, `perf_drawcalls` `1/1`), `check-no-svg-game-ui.mjs` passed (`0/435`), independent read-only `technical-qa-verifier` returned `PASS`, and `release-auditor` confirmed `KE-ART1 LIVE PARITY: PASS` (`NEW DEPLOYMENT NEEDED: NO`, preserving live RC10 and RC9 rollback). Reconciled the four Dec 1 `KE-ART1` reports and recorded closure in `docs/reports/KE-ART2_DEPLOYMENT_AND_CLOSURE_REPORT.md`.
+
 ## [0.9.0-rc.9] — `KE-UX1`: Text Hell Elimination & Game-First UX Overhaul
 
 ### Added & Changed (2026-12-05)
@@ -50,22 +52,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
-## [Unreleased]
+## [0.9.0-rc.8] — `KE-ART1`: Licensed Identity, Loading Kombi & Rendered Mobile Controls (Release Candidate)
 
-### Added & Implemented
-- Added a licensed Bungee display role, original Canvas 2D Kombi Empire brand mark, and canvas-rendered PNG favicon while retaining readable Inter body text and tabular IBM Plex Mono telemetry.
-- Reworked the existing loading overlay to show actual asset/scene progress and the Blender-authored `ke-art1-loading-kombi.glb` in the existing Three.js renderer; the preview advances with progress, is disposed at completion, and transitions to a ready state.
-- Replaced the driving/management SVG icon family and metropolitan SVG map with non-SVG glyphs, Canvas 2D roads, and accessible HTML district controls; replaced mobile steering arrows and text pedals with a rendered wheel and distinct gas/brake pedals.
-- Added a repeatable zero-SVG source/entry/public asset guard and focused unit/browser assertions. Loading-vehicle preview failures no longer block game boot; the optional request has a bounded wait and late model resources are disposed.
-- No simulation, driving physics/input authority, persistence, backend, or dependency changes. Deployment is authorized but remains blocked on the failing/incomplete full-suite and independent release-verification gates; no release was built or deployed.
-
-## [0.9.0-rc.8] — `KE-ART1`: Licensed Identity and Loading Preview (Release Candidate)
-
-### Release State
-- RC8 packages the licensed Bungee/Inter/IBM Plex Mono identity, original Canvas 2D Kombi Empire brand, Blender-authored loading kombi, and shared-renderer loading preview.
-- The optional GLB request is bounded and aborted through a dedicated Three.js loading manager on timeout or preview teardown; late GLB completion disposes the model defensively.
-- Production asset references must use `/kombi-empire/`; deploy artifacts must be built with `VITE_BASE_PATH=/kombi-empire/`.
-- Deployment authorization is explicit. This release preserves RC7 for rollback and makes no Nginx, database, backend, Save V12, or sibling-site changes.
+### Added & Deployed (`c6fc5f4`, verified live in `0.9.0-rc.10` under `KE-ART2`)
+- Added licensed `Bungee` display typography, original Canvas 2D Kombi Empire brand mark, and canvas-rendered PNG favicon while retaining readable `Inter` body text and tabular `IBM Plex Mono` telemetry.
+- Reworked the loading overlay to show actual asset/scene progress and the Blender-authored `ke-art1-loading-kombi.glb` in the existing Three.js renderer (`shared-game-renderer`); the optional GLB request uses a dedicated loading manager with bounded wait, abort on timeout/teardown, and defensive late-response disposal.
+- Replaced driving/management SVG icon markup and metropolitan SVG map with non-SVG glyphs, Canvas 2D roads, and accessible HTML district controls; replaced mobile steering arrows and text pedals with a rendered 3-spoke steering wheel and distinct brake/gas pedals.
+- Added repeatable zero-SVG source/entry/public asset guard (`scripts/check-no-svg-game-ui.mjs`, `tests/unit/noSvgGameUi.test.ts`) and browser regression coverage (`tests/browser/keArt1BrandLoadingControls.spec.ts`).
+- Production asset references use `/kombi-empire/`; no simulation, driving physics/input authority, persistence, backend, Nginx, database, or sibling-site changes. Reconciled and closed in `docs/reports/KE-ART2_DEPLOYMENT_AND_CLOSURE_REPORT.md`.
 
 ---
 
