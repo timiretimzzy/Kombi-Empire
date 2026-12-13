@@ -15,11 +15,13 @@ import type { MetropolitanDistrictId } from './metropolitanHarare';
  * Pure TypeScript domain module — ZERO Three.js / DOM / Canvas / Node-fs imports.
  */
 
-export const HARARE_ORIGIN_LAT = -17.8292;
-export const HARARE_ORIGIN_LON = 31.0522;
+export const HARARE_ORIGIN_LAT = -17.830478;
+export const HARARE_ORIGIN_LON = 31.046118;
+export const HARARE_ORIGIN_NAME = 'Rezende Bus Stop (Harare CBD)';
+export const HARARE_ORIGIN_OSM_WAY_ID = 1454780701;
 /** True 1:1 real-world meters per degree latitude */
 export const METERS_PER_DEG_LAT = 111132.0;
-/** True 1:1 real-world meters per degree longitude at Harare latitude (-17.8292°) */
+/** True 1:1 real-world meters per degree longitude at Rezende Bus Stop (-17.830478°) */
 export const METERS_PER_DEG_LON = Number(
   (111320.0 * Math.cos((HARARE_ORIGIN_LAT * Math.PI) / 180)).toFixed(2)
 );
@@ -28,6 +30,12 @@ export function gpsToHarareMeters(lat: number, lon: number): { x: number; z: num
   const x = Number(((lon - HARARE_ORIGIN_LON) * METERS_PER_DEG_LON).toFixed(1));
   const z = Number(((HARARE_ORIGIN_LAT - lat) * METERS_PER_DEG_LAT).toFixed(1));
   return { x, z };
+}
+
+export function harareMetersToGps(x: number, z: number): { lat: number; lon: number } {
+  const lat = Number((HARARE_ORIGIN_LAT - z / METERS_PER_DEG_LAT).toFixed(6));
+  const lon = Number((HARARE_ORIGIN_LON + x / METERS_PER_DEG_LON).toFixed(6));
+  return { lat, lon };
 }
 
 export type OpenRoadClass =
@@ -53,6 +61,12 @@ export interface OpenWorldNode {
 
 export interface OpenWorldRoadSegment {
   id: string;
+  /** Source OpenStreetMap way identifier for geospatial traceability */
+  osmWayId?: number;
+  /** Optional OSM highway route reference (e.g. A1, A3, A4, A5) */
+  ref?: string;
+  /** Explicit OSM lanes count when tagged */
+  lanes?: number;
   name: string;
   fromNodeId: string;
   toNodeId: string;
@@ -72,6 +86,12 @@ export interface OpenWorldRoadSegment {
   oneway: boolean;
   /** True if OSM junction=roundabout */
   isRoundabout: boolean;
+  /** True if OSM bridge=yes / viaduct */
+  isBridge?: boolean;
+  /** True if OSM tunnel=yes */
+  isTunnel?: boolean;
+  /** OSM vertical layer (-5..+5, 0 = ground level) */
+  layer?: number;
   /** Computed length in meters */
   lengthMeters: number;
   /** Polyline points from start to end in 1:1 meters */
@@ -147,6 +167,11 @@ export interface RawOsmCompactSegment {
   id: string;
   w: number;
   n: string;
+  rf?: string;
+  ln?: number;
+  br?: 0 | 1;
+  tn?: 0 | 1;
+  ly?: number;
   hw: string;
   d: MetropolitanDistrictId;
   f: string;
@@ -161,10 +186,27 @@ export interface RawOsmCompactSegment {
   pts: [number, number][];
 }
 
+export interface RawOsmTurnRestriction {
+  osmId: number;
+  f: string;
+  v: string;
+  t: string;
+  r: string;
+}
+
+export interface OsmBuildingAnchor {
+  x: number;
+  z: number;
+  widthM: number;
+  depthM: number;
+  rotRad: number;
+}
+
 export interface RawOsmSectorFile {
   sx: number;
   sz: number;
   segments: RawOsmCompactSegment[];
+  blds?: [number, number, number, number, number][];
 }
 
 export interface RawOsmManifest {
@@ -178,6 +220,8 @@ export interface RawOsmManifest {
   };
   projection: {
     scale: string;
+    originName?: string;
+    originOsmWayId?: number;
     originLat: number;
     originLon: number;
     metersPerDegLat: number;
@@ -192,6 +236,11 @@ export interface RawOsmManifest {
     arterialJunctions: number;
     onewaySegments: number;
     roundaboutSegments: number;
+    bridgeSegments?: number;
+    tunnelSegments?: number;
+    turnRestrictionCount?: number;
+    osmCrossingCount?: number;
+    osmSignalCount?: number;
     totalRoadKm: number;
     connectedComponentsFound: number;
     mainComponentCoveragePct: number;
@@ -209,11 +258,18 @@ export interface RawOsmManifest {
       districtId: MetropolitanDistrictId;
       name: string;
       reachable: boolean;
+      returnReachable?: boolean;
       distanceKm: number;
+      returnDistanceKm?: number;
       segmentCount: number;
+      returnSegmentCount?: number;
+      roadNames?: string[];
     }
   >;
-  sectors: { key: string; sx: number; sz: number; file: string; count: number }[];
+  turnRestrictions?: RawOsmTurnRestriction[];
+  osmCrossings?: [number, number, number][];
+  osmSignals?: [number, number, number][];
+  sectors: { key: string; sx: number; sz: number; file: string; count: number; bldCount?: number }[];
   arterialJunctions: {
     id: string;
     x: number;
@@ -242,6 +298,9 @@ export interface HarareOpenWorldNetwork {
   adjacency: Map<string, { segmentId: string; toNodeId: string; reverse: boolean }[]>;
   pois: HarareWorldPoi[];
   potholes: HararePotholeHazard[];
+  turnRestrictions: RawOsmTurnRestriction[];
+  osmCrossings: { x: number; z: number; osmId: number }[];
+  osmSignals: { x: number; z: number; osmId: number }[];
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
 }
 
@@ -253,6 +312,9 @@ const SPATIAL_CELL_SIZE = 250; // 250 m spatial hash bucket
 const segmentGrid = new Map<string, OpenWorldRoadSegment[]>();
 const potholeGrid = new Map<string, HararePotholeHazard[]>();
 const nodeGrid = new Map<string, OpenWorldNode[]>();
+const buildingGrid = new Map<string, OsmBuildingAnchor[]>();
+const noTurnRestrictionSet = new Set<string>();
+const onlyTurnRestrictionMap = new Map<string, Set<string>>();
 
 function cellKey(cx: number, cz: number): string {
   return `${cx}_${cz}`;
@@ -358,6 +420,9 @@ function convertRawOsmSegment(raw: RawOsmCompactSegment): OpenWorldRoadSegment {
   });
   return {
     id: raw.id,
+    osmWayId: raw.w,
+    ref: raw.rf,
+    lanes: raw.ln,
     name: humanizeRoadName(raw),
     fromNodeId: raw.f,
     toNodeId: raw.t,
@@ -370,6 +435,9 @@ function convertRawOsmSegment(raw: RawOsmCompactSegment): OpenWorldRoadSegment {
     surfaceType: raw.sf || 'asphalt',
     oneway: raw.ow === 1,
     isRoundabout: raw.rb === 1,
+    isBridge: raw.br === 1,
+    isTunnel: raw.tn === 1,
+    layer: raw.ly ?? (raw.br === 1 ? 1 : raw.tn === 1 ? -1 : 0),
     lengthMeters: raw.len,
     points,
     minX,
@@ -480,22 +548,24 @@ interface DistrictPoiBlueprint {
 }
 
 const DISTRICT_HUB_BLUEPRINTS: readonly DistrictPoiBlueprint[] = [
-  { districtId: 'cbd', routeId: 'mbare-cbd', stopName: 'Harare Central Rank (CBD)', lat: -17.8292, lon: 31.0522, kind: 'rank_bay' },
-  { districtId: 'mbare', routeId: 'mbare-cbd', stopName: 'Mbare Musika Terminus', lat: -17.8585, lon: 31.0415, kind: 'bus_stop' },
+  { districtId: 'cbd', routeId: 'mbare-cbd', stopName: 'Rezende Bus Stop (Harare CBD)', lat: -17.830478, lon: 31.046118, kind: 'rank_bay' },
+  { districtId: 'mbare', routeId: 'mbare-cbd', stopName: 'Mbare Musika Terminus', lat: -17.8615, lon: 31.0365, kind: 'bus_stop' },
   { districtId: 'southerton', routeId: 'southerton-cbd', stopName: 'Southerton Industrial Stop', lat: -17.8685, lon: 31.0155, kind: 'bus_stop' },
-  { districtId: 'highfield', routeId: 'highfield-cbd', stopName: 'Highfield Machipisa Rank', lat: -17.8895, lon: 30.9965, kind: 'bus_stop' },
-  { districtId: 'glen_view', routeId: 'glen-view-cbd', stopName: 'Glen View Area 8 Terminus', lat: -17.9055, lon: 30.9540, kind: 'bus_stop' },
-  { districtId: 'budiriro', routeId: 'budiriro-cbd', stopName: 'Budiriro 5 Terminus', lat: -17.9010, lon: 30.9165, kind: 'bus_stop' },
-  { districtId: 'warren_park', routeId: 'warren-park-cbd', stopName: 'Warren Park D Stop', lat: -17.8355, lon: 30.9850, kind: 'bus_stop' },
-  { districtId: 'kuwadzana', routeId: 'kuwadzana-cbd', stopName: 'Kuwadzana Terminus', lat: -17.8325, lon: 30.9355, kind: 'bus_stop' },
-  { districtId: 'dzivarasekwa', routeId: 'dzivarasekwa-cbd', stopName: 'Dzivarasekwa Terminus', lat: -17.8015, lon: 30.9395, kind: 'bus_stop' },
-  { districtId: 'westgate', routeId: 'westgate-cbd', stopName: 'Westgate Mall Stop', lat: -17.7745, lon: 30.9685, kind: 'bus_stop' },
-  { districtId: 'avondale', routeId: 'avondale-cbd', stopName: 'Avondale Plaza Stop', lat: -17.7985, lon: 31.0385, kind: 'bus_stop' },
-  { districtId: 'mount_pleasant', routeId: 'mount-pleasant-cbd', stopName: 'Mount Pleasant / UZ Campus', lat: -17.7785, lon: 31.0540, kind: 'bus_stop' },
-  { districtId: 'borrowdale', routeId: 'borrowdale-cbd', stopName: "Borrowdale Sam Levy's Stop", lat: -17.7565, lon: 31.1045, kind: 'bus_stop' },
-  { districtId: 'mabvuku', routeId: 'mabvuku-cbd', stopName: 'Mabvuku Terminus', lat: -17.8350, lon: 31.1745, kind: 'bus_stop' },
-  { districtId: 'tafara', routeId: 'tafara-cbd', stopName: 'Tafara Outer Terminus', lat: -17.8260, lon: 31.2015, kind: 'bus_stop' },
-  { districtId: 'chitungwiza', routeId: 'chitungwiza-cbd', stopName: 'Chitungwiza Makoni Rank', lat: -17.9920, lon: 31.0785, kind: 'bus_stop' },
+  { districtId: 'highfield', routeId: 'highfield-cbd', stopName: 'Highfield Machipisa Rank', lat: -17.891324, lon: 30.986053, kind: 'bus_stop' },
+  { districtId: 'glen_view', routeId: 'glen-view-cbd', stopName: 'Glen View Area 8 Terminus', lat: -17.909441, lon: 30.943362, kind: 'bus_stop' },
+  { districtId: 'budiriro', routeId: 'budiriro-cbd', stopName: 'Budiriro 5 Terminus', lat: -17.897113, lon: 30.934797, kind: 'bus_stop' },
+  { districtId: 'mufakose', routeId: 'mufakose-cbd', stopName: 'Mufakose Terminus', lat: -17.867582, lon: 30.925073, kind: 'bus_stop' },
+  { districtId: 'warren_park', routeId: 'warren-park-cbd', stopName: 'Warren Park D Stop', lat: -17.833268, lon: 30.962171, kind: 'bus_stop' },
+  { districtId: 'kuwadzana', routeId: 'kuwadzana-cbd', stopName: 'Kuwadzana Terminus', lat: -17.828092, lon: 30.918809, kind: 'bus_stop' },
+  { districtId: 'dzivarasekwa', routeId: 'dzivarasekwa-cbd', stopName: 'Dzivarasekwa Terminus', lat: -17.808909, lon: 30.930164, kind: 'bus_stop' },
+  { districtId: 'westgate', routeId: 'westgate-cbd', stopName: 'Westgate Mall Stop', lat: -17.765377, lon: 30.973891, kind: 'bus_stop' },
+  { districtId: 'avondale', routeId: 'avondale-cbd', stopName: 'Avondale Plaza Stop', lat: -17.793151, lon: 31.036058, kind: 'bus_stop' },
+  { districtId: 'mount_pleasant', routeId: 'mount-pleasant-cbd', stopName: 'Mount Pleasant / UZ Campus', lat: -17.773289, lon: 31.052805, kind: 'bus_stop' },
+  { districtId: 'vainona', routeId: 'vainona-cbd', stopName: 'Vainona Shops Stop', lat: -17.755365, lon: 31.077795, kind: 'bus_stop' },
+  { districtId: 'borrowdale', routeId: 'borrowdale-express', stopName: "Borrowdale Sam Levy's Stop", lat: -17.757299, lon: 31.108096, kind: 'bus_stop' },
+  { districtId: 'mabvuku', routeId: 'mabvuku-cbd', stopName: 'Mabvuku Terminus', lat: -17.834666, lon: 31.187722, kind: 'bus_stop' },
+  { districtId: 'tafara', routeId: 'tafara-cbd', stopName: 'Tafara Outer Terminus', lat: -17.841052, lon: 31.203968, kind: 'bus_stop' },
+  { districtId: 'chitungwiza', routeId: 'chitungwiza-cbd', stopName: 'Chitungwiza Makoni Rank', lat: -18.014346, lon: 31.072674, kind: 'bus_stop' },
 ];
 
 function buildBootstrapNetwork(): HarareOpenWorldNetwork {
@@ -519,11 +589,14 @@ function buildBootstrapNetwork(): HarareOpenWorldNetwork {
     adjacency: new Map(),
     pois: [],
     potholes: [],
+    turnRestrictions: [],
+    osmCrossings: [],
+    osmSignals: [],
     bounds: { minX: -17000, maxX: 20000, minZ: -13000, maxZ: 24500 },
   };
 
   // Minimal 1:1 GPS radial fallback graph (replaced immediately on browser/test OSM hydration!)
-  const cbdPos = gpsToHarareMeters(-17.8292, 31.0522);
+  const cbdPos = gpsToHarareMeters(HARARE_ORIGIN_LAT, HARARE_ORIGIN_LON);
   for (let i = 1; i < DISTRICT_HUB_BLUEPRINTS.length; i += 1) {
     const bp = DISTRICT_HUB_BLUEPRINTS[i];
     const destPos = gpsToHarareMeters(bp.lat, bp.lon);
@@ -699,11 +772,38 @@ export function hydrateHarareOsmManifest(manifest: RawOsmManifest): void {
   segmentGrid.clear();
   potholeGrid.clear();
   nodeGrid.clear();
+  buildingGrid.clear();
+  noTurnRestrictionSet.clear();
+  onlyTurnRestrictionMap.clear();
 
   HARARE_OPEN_WORLD.osmHydrated = true;
   HARARE_OPEN_WORLD.osmSource = manifest.source;
   HARARE_OPEN_WORLD.osmStats = manifest.stats;
   HARARE_OPEN_WORLD.realRouteDistances = manifest.realRouteDistances ?? {};
+  HARARE_OPEN_WORLD.turnRestrictions = manifest.turnRestrictions ?? [];
+  HARARE_OPEN_WORLD.osmCrossings = (manifest.osmCrossings ?? []).map(([x, z, osmId]) => ({
+    x,
+    z,
+    osmId,
+  }));
+  HARARE_OPEN_WORLD.osmSignals = (manifest.osmSignals ?? []).map(([x, z, osmId]) => ({
+    x,
+    z,
+    osmId,
+  }));
+  for (const tr of HARARE_OPEN_WORLD.turnRestrictions) {
+    if (tr.r.startsWith('no_')) {
+      noTurnRestrictionSet.add(`${tr.f}|${tr.v}|${tr.t}`);
+    } else if (tr.r.startsWith('only_')) {
+      const k = `${tr.f}|${tr.v}`;
+      let allowed = onlyTurnRestrictionMap.get(k);
+      if (!allowed) {
+        allowed = new Set();
+        onlyTurnRestrictionMap.set(k, allowed);
+      }
+      allowed.add(tr.t);
+    }
+  }
   HARARE_OPEN_WORLD.sectorSizeMeters = manifest.projection.sectorSizeMeters || 2000;
   HARARE_OPEN_WORLD.availableSectors.clear();
   for (const s of manifest.sectors) {
@@ -780,10 +880,64 @@ export function ingestHarareOsmSector(sector: RawOsmSectorFile): number {
       added += 1;
     }
   }
+  if (sector.blds && sector.blds.length > 0) {
+    for (const [x, z, widthM, depthM, rotRad] of sector.blds) {
+      const cx = Math.floor(x / SPATIAL_CELL_SIZE);
+      const cz = Math.floor(z / SPATIAL_CELL_SIZE);
+      const cellKey = `${cx},${cz}`;
+      let list = buildingGrid.get(cellKey);
+      if (!list) {
+        list = [];
+        buildingGrid.set(cellKey, list);
+      }
+      list.push({ x, z, widthM, depthM, rotRad });
+    }
+  }
   if (added > 0) {
     HARARE_OPEN_WORLD.dataVersion += 1;
   }
   return added;
+}
+
+export function getHarareBuildingFootprintsInRect(
+  minX: number,
+  maxX: number,
+  minZ: number,
+  maxZ: number
+): OsmBuildingAnchor[] {
+  const out: OsmBuildingAnchor[] = [];
+  const x0 = Math.floor(minX / SPATIAL_CELL_SIZE);
+  const x1 = Math.floor(maxX / SPATIAL_CELL_SIZE);
+  const z0 = Math.floor(minZ / SPATIAL_CELL_SIZE);
+  const z1 = Math.floor(maxZ / SPATIAL_CELL_SIZE);
+  for (let cx = x0; cx <= x1; cx += 1) {
+    for (let cz = z0; cz <= z1; cz += 1) {
+      const list = buildingGrid.get(`${cx},${cz}`);
+      if (!list) continue;
+      for (const b of list) {
+        if (b.x >= minX && b.x <= maxX && b.z >= minZ && b.z <= maxZ) {
+          out.push(b);
+        }
+      }
+    }
+  }
+  return out;
+}
+
+export function isHarareTurnAllowed(
+  fromSegmentId: string | null,
+  viaNodeId: string,
+  toSegmentId: string
+): boolean {
+  if (!fromSegmentId) return true;
+  if (noTurnRestrictionSet.has(`${fromSegmentId}|${viaNodeId}|${toSegmentId}`)) {
+    return false;
+  }
+  const onlyAllowed = onlyTurnRestrictionMap.get(`${fromSegmentId}|${viaNodeId}`);
+  if (onlyAllowed && onlyAllowed.size > 0 && !onlyAllowed.has(toSegmentId)) {
+    return false;
+  }
+  return true;
 }
 
 /**
@@ -1088,7 +1242,8 @@ function sampleSpawnArterialSurface(x: number, z: number): RoadSurfaceSample {
       s.roadClass === 'cbd_avenue' ||
       s.roadClass === 'suburban'
   );
-  const pool = arterials.length > 0 ? arterials : local;
+  const wideArterials = arterials.filter((s) => s.lengthMeters >= 90 && s.widthMeters >= 12.0);
+  const pool = wideArterials.length > 0 ? wideArterials : arterials.length > 0 ? arterials : local;
   if (pool.length === 0) return sampleHarareRoadSurface(x, z, false);
 
   let bestDistSq = Infinity;
@@ -1241,12 +1396,15 @@ export function computeHarareNavRoute(
     if (curCost > (dist.get(u) ?? Infinity)) continue;
     if (u === endId) break;
 
+    const prevSegId = prev.get(u)?.segId ?? (u === startId ? startSample.segment.id : null);
     const edges = HARARE_OPEN_WORLD.adjacency.get(u);
     if (!edges) continue;
     for (const e of edges) {
+      if (!isHarareTurnAllowed(prevSegId, u, e.segmentId)) continue;
       const seg = HARARE_OPEN_WORLD.segmentsById.get(e.segmentId);
       if (!seg) continue;
       // Weight favors higher speed limit roads (arterials/highways over narrow residential alleys)
+      // while `meters` strictly tracks unmodified physical road distance.
       const weight = seg.lengthMeters / Math.max(0.42, seg.speedLimitKmh / 60);
       const nextCost = curCost + weight;
       if (nextCost < (dist.get(e.toNodeId) ?? Infinity)) {

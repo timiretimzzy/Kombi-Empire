@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { clone as cloneSkinnedScene } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { RankNpcAgent } from '../../../driving/rankNpcSimulation';
 import type { LoadedAssetBundle } from '../loaders/assetLoader';
+import { sampleHarareElevationMeters } from '../../../world/harareElevation';
 
 /**
  * KE-LIFE1 Lane F — instanced presentation for rank street-life NPCs.
@@ -247,7 +248,7 @@ export class KeLife1NpcScene {
       const index = counts.get(pool) ?? 0;
       if (index >= this.capacity) continue;
 
-      this.dummy.position.set(agent.x, 0, agent.z);
+      this.dummy.position.set(agent.x, sampleHarareElevationMeters(agent.x, agent.z), agent.z);
       this.dummy.rotation.set(0, agent.headingRad, 0);
       this.dummy.scale.setScalar(this.scale);
       this.dummy.updateMatrix();

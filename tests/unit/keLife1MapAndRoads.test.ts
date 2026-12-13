@@ -138,7 +138,7 @@ describe('KE-LIFE1 Lane D — additive OSM geography infrastructure & speed-limi
   it('covers all 16 Greater Harare districts with additive map and speed-limit records', () => {
     rehydrateInfrastructure();
     const coverage = getHarareInfrastructureDistrictCoverage();
-    expect(coverage).toHaveLength(16);
+    expect(coverage).toHaveLength(GREATER_HARARE_DISTRICTS.length);
     for (const d of GREATER_HARARE_DISTRICTS) {
       expect(coverage).toContain(d.id);
       expect(getCrossingsByDistrict(d.id).length).toBeGreaterThan(0);

@@ -26,11 +26,14 @@ const PBF_PATH =
 const OUT_DIR = path.resolve(process.cwd(), 'public', 'data', 'harare-roads');
 const SECTORS_DIR = path.join(OUT_DIR, 'sectors');
 
-// Real 1:1 Metric Equirectangular Projection centered on Harare CBD (-17.8292, 31.0522)
-const ORIGIN_LAT = -17.8292;
-const ORIGIN_LON = 31.0522;
+// Real 1:1 Metric Equirectangular Projection centered on Rezende Bus Stop, Harare CBD
+// Verified OSM Way 1454780701 (ref="Ruzende Bus Terminus", bus=yes, public_transport=platform)
+const ORIGIN_LAT = -17.830478;
+const ORIGIN_LON = 31.046118;
+const ORIGIN_NAME = 'Rezende Bus Stop (Harare CBD)';
+const ORIGIN_OSM_WAY_ID = 1454780701;
 const METERS_PER_DEG_LAT = 111132.0;
-const METERS_PER_DEG_LON = 111320.0 * Math.cos((ORIGIN_LAT * Math.PI) / 180); // ~105,976 m/deg
+const METERS_PER_DEG_LON = 111320.0 * Math.cos((ORIGIN_LAT * Math.PI) / 180); // ~105,972.89 m/deg
 
 // Greater Harare Metropolitan Bounding Box covering ALL 16 districts + Chitungwiza
 const BBOX = {
@@ -72,24 +75,26 @@ const ARTERIAL_HIGHWAYS = new Set([
   'tertiary_link',
 ]);
 
-// Real GPS anchors of all 16 Greater Harare districts
+// Real GPS anchors of all 18 Greater Harare districts (verified OSM place/rank nodes)
 const DISTRICT_ANCHORS = [
-  { id: 'cbd', name: 'Harare CBD', lat: -17.8292, lon: 31.0522, radiusM: 1850 },
-  { id: 'mbare', name: 'Mbare Musika', lat: -17.8585, lon: 31.0415, radiusM: 2200 },
+  { id: 'cbd', name: 'Rezende Bus Stop (Harare CBD)', lat: -17.830478, lon: 31.046118, radiusM: 1850, osmId: 1454780701 },
+  { id: 'mbare', name: 'Mbare Musika', lat: -17.8615, lon: 31.0365, radiusM: 2200, osmId: 4088752019 },
   { id: 'southerton', name: 'Southerton Industrial', lat: -17.8685, lon: 31.0155, radiusM: 2400 },
-  { id: 'highfield', name: 'Highfield (Machipisa)', lat: -17.8895, lon: 30.9965, radiusM: 2600 },
-  { id: 'glen_view', name: 'Glen View', lat: -17.9055, lon: 30.9540, radiusM: 3200 },
-  { id: 'budiriro', name: 'Budiriro', lat: -17.9010, lon: 30.9165, radiusM: 3400 },
-  { id: 'warren_park', name: 'Warren Park', lat: -17.8355, lon: 30.9850, radiusM: 2800 },
-  { id: 'kuwadzana', name: 'Kuwadzana', lat: -17.8325, lon: 30.9355, radiusM: 3600 },
-  { id: 'dzivarasekwa', name: 'Dzivarasekwa', lat: -17.8015, lon: 30.9395, radiusM: 3400 },
-  { id: 'westgate', name: 'Westgate', lat: -17.7745, lon: 30.9685, radiusM: 3600 },
-  { id: 'avondale', name: 'Avondale', lat: -17.7985, lon: 31.0385, radiusM: 2400 },
-  { id: 'mount_pleasant', name: 'Mount Pleasant (UZ)', lat: -17.7785, lon: 31.0540, radiusM: 3000 },
-  { id: 'borrowdale', name: 'Borrowdale Village', lat: -17.7565, lon: 31.1045, radiusM: 4800 },
-  { id: 'mabvuku', name: 'Mabvuku', lat: -17.8350, lon: 31.1745, radiusM: 3600 },
-  { id: 'tafara', name: 'Tafara', lat: -17.8260, lon: 31.2015, radiusM: 3200 },
-  { id: 'chitungwiza', name: 'Chitungwiza', lat: -17.9920, lon: 31.0785, radiusM: 6500 },
+  { id: 'highfield', name: 'Highfield (Machipisa)', lat: -17.891324, lon: 30.986053, radiusM: 2600, osmId: 4103119043 },
+  { id: 'glen_view', name: 'Glen View', lat: -17.909441, lon: 30.943362, radiusM: 3200, osmId: 4139215539 },
+  { id: 'budiriro', name: 'Budiriro', lat: -17.897113, lon: 30.934797, radiusM: 3200, osmId: 4086921503 },
+  { id: 'mufakose', name: 'Mufakose', lat: -17.867582, lon: 30.925073, radiusM: 2800, osmId: 5518738478 },
+  { id: 'warren_park', name: 'Warren Park', lat: -17.833268, lon: 30.962171, radiusM: 2800, osmId: 7467867776 },
+  { id: 'kuwadzana', name: 'Kuwadzana', lat: -17.828092, lon: 30.918809, radiusM: 3400, osmId: 4730854389 },
+  { id: 'dzivarasekwa', name: 'Dzivarasekwa', lat: -17.808909, lon: 30.930164, radiusM: 3200, osmId: 2794686088 },
+  { id: 'westgate', name: 'Westgate', lat: -17.765377, lon: 30.973891, radiusM: 3400, osmId: 4085533503 },
+  { id: 'avondale', name: 'Avondale', lat: -17.793151, lon: 31.036058, radiusM: 2400, osmId: 1969421360 },
+  { id: 'mount_pleasant', name: 'Mount Pleasant (UZ)', lat: -17.773289, lon: 31.052805, radiusM: 2800, osmId: 4083283144 },
+  { id: 'vainona', name: 'Vainona', lat: -17.755365, lon: 31.077795, radiusM: 2500, osmId: 4081210816 },
+  { id: 'borrowdale', name: 'Borrowdale Village', lat: -17.757299, lon: 31.108096, radiusM: 4200, osmId: 4017146230 },
+  { id: 'mabvuku', name: 'Mabvuku', lat: -17.834666, lon: 31.187722, radiusM: 3400, osmId: 4559199001 },
+  { id: 'tafara', name: 'Tafara', lat: -17.841052, lon: 31.203968, radiusM: 3200, osmId: 4559199055 },
+  { id: 'chitungwiza', name: 'Chitungwiza', lat: -18.014346, lon: 31.072674, radiusM: 6500, osmId: 3049269847 },
 ].map((d) => ({
   ...d,
   x: Number(((d.lon - ORIGIN_LON) * METERS_PER_DEG_LON).toFixed(1)),
@@ -244,8 +249,12 @@ async function main() {
   const nodeCoords = new Map(); // osmNodeId -> [x, z]
   let totalNodesScanned = 0;
 
-  // Also collect relevant ways during Pass 1 since PBF files store nodes before ways!
+  // Also collect relevant ways, crossings, signals, turn restrictions & compact building anchors in Pass 1!
   const rawWays = [];
+  const rawRestrictions = [];
+  const osmCrossings = [];
+  const osmSignals = [];
+  const sectorBuildings = new Map(); // sectorKey -> [[x, z, w, d, rotRad], ...]
   const nodeRefCount = new Map();
 
   await runPass((items) => {
@@ -258,11 +267,31 @@ async function main() {
           item.lon >= BBOX.minLon &&
           item.lon <= BBOX.maxLon
         ) {
-          nodeCoords.set(item.id, gpsToMeters(item.lat, item.lon));
+          const pt = gpsToMeters(item.lat, item.lon);
+          nodeCoords.set(item.id, pt);
+          const t = item.tags;
+          if (t) {
+            if (t.highway === 'crossing') {
+              osmCrossings.push([pt[0], pt[1], item.id]);
+            } else if (t.highway === 'traffic_signals') {
+              osmSignals.push([pt[0], pt[1], item.id]);
+            }
+          }
         }
       } else if (item.type === 'way' && item.tags && item.tags.highway) {
         const hw = item.tags.highway;
         if (!ALLOWED_HIGHWAYS.has(hw)) continue;
+        // Respect access / motor_vehicle prohibitions (allow public transport PSV/bus exceptions)
+        const allowPsv = item.tags.bus === 'yes' || item.tags.psv === 'yes';
+        if (
+          !allowPsv &&
+          (item.tags.access === 'no' ||
+            item.tags.access === 'private' ||
+            item.tags.motor_vehicle === 'no' ||
+            item.tags.motor_vehicle === 'private')
+        ) {
+          continue;
+        }
         // Skip private driveways & parking aisles to keep residential & street graph crisp
         if (
           hw === 'service' &&
@@ -291,6 +320,55 @@ async function main() {
           if (nodeCoords.has(r)) {
             nodeRefCount.set(r, (nodeRefCount.get(r) || 0) + 1);
           }
+        }
+      } else if (item.type === 'way' && item.tags && item.tags.building && item.refs && item.refs.length >= 4) {
+        // Compact OSM building footprint anchor for guiding stylized Kombi Empire Blender building placement
+        const p0 = nodeCoords.get(item.refs[0]);
+        if (!p0) continue;
+        const sx = Math.floor(p0[0] / SECTOR_SIZE);
+        const sz = Math.floor(p0[1] / SECTOR_SIZE);
+        const key = `${sx}_${sz}`;
+        let list = sectorBuildings.get(key);
+        if (list && list.length >= 160) continue;
+        let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+        let p1 = null;
+        let valid = 0;
+        for (let k = 0; k < item.refs.length - 1; k += 1) {
+          const c = nodeCoords.get(item.refs[k]);
+          if (!c) continue;
+          if (!p1 && k > 0) p1 = c;
+          if (c[0] < minX) minX = c[0];
+          if (c[0] > maxX) maxX = c[0];
+          if (c[1] < minZ) minZ = c[1];
+          if (c[1] > maxZ) maxZ = c[1];
+          valid += 1;
+        }
+        if (valid < 3 || !p1) continue;
+        const w = maxX - minX;
+        const d = maxZ - minZ;
+        if (w < 6 || d < 6 || w > 68 || d > 68) continue;
+        const cx = Number(((minX + maxX) * 0.5).toFixed(1));
+        const cz = Number(((minZ + maxZ) * 0.5).toFixed(1));
+        const rot = Number(Math.atan2(p1[0] - p0[0], p1[1] - p0[1]).toFixed(2));
+        if (!list) {
+          list = [];
+          sectorBuildings.set(key, list);
+        }
+        list.push([cx, cz, Number(w.toFixed(1)), Number(d.toFixed(1)), rot]);
+      } else if (item.type === 'relation' && item.tags && (item.tags.type === 'restriction' || item.tags.restriction)) {
+        const rTag = String(item.tags.restriction || '').toLowerCase();
+        if (!rTag) continue;
+        const via = (item.members || []).find((m) => m.role === 'via' && m.type === 'node');
+        const from = (item.members || []).find((m) => m.role === 'from' && m.type === 'way');
+        const to = (item.members || []).find((m) => m.role === 'to' && m.type === 'way');
+        if (via && from && to && nodeCoords.has(via.id)) {
+          rawRestrictions.push({
+            osmId: item.id,
+            r: rTag,
+            fromWayId: from.id,
+            viaOsmNodeId: via.id,
+            toWayId: to.id,
+          });
         }
       }
     }
@@ -346,6 +424,11 @@ async function main() {
     const speedLimitKmh = defaultSpeedForHighway(w.hw, w.tags.maxspeed);
     const surface = w.tags.surface || 'asphalt';
     const baseName = w.tags.name || w.tags.ref || '';
+    const refTag = w.tags.ref || '';
+    const isBridge = Boolean(w.tags.bridge && w.tags.bridge !== 'no');
+    const isTunnel = Boolean(w.tags.tunnel && w.tags.tunnel !== 'no');
+    const rawLayer = w.tags.layer ? parseInt(w.tags.layer, 10) : 0;
+    const layer = Number.isFinite(rawLayer) ? rawLayer : isBridge ? 1 : isTunnel ? -1 : 0;
 
     // Find split indices (endpoints + every shared junction node)
     const splitIdx = [0];
@@ -401,7 +484,7 @@ async function main() {
       if (isRoundabout) roundaboutCount += 1;
       totalRoadKm += lengthM / 1000;
 
-      segments.push({
+      const segObj = {
         id: segId,
         w: w.id,
         n: baseName,
@@ -417,7 +500,13 @@ async function main() {
         wr: wear,
         len: Number(lengthM.toFixed(1)),
         pts: finalPts,
-      });
+      };
+      if (refTag) segObj.rf = refTag;
+      if (Number.isFinite(lanes) && lanes > 0) segObj.ln = lanes;
+      if (isBridge) segObj.br = 1;
+      if (isTunnel) segObj.tn = 1;
+      if (layer !== 0) segObj.ly = layer;
+      segments.push(segObj);
     }
   }
 
@@ -564,7 +653,47 @@ async function main() {
     };
   }
 
-  // Compute REAL OSM road distances from Harare CBD Central Rank to all 15 suburban district hubs!
+  // Map raw OSM turn-restriction relations onto connected graph segment IDs incident to viaNode
+  const segsByWayId = new Map();
+  for (const seg of connectedSegments) {
+    let arr = segsByWayId.get(seg.w);
+    if (!arr) {
+      arr = [];
+      segsByWayId.set(seg.w, arr);
+    }
+    arr.push(seg);
+  }
+  const turnRestrictions = [];
+  const trDedup = new Set();
+  for (const rel of rawRestrictions) {
+    const viaId = `n_${rel.viaOsmNodeId}`;
+    if (!largestComp.has(viaId)) continue;
+    const fromCandidates = (segsByWayId.get(rel.fromWayId) || []).filter(
+      (s) => s.t === viaId || (s.ow === 0 && s.f === viaId)
+    );
+    const toCandidates = (segsByWayId.get(rel.toWayId) || []).filter(
+      (s) => s.f === viaId || (s.ow === 0 && s.t === viaId)
+    );
+    for (const fsSeg of fromCandidates) {
+      for (const tsSeg of toCandidates) {
+        if (fsSeg.id === tsSeg.id) continue;
+        const key = `${fsSeg.id}|${viaId}|${tsSeg.id}|${rel.r}`;
+        if (trDedup.has(key)) continue;
+        trDedup.add(key);
+        turnRestrictions.push({
+          osmId: rel.osmId,
+          f: fsSeg.id,
+          v: viaId,
+          t: tsSeg.id,
+          r: rel.r,
+        });
+      }
+    }
+  }
+  console.log(`[OSM] Turn restrictions mapped: ${turnRestrictions.length} (from ${rawRestrictions.length} Harare OSM relations)`);
+
+  // Compute REAL OSM bidirectional road distances from Rezende Bus Stop to all 17 suburban district hubs!
+  const segById = new Map(connectedSegments.map((s) => [s.id, s]));
   const cbdAnchor = DISTRICT_ANCHORS[0];
   const cbdNode = findNearestNode(cbdAnchor.x, cbdAnchor.z, true);
   const districtNodes = {};
@@ -579,20 +708,32 @@ async function main() {
       lon: d.lon,
     };
     if (d.id !== 'cbd') {
-      const res = dijkstra(cbdNode.id, snapped.id);
+      const outRes = dijkstra(cbdNode.id, snapped.id);
+      const retRes = dijkstra(snapped.id, cbdNode.id);
+      const roadNames = [];
+      for (const sid of outRes.segmentIds) {
+        const nm = segById.get(sid)?.n;
+        if (nm && roadNames[roadNames.length - 1] !== nm) roadNames.push(nm);
+      }
       realRouteDistances[`${d.id.replace(/_/g, '-')}-cbd`] = {
         districtId: d.id,
         name: d.name,
-        reachable: res.reachable,
-        distanceKm: res.distanceKm,
-        segmentCount: res.segmentIds.length,
+        reachable: outRes.reachable,
+        returnReachable: retRes.reachable,
+        distanceKm: outRes.distanceKm,
+        returnDistanceKm: retRes.distanceKm,
+        segmentCount: outRes.segmentIds.length,
+        returnSegmentCount: retRes.segmentIds.length,
+        roadNames: roadNames.slice(0, 12),
       };
     }
   }
 
-  console.log('[OSM] Real 1:1 Harare Shortest-Path Route Distances from CBD:');
+  console.log('[OSM] Real 1:1 Harare Shortest-Path Route Distances from Rezende Bus Stop:');
   for (const [rid, info] of Object.entries(realRouteDistances)) {
-    console.log(`  ${rid}: ${info.distanceKm} km (${info.segmentCount} real OSM segments, reachable=${info.reachable})`);
+    console.log(
+      `  ${rid}: out=${info.distanceKm} km (${info.segmentCount} segs, ok=${info.reachable}) | ret=${info.returnDistanceKm} km (${info.returnSegmentCount} segs, ok=${info.returnReachable})`
+    );
   }
 
   // Partition ALL connected segments into 2 km x 2 km spatial streaming sectors
@@ -617,8 +758,12 @@ async function main() {
   for (const [key, segs] of sectors.entries()) {
     const [sx, sz] = key.split('_').map(Number);
     const file = `s_${key}.json`;
-    fs.writeFileSync(path.join(SECTORS_DIR, file), JSON.stringify({ sx, sz, segments: segs }));
-    sectorIndex.push({ key, sx, sz, file, count: segs.length });
+    const blds = sectorBuildings.get(key) || [];
+    fs.writeFileSync(
+      path.join(SECTORS_DIR, file),
+      JSON.stringify(blds.length > 0 ? { sx, sz, segments: segs, blds } : { sx, sz, segments: segs })
+    );
+    sectorIndex.push({ key, sx, sz, file, count: segs.length, bldCount: blds.length });
   }
 
   // Extract arterial backbone (trunk, primary, secondary, tertiary) into manifest for instant citywide minimap & GPS routing
@@ -646,6 +791,8 @@ async function main() {
     },
     projection: {
       scale: '1:1 real-world meters',
+      originName: ORIGIN_NAME,
+      originOsmWayId: ORIGIN_OSM_WAY_ID,
       originLat: ORIGIN_LAT,
       originLon: ORIGIN_LON,
       metersPerDegLat: METERS_PER_DEG_LAT,
@@ -661,6 +808,11 @@ async function main() {
       arterialJunctions: junctionNodes.length,
       onewaySegments: onewayCount,
       roundaboutSegments: roundaboutCount,
+      bridgeSegments: connectedSegments.filter((s) => s.br === 1).length,
+      tunnelSegments: connectedSegments.filter((s) => s.tn === 1).length,
+      turnRestrictionCount: turnRestrictions.length,
+      osmCrossingCount: osmCrossings.length,
+      osmSignalCount: osmSignals.length,
       totalRoadKm: Number(totalRoadKm.toFixed(1)),
       connectedComponentsFound: componentCount,
       mainComponentCoveragePct: Number(((connectedSegments.length / segments.length) * 100).toFixed(2)),
@@ -670,6 +822,9 @@ async function main() {
     },
     districtNodes,
     realRouteDistances,
+    turnRestrictions,
+    osmCrossings,
+    osmSignals,
     sectors: sectorIndex,
     arterialJunctions: junctionNodes,
     arterialSegments,
@@ -816,7 +971,7 @@ function deriveInfrastructureFromCommittedSectors() {
       ROBOT_DISTRICTS.has(j.d) &&
       near.length >= 2
     ) {
-      trafficSignals.push(compactSignal(`ts_${j.id}`, j.d, j.x, j.z, near));
+      trafficSignals.push(compactSignal(`ts_${j.id}`, crossingDistrict, j.x, j.z, near));
     }
   }
 

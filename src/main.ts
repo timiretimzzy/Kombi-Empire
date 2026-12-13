@@ -157,6 +157,8 @@ declare global {
       exitDrivingMode: () => void;
       isDrivingMode: () => boolean;
       getDrivingSession: () => HarareDrivingSession | null;
+      setGeoInspectorEnabled?: (enabled: boolean) => boolean;
+      getGeoInspectorSnapshot?: () => unknown;
       getDrivingPoi: (id: string) => {
         id: string;
         name: string;
@@ -213,6 +215,8 @@ class KombiEmpireApp {
   private readonly drivingHud: DrivingHud;
   private drivingScene: HarareDrivingScene | null = null;
   private drivingSession: HarareDrivingSession | null = null;
+  private geoInspectorEl: HTMLDivElement | null = null;
+  private geoInspectTimer = 0;
   private drivingTestInputOverride: Partial<DrivingControlInput> | null = null;
   private lastHornInput = false;
 
@@ -1485,6 +1489,13 @@ class KombiEmpireApp {
     );
 
     window.addEventListener('keydown', (e) => {
+      if (e.code === 'F8' && this.drivingSession && this.drivingScene) {
+        e.preventDefault();
+        const next = !this.drivingScene.isGeoInspectorEnabled();
+        this.drivingScene.setGeoInspectorEnabled(next);
+        this.syncGeoInspectorOverlay();
+        return;
+      }
       if (this.drivingSession) return;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
         return;
@@ -1716,6 +1727,16 @@ class KombiEmpireApp {
       exitDrivingMode: () => this.exitDrivingMode(),
       isDrivingMode: () => this.drivingSession !== null,
       getDrivingSession: () => this.drivingSession,
+      setGeoInspectorEnabled: (enabled: boolean) => {
+        if (!this.drivingScene) return false;
+        this.drivingScene.setGeoInspectorEnabled(enabled);
+        this.syncGeoInspectorOverlay();
+        return this.drivingScene.isGeoInspectorEnabled();
+      },
+      getGeoInspectorSnapshot: () => {
+        if (!this.drivingScene || !this.drivingSession) return null;
+        return this.drivingScene.getGeoInspectorSnapshot(this.drivingSession);
+      },
       getDrivingPoi: (id) => {
         const poi = HARARE_OPEN_WORLD.pois.find((candidate) => candidate.id === id);
         return poi
@@ -2082,8 +2103,46 @@ class KombiEmpireApp {
     return true;
   }
 
+  private syncGeoInspectorOverlay(): void {
+    const enabled = Boolean(this.drivingScene?.isGeoInspectorEnabled() && this.drivingSession);
+    if (!enabled) {
+      if (this.geoInspectorEl) {
+        this.geoInspectorEl.remove();
+        this.geoInspectorEl = null;
+      }
+      return;
+    }
+    if (!this.geoInspectorEl) {
+      const el = document.createElement('div');
+      el.id = 'geo-inspector-panel';
+      el.setAttribute('data-testid', 'geo-inspector-panel');
+      el.style.cssText =
+        'position:fixed;top:64px;right:12px;z-index:9999;max-width:340px;padding:10px 12px;' +
+        'background:rgba(15,18,24,0.9);color:#e6f7ff;border:1px solid #00e5ff;border-radius:6px;' +
+        'font:11px/1.45 "IBM Plex Mono",monospace;pointer-events:none;white-space:pre-wrap;';
+      document.body.appendChild(el);
+      this.geoInspectorEl = el;
+    }
+    const snap = this.drivingScene!.getGeoInspectorSnapshot(this.drivingSession!);
+    const seg = snap.segment;
+    this.geoInspectorEl.textContent =
+      `KE-GEO1 INSPECTOR [F8]\n` +
+      `GPS: ${snap.gps.lat.toFixed(6)}, ${snap.gps.lon.toFixed(6)}\n` +
+      `XYZ: (${snap.world.x}m, ${snap.world.y}m, ${snap.world.z}m) | ${snap.world.aslMeters}m ASL\n` +
+      `District: ${snap.districtId} | Restrictions: ${snap.turnRestrictionCount}\n` +
+      `Road: ${seg.name}${seg.ref ? ` [${seg.ref}]` : ''}\n` +
+      `OSM Way: ${seg.osmWayId ?? 'n/a'} (${seg.id}) | ${seg.osmHighway}\n` +
+      `Len: ${seg.lengthMeters}m | Lanes: ${seg.lanes ?? 'est'} | Speed: ${seg.speedLimitKmh} km/h\n` +
+      `Flags: ${seg.oneway ? 'ONEWAY ' : '2-WAY '}${seg.isBridge ? 'BRIDGE ' : ''}L${seg.layer}\n` +
+      `Nav: ${snap.activeNav.reachable ? `${(snap.activeNav.distanceMeters / 1000).toFixed(2)}km (${snap.activeNav.segmentCount} segs)` : 'none'}`;
+  }
+
   private exitDrivingMode(): void {
     if (!this.drivingSession) return;
+    if (this.drivingScene?.isGeoInspectorEnabled()) {
+      this.drivingScene.setGeoInspectorEnabled(false);
+    }
+    this.syncGeoInspectorOverlay();
     this.audio.exitDrivingMode();
     this.drivingSession.dispose();
     this.drivingSession = null;
@@ -2194,6 +2253,13 @@ class KombiEmpireApp {
       this.audio.update(this.buildAudioFrame(snapshot, mergedInput), dtSeconds);
       this.drivingScene.setAspect(window.innerWidth, window.innerHeight);
       this.drivingScene.update(this.drivingSession, snapshot, dtSeconds);
+      if (this.drivingScene.isGeoInspectorEnabled()) {
+        this.geoInspectTimer += dtSeconds;
+        if (this.geoInspectTimer >= 0.25) {
+          this.geoInspectTimer = 0;
+          this.syncGeoInspectorOverlay();
+        }
+      }
       drivingUpdateMs = performance.now() - drvStart;
 
       if (this.drivingScene.shouldRefreshShadowThisFrame()) {

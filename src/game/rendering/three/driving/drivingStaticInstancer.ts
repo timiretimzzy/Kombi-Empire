@@ -20,6 +20,7 @@ import type { LoadedAssetBundle } from '../loaders/assetLoader';
 export interface InstancedPlacement {
   assetKey: ModelAssetKey;
   x: number;
+  y?: number;
   z: number;
   rotY: number;
   scale: number;
@@ -415,7 +416,7 @@ export class DrivingStaticInstancedRenderer {
 
       for (let i = 0; i < items.length; i += 1) {
         const item = items[i];
-        this.dummy.position.set(item.x, 0, item.z);
+        this.dummy.position.set(item.x, item.y ?? 0, item.z);
         this.dummy.rotation.set(0, item.rotY, 0);
         this.dummy.scale.setScalar(item.scale);
         this.dummy.updateMatrix();

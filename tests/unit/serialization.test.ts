@@ -73,7 +73,7 @@ describe('Data serialization, Save Schema V2 round-trip & V1->V2 migration', () 
     expect(migrated.placedStructures).toEqual([]);
     expect(migrated.fleet[0].installedComponents.wheels).toBe('wheel_steel');
     expect(migrated.fleet[0].ownedComponentIds.length).toBeGreaterThanOrEqual(9);
-    expect(migrated.routeStates).toHaveLength(14);
+    expect(migrated.routeStates).toHaveLength(16);
     expect(migrated.routeStates.find((r) => r.routeId === 'mbare-cbd')?.owned).toBe(true);
   });
 
@@ -111,7 +111,7 @@ describe('Data serialization, Save Schema V2 round-trip & V1->V2 migration', () 
     expect(migratedV2.routeStates.find((r) => r.routeId === 'warren-park-cbd')?.owned).toBe(true);
     expect(migratedV2.fleet[0].routeDirection).toBe('outbound');
     expect(migratedV2.passengerState).toBeDefined();
-    expect(Object.keys(migratedV2.passengerState.queues).length).toBe(28);
+    expect(Object.keys(migratedV2.passengerState.queues).length).toBe(32);
   });
 
   it('migrates KE-D2 schemaVersion 3 saves cleanly to schemaVersion 4 and preserves passenger conservation on V4 reload', () => {

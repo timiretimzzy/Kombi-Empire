@@ -3,6 +3,14 @@
 All notable changes to **Kombi Empire** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased] — `KE-GEO1`: Harare Geographic Reconstruction (1:1 OSM, Rezende Hub & 18 Districts)
+
+### Added & Changed (2026-12-13)
+- **Fresh `2026-12-13` Geofabrik Zimbabwe OSM Extract (`scripts/extract_harare_osm.mjs`, `public/data/harare-roads/`):** Extracted `59,486` connected 1:1 Harare road segments (`7,552.4 km`, `45,138` nodes, `99.44%` connected) across `328` `2 km × 2 km` streaming sectors (ODbL 1.0, MD5 `1adbca8c5018bd13c98e1f83c367fd77`), retaining `ref`, `lanes`, `bridge` (`153`), `tunnel` (`4`), `layer`, `201` crossings, `13` signals, `374` mapped Harare `type=restriction` turn restrictions, and per-sector OSM building footprint anchors (`blds`).
+- **Rezende Bus Stop Origin & 18 Greater Harare Districts (`harareOpenWorldMap.ts`, `metropolitanHarare.ts`, `harareRoutes.ts`):** Anchored the 1:1 metric projection at verified OSM Way `1454780701` (`Rezende Bus Stop`, `-17.830478, 31.046118`), added **Mufakose** (`mufakose-cbd`) and **Vainona** (`vainona-cbd`) to expand Harare to 18 districts / 16 corridors, fixed `borrowdale-express` → `poi_borrowdale_stop`, and enforced OSM turn restrictions in `computeHarareNavRoute` (`isHarareTurnAllowed`) without distorting physical road distances.
+- **3D Highveld Terrain, Bridges, Crossings & Geographic Inspector (`harareElevation.ts`, `harareDrivingScene.ts`, `drivingStaticInstancer.ts`, `keLife1EnvironmentDecor.ts`, `keLife1NpcScene.ts`, `main.ts`):** Added smooth Harare Highveld elevation heightfield grounded across terrain, roads, bridges (`+2.4 m` with parapets), junction stop bars & OSM zebra crossings, camera, traffic, landmarks, rank NPCs, and OSM footprint-guided stylized Blender 4.5 buildings, plus toggleable dev Geographic Inspector (`F8`).
+- **Validation & Independent QA (`keGeo1HarareGeography.test.ts`, `ke_geo1_harare_geography_qa.spec.ts`):** Passed `check-no-svg-game-ui.mjs` (`0/445`), `npm run typecheck`, `33/33` unit files (`183/183` tests, including all 10 required Rezende corridors bidirectionally), `npm run build`, `5/5` Chromium Playwright QA (`< 120` draw calls), and independent read-only `technical-qa-verifier` (`pro`) sign-off (`PASS`). Frozen `vehiclePhysics.ts`, `server/**`, and Save Schema V12 remain untouched.
+
 ## [Unreleased] — `KE-GAMEPLAY1`: Story Campaign, Mission Engine & 6-Stage Progression
 
 ### Product Audit & Targeted Control Fix (2026-12-13)

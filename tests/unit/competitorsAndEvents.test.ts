@@ -49,7 +49,7 @@ describe('KE-D6 Competitors, Harare Random Events & Road Disruption Rerouting', 
       companyReputation: 70,
       companyName: 'Test Co',
     });
-    expect(Object.keys(mults)).toHaveLength(14);
+    expect(Object.keys(mults)).toHaveLength(16);
   });
 
   it('supports all 10 Harare random events, player responses, cooldowns, and active modifiers', () => {

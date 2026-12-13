@@ -10,8 +10,8 @@ import {
 } from '../../src/game/vehicles/catalog';
 
 describe('Vehicle movement and Harare route traversal', () => {
-  it('defines all 14 Greater Harare routes with valid closed waypoint loops', () => {
-    expect(HARARE_ROUTES).toHaveLength(14);
+  it('defines all 16 Greater Harare routes with valid closed waypoint loops', () => {
+    expect(HARARE_ROUTES).toHaveLength(16);
     for (const route of HARARE_ROUTES) {
       expect(route.waypoints.length).toBeGreaterThanOrEqual(4);
       expect(computeRouteLoopLengthTiles(route.waypoints)).toBeGreaterThan(15);

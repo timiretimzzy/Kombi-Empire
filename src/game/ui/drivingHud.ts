@@ -299,7 +299,7 @@ export class DrivingHud {
 
         <div class="drv-top-actions" role="group" aria-label="Driving controls">
           <button type="button" class="drv-btn drv-icon-btn" data-testid="btn-drv-missions" data-action="missions" aria-label="Open map, jobs and controls" title="Map, jobs and controls">
-            ${icon('map')}<span class="drv-action-badge" data-drv="explore-count">1/16</span>
+            ${icon('map')}<span class="drv-action-badge" data-drv="explore-count">1/${GREATER_HARARE_DISTRICTS.length}</span>
           </button>
           <button type="button" class="drv-btn drv-icon-btn" data-testid="btn-drv-quick-camera" data-action="camera" aria-label="Change camera" title="Change camera">${icon('camera')}</button>
           <button type="button" class="drv-btn drv-icon-btn" data-testid="btn-drv-quick-lights" data-action="lights" aria-label="Toggle headlights" title="Toggle headlights">${icon('light')}</button>
@@ -1110,7 +1110,7 @@ export class DrivingHud {
     const m = String(Math.floor(snapshot.clock.minuteOfDay % 60)).padStart(2, '0');
     this.elClock.textContent = `Day ${snapshot.clock.day} · ${h}:${m}`;
     this.elCamLabel.textContent = cameraMode.replace('_', ' ').toUpperCase();
-    this.elExploreCount.textContent = `${summary.discoveredDistrictCount}/16`;
+    this.elExploreCount.textContent = `${summary.discoveredDistrictCount}/${GREATER_HARARE_DISTRICTS.length}`;
 
     const activeCampaignMission = snapshot.missionSummary.activeEntry;
     if (activeCampaignMission) {

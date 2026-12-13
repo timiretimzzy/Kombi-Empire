@@ -9,11 +9,13 @@ export type MetropolitanDistrictId =
   | 'chitungwiza'
   | 'southerton'
   | 'highfield'
+  | 'mufakose'
   | 'westgate'
   | 'budiriro'
   | 'kuwadzana'
   | 'dzivarasekwa'
   | 'mount_pleasant'
+  | 'vainona'
   | 'mabvuku'
   | 'tafara'
   | 'borrowdale';
@@ -90,10 +92,10 @@ export interface DistrictUnlockResult {
 export const GREATER_HARARE_DISTRICTS: readonly MetropolitanDistrict[] = [
   {
     id: 'cbd',
-    name: 'Harare CBD',
+    name: 'Harare CBD (Rezende)',
     zone: 1,
     sector: 'cbd',
-    arterialHighway: 'Jason Moyo / Julius Nyerere / Samora Machel',
+    arterialHighway: 'Rezende St / Jason Moyo / Julius Nyerere / Samora Machel',
     distanceFromCbdKm: 0,
     mapX: 50,
     mapY: 48,
@@ -102,7 +104,7 @@ export const GREATER_HARARE_DISTRICTS: readonly MetropolitanDistrict[] = [
     fareToleranceFactor: 1.0,
     demandWeight: 1.0,
     hasRankHub: true,
-    rankHubName: 'Harare Central Rank',
+    rankHubName: 'Rezende Bus Stop',
     unlockCostUsd: 0,
     minChapter: 1,
     minReputation: 0,
@@ -415,6 +417,47 @@ export const GREATER_HARARE_DISTRICTS: readonly MetropolitanDistrict[] = [
     description: 'Premium northern retail and residential corridor paying top executive fares for Quantum shuttles.',
     portalNodeId: 'term_avondale',
   },
+  {
+    id: 'mufakose',
+    name: 'Mufakose',
+    zone: 2,
+    sector: 'high_density',
+    arterialHighway: 'Bulawayo Rd / Crowborough Way / Mupani Ave',
+    distanceFromCbdKm: 16.2,
+    mapX: 20,
+    mapY: 64,
+    color: '#D97706',
+    populationLabel: 'High-Density SW',
+    fareToleranceFactor: 0.92,
+    demandWeight: 1.24,
+    hasRankHub: true,
+    rankHubName: 'Mufakose Terminus',
+    unlockCostUsd: 1350,
+    minChapter: 2,
+    minReputation: 60,
+    description: 'Major south-western commuter suburb along Crowborough Way with heavy morning demand into Rezende.',
+    portalNodeId: 'term_warren_park',
+  },
+  {
+    id: 'vainona',
+    name: 'Vainona',
+    zone: 3,
+    sector: 'affluent_suburb',
+    arterialHighway: 'Second Street Ext / Alpes Rd / Harare Dr',
+    distanceFromCbdKm: 11.8,
+    mapX: 60,
+    mapY: 20,
+    color: '#0D9488',
+    populationLabel: 'Northern Suburb',
+    fareToleranceFactor: 1.32,
+    demandWeight: 0.96,
+    hasRankHub: false,
+    unlockCostUsd: 1950,
+    minChapter: 4,
+    minReputation: 70,
+    description: 'Established northern suburb between Mount Pleasant and Borrowdale along Alpes Rd and Harare Drive.',
+    portalNodeId: 'term_avondale',
+  },
 ];
 
 export const METROPOLITAN_ZONES: readonly MetropolitanZoneSpec[] = [
@@ -430,20 +473,20 @@ export const METROPOLITAN_ZONES: readonly MetropolitanZoneSpec[] = [
   {
     zone: 2,
     name: 'Zone 2 · Industrial & Inner West',
-    subtitle: 'Southerton Factories, Highfield Machipisa Rank & Westgate Mall',
+    subtitle: 'Southerton Factories, Highfield Machipisa, Mufakose & Westgate Mall',
     unlockChapter: 2,
     unlockCharterCostUsd: 1600,
     minReputation: 58,
-    districtIds: ['southerton', 'highfield', 'westgate'],
+    districtIds: ['southerton', 'highfield', 'mufakose', 'westgate'],
   },
   {
     zone: 3,
     name: 'Zone 3 · Outer Suburbs & UZ Belt',
-    subtitle: 'Budiriro, Kuwadzana, Dzivarasekwa & Mount Pleasant',
+    subtitle: 'Budiriro, Kuwadzana, Dzivarasekwa, Mount Pleasant & Vainona',
     unlockChapter: 4,
     unlockCharterCostUsd: 2400,
     minReputation: 66,
-    districtIds: ['budiriro', 'kuwadzana', 'dzivarasekwa', 'mount_pleasant'],
+    districtIds: ['budiriro', 'kuwadzana', 'dzivarasekwa', 'mount_pleasant', 'vainona'],
   },
   {
     zone: 4,

@@ -11,13 +11,13 @@ import {
 } from '../../src/game/world/metropolitanHarare';
 
 describe('KE-D10 Greater Harare Metropolitan World', () => {
-  it('defines 16 coherent Greater Harare districts across 4 progressive expansion zones', () => {
-    expect(GREATER_HARARE_DISTRICTS).toHaveLength(16);
+  it('defines 18 coherent Greater Harare districts across 4 progressive expansion zones', () => {
+    expect(GREATER_HARARE_DISTRICTS).toHaveLength(18);
     expect(METROPOLITAN_ZONES).toHaveLength(4);
 
     // Every zone district exists in GREATER_HARARE_DISTRICTS
     const zoneDistrictSet = new Set(METROPOLITAN_ZONES.flatMap((z) => z.districtIds));
-    expect(zoneDistrictSet.size).toBe(16);
+    expect(zoneDistrictSet.size).toBe(18);
     for (const d of GREATER_HARARE_DISTRICTS) {
       expect(zoneDistrictSet.has(d.id)).toBe(true);
       expect(d.mapX).toBeGreaterThanOrEqual(5);
@@ -38,8 +38,8 @@ describe('KE-D10 Greater Harare Metropolitan World', () => {
     expect(mabvuku.mapX).toBeGreaterThan(cbd.mapX);
   });
 
-  it('expands Harare corridors to 14 routes while preserving all 5 original starter/Zone-1 IDs', () => {
-    expect(HARARE_ROUTES).toHaveLength(14);
+  it('expands Harare corridors to 16 routes while preserving all 5 original starter/Zone-1 IDs', () => {
+    expect(HARARE_ROUTES).toHaveLength(16);
     for (const id of [
       'mbare-cbd',
       'glen-view-cbd',

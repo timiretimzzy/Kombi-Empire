@@ -1,5 +1,6 @@
 import type { ModelAssetKey } from '../assets/assetRegistry';
 import type { LoadedAssetBundle } from '../loaders/assetLoader';
+import { sampleHarareElevationMeters } from '../../../world/harareElevation';
 import { getGraphicsQualityConfig, type GraphicsQualityPreset } from '../../graphicsQuality';
 import type {
   HarareGeographyRecords,
@@ -238,7 +239,9 @@ const DISTRICT_DECOR_PROFILES: Readonly<Record<MetropolitanDistrictId, DecorProf
     barrier: 'propRoadworksBarrier',
   },
   glen_view: PROFILE_HIGH_DENSITY,
+  mufakose: PROFILE_HIGH_DENSITY,
   avondale: PROFILE_COMMERCIAL,
+  vainona: PROFILE_COMMERCIAL,
   warren_park: PROFILE_HIGH_DENSITY,
   chitungwiza: PROFILE_HIGH_DENSITY,
   southerton: {
@@ -960,6 +963,7 @@ export class KeLife1EnvironmentDecor {
       source: params.source,
       assetKey: params.assetKey,
       x: Math.round(params.x * 100) / 100,
+      y: sampleHarareElevationMeters(params.x, params.z),
       z: Math.round(params.z * 100) / 100,
       rotY: Math.round(rotY * 1000) / 1000,
       scale,

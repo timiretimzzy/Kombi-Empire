@@ -94,8 +94,8 @@ describe('KE-D2 Road Graph & Deterministic Pathfinding', () => {
     expect(dijkstraRes.reachable).toBe(false);
   });
 
-  it('resolves valid outbound and return intersection paths for all 14 Greater Harare routes', () => {
-    expect(HARARE_ROUTES).toHaveLength(14);
+  it('resolves valid outbound and return intersection paths for all 16 Greater Harare routes', () => {
+    expect(HARARE_ROUTES).toHaveLength(16);
     for (const route of HARARE_ROUTES) {
       const outbound = resolveRouteDirectionalPath(route, 'outbound', HARARE_ROAD_GRAPH);
       const ret = resolveRouteDirectionalPath(route, 'return', HARARE_ROAD_GRAPH);
