@@ -5,6 +5,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased] — `KE-GAMEPLAY1`: Story Campaign, Mission Engine & 6-Stage Progression
 
+### Product Audit & Targeted Control Fix (2026-12-13)
+- Completed the specialist game-experience audit, added six fresh desktop/mobile campaign and driving HUD captures, and recorded the prioritized next-step roadmap in `docs/reports/KE-DEEP-AUDIT_*.md`.
+- Fixed overlapping accelerator/brake arbitration while moving forward: the brake now wins, and holding both inputs at a stop does not engage reverse. Added a regression test; focused handling suite passes **8/8**.
+- Selected browser campaign/HUD/performance checks passed **8/8** plus a separate road-first desktop/mobile HUD recapture **1/1**. Full Vitest remains **FAIL** on the existing backend writer-lock assertion (`expected 409`, received `200`); **no deployment** was performed.
+
 ### Added & Changed (2026-12-06)
 - **Pure-TS Campaign Mission Engine (`src/game/missions/{types,campaignMissions,missionEngine}.ts`):** Added a deterministic, DOM/Three-independent mission progression engine powering a **6-stage Empire ladder** (`Newcomer` → `Independent Operator` → `Established Operator` → `Route Owner` → `Fleet Owner` → `Transport Empire`) and **8 connected Chapter 1 Harare missions (`M1.1`–`M1.8`) plus Chapter 2 opener (`M2.1`)** covering all 8 mission categories (onboarding delivery, clean compliance run, timed express, vehicle service emergency, cashbox benchmark, reputation streak, rival race duel, and expansion finale) anchored to the 8 Harare cast characters.
 - **Anti-Farming, Failures & Recovery:** Enforced one-time reward locks (`completedMissionIds`, `claimedOptionalBonusIds`), start-of-mission revenue baselines (`M1.5`), workshop/service action enforcement (`M1.4` anti-auto-complete), wrong-stop drop-off rejection, explicit failure rules with reputation consequences and recovery hints, clean `Retry`, and optional `Pause (Free Play)` sandbox mode.

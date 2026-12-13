@@ -3,6 +3,7 @@
 - **Date:** 2026-12-13
 - **Baseline:** `0.9.0-rc.10 @ ca2dc7e`, branch `main`, clean worktree at start
 - **Role:** Game Director / integration owner
+- **Working branch:** `codex/deep-audit-experience`; audit committed locally. No deployment.
 - **Deployment:** NO. The live public beta remains unchanged.
 - **Lifecycle status:** Implemented: **YES** · Tested: **PARTIAL** (focused tests pass; full suite has one unrelated failure) · Verified: **PASS for the control correction; broader product findings are evidence-reviewed, not a release sign-off** · Human Validated: **PENDING** · Deployed: **NO**
 
@@ -43,6 +44,7 @@ The independent-verifier model was not different from the author model because c
 
 ### Required reports
 
+- `CHANGELOG.md` — added an Unreleased audit/correction note and recorded the full-suite status honestly.
 - `docs/reports/KE-DEEP-AUDIT_GAME_EXPERIENCE.md`
 - `docs/reports/KE-DEEP-AUDIT_SPECIALIST_FINDINGS.md`
 - `docs/reports/KE-DEEP-AUDIT_TARGETED_IMPROVEMENTS.md`
