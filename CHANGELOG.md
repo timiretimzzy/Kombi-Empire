@@ -17,6 +17,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Mission Board & Driving Drawer UI (`hud.ts`, `drivingHud.ts`, `main.ts`, `style.css`):** Added the `Missions` subtab and `Ch.1` active-mission spotlight card with `Drive Now →`, `Retry`, and `Pause (Free Play)`, hid the floating onboarding strip while management drawers are open, and surfaced active campaign mission status inside the on-demand Driving `Dispatch & Controls` drawer on both desktop and mobile (`390×844`) with zero SVGs and `< 120` steady Management draw calls.
 - **Tests & Independent Verification:** Added `tests/unit/keGameplay1Missions.test.ts` and `tests/browser/ke_gameplay1_campaign_qa.spec.ts`. Passed `check-no-svg-game-ui.mjs` (`0/438`), `npm run typecheck`, full `tests/unit/` (`32/32` files, `176/176` tests), `npm run build`, Chromium desktop/mobile Playwright QA, and independent read-only `technical-qa-verifier` (`pro`) sign-off (`PASS`). Frozen `KE-DRIVE1` driving physics (`vehiclePhysics.ts`), `server/**`, and live `0.9.0-rc.10` remain untouched (`Human Validated: PENDING`, `Deployed: NO`). See `docs/reports/KE-GAMEPLAY1_SESSION_REPORT.md`.
 
+# Unreleased — `KE-FIRST-SHIFT1`: First Shift Experience
+
+- Made active M1.1 the single opening guide by suppressing the legacy management strip and driving coachmark only while that campaign mission is active. Free-play and legacy guide state remain intact.
+- Deferred nonessential management notifications while a drawer is open and resumed them afterward; driving notifications pause their visible lifetime while conflicting prompts, alerts, or drawers suppress them.
+- Clarified the first-shift result pill using recorded fare and mission reward ledger transactions, and named the next available mission. No fare/reward calculations or economy values changed.
+- Refined small-phone HUD spacing and mobile toast placement; added Playwright checks and first-shift before/after captures. See `docs/reports/KE-FIRST-SHIFT1_*.md`.
+- Verification: `npm run typecheck`, `npm run build`, focused unit tests, and focused Chromium campaign/HUD tests passed earlier in the session. A final browser rerun was blocked by Vite config filesystem access. Human validation is pending; not deployed.
+
 ## [0.9.0-rc.10] — `KE-DRIVE1`: Deliberate, Physical Kombi Handling
 
 ### Fixed (2026-12-06)

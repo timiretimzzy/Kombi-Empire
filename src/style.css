@@ -3193,6 +3193,18 @@ body,
   text-overflow: ellipsis;
 }
 
+.hud-story-pill.is-first-shift-result {
+  max-width: min(520px, calc(100vw - 110px));
+}
+
+.hud-story-pill.is-first-shift-result .story-pill-kicker,
+.hud-story-pill.is-first-shift-result .story-pill-task {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  line-height: 1.2;
+}
+
 .story-pill-close {
   width: 24px;
   height: 24px;
@@ -3524,6 +3536,9 @@ body,
     top: 152px;
     left: 8px;
     right: 8px;
+    max-width: none;
+  }
+  .hud-story-pill.is-first-shift-result {
     max-width: none;
   }
 }
@@ -6541,6 +6556,10 @@ body,
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  .drv-toast {
+    /* Keep brief feedback in the HUD band between direction and action cues. */
+    top: 104px;
+  }
   .drv-toast > [data-drv="toast-text"] {
     min-width: 0;
     overflow: hidden;
@@ -6626,6 +6645,22 @@ body,
   .drv-drawer {
     top: 96px;
     max-height: calc(100vh - 118px);
+  }
+}
+
+@media (max-width: 380px) {
+  /* The 360×800 layout otherwise lets the instrument cluster enter the
+     central road view by 6px. Nudge the lower control shelf down slightly;
+     the 4px bottom clearance and 44px minimum touch targets remain intact. */
+  .drv-bottom-row,
+  .drv-touch-controls {
+    transform: translateY(6px);
+  }
+
+  /* Keep the destination legible in the 360px top strip. Camera cycling stays
+     available in the Dispatch & Controls drawer, avoiding undersized buttons. */
+  [data-testid="btn-drv-quick-camera"] {
+    display: none;
   }
 }
 

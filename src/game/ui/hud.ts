@@ -275,6 +275,7 @@ export class GameHud {
   private routeOverlayEnabled = true;
   private saveBannerText = '';
   private saveBannerTimer: number | null = null;
+  private deferredSaveBannerText = '';
   private buildBannerState: ActiveBuildBannerState = {
     active: false,
     definitionId: null,
@@ -442,16 +443,32 @@ export class GameHud {
     this.activeTab = 'build';
     this.lastDrawerKey = '';
     this.drawerEl.classList.remove('hidden');
+    this.syncToastWithDrawer();
     this.updateNavStyles();
   }
 
   public closeDrawer(): void {
     this.activeTab = 'city';
     this.drawerEl.classList.add('hidden');
+    this.syncToastWithDrawer();
     this.updateNavStyles();
   }
 
   public showToast(message: string): void {
+    if (this.activeTab !== 'city') {
+      this.deferredSaveBannerText = message;
+      this.saveBannerText = '';
+      this.saveStatusEl.classList.remove('visible');
+      if (this.saveBannerTimer !== null) {
+        window.clearTimeout(this.saveBannerTimer);
+        this.saveBannerTimer = null;
+      }
+      return;
+    }
+    this.displayToast(message);
+  }
+
+  private displayToast(message: string): void {
     this.saveBannerText = message;
     this.saveStatusEl.textContent = message;
     this.saveStatusEl.classList.add('visible');
@@ -462,6 +479,24 @@ export class GameHud {
       this.saveStatusEl.classList.remove('visible');
       this.saveBannerText = '';
     }, 2800);
+  }
+
+  private syncToastWithDrawer(): void {
+    if (this.activeTab !== 'city') {
+      if (this.saveBannerText) this.deferredSaveBannerText = this.saveBannerText;
+      this.saveBannerText = '';
+      this.saveStatusEl.classList.remove('visible');
+      if (this.saveBannerTimer !== null) {
+        window.clearTimeout(this.saveBannerTimer);
+        this.saveBannerTimer = null;
+      }
+      return;
+    }
+    if (this.deferredSaveBannerText) {
+      const message = this.deferredSaveBannerText;
+      this.deferredSaveBannerText = '';
+      this.displayToast(message);
+    }
   }
 
   private buildShell(): void {
@@ -811,6 +846,7 @@ export class GameHud {
       this.activeTab = 'city';
       this.updateNavStyles();
       this.drawerEl.classList.add('hidden');
+      this.syncToastWithDrawer();
       this.callbacks.onSelectRank(true);
       return;
     }
@@ -826,6 +862,7 @@ export class GameHud {
       }
     }
     this.lastDrawerKey = '';
+    this.syncToastWithDrawer();
     this.updateNavStyles();
   }
 
@@ -836,6 +873,7 @@ export class GameHud {
   }
 
   public update(snapshot: SimulationSnapshot, selection: SelectionState): void {
+    this.syncToastWithDrawer();
     const fin = snapshot.company.finances;
     const cashWhole = Math.round(fin.cash);
     this.cashEl.textContent = `US$${fin.cash.toLocaleString('en-US', {
@@ -926,9 +964,11 @@ export class GameHud {
       pickupName: 'Harare Central Rank',
       destinationName: snapshot.routes[0]?.name ?? 'Mbare Musika Terminus',
     });
+    const campaignOwnsFirstShift =
+      snapshot.missionSummary.activeEntry?.mission.id === 'm1_01_first_fare';
     const paused = skipped || minimized;
     const drawerOpen = this.activeTab !== 'city';
-    const visible = !drawerOpen && !complete && (Boolean(step) || paused);
+    const visible = !campaignOwnsFirstShift && !drawerOpen && !complete && (Boolean(step) || paused);
     this.onboardingStripEl.classList.toggle('hidden', !visible);
     if (!visible) {
       this.lastOnboardingStripKey = '';
@@ -965,6 +1005,7 @@ export class GameHud {
     this.activeStorySubTab = subTab;
     this.lastDrawerKey = '';
     this.drawerEl.classList.remove('hidden');
+    this.syncToastWithDrawer();
     this.updateNavStyles();
   }
 
@@ -974,6 +1015,7 @@ export class GameHud {
     if (districtId) this.selectedDistrictId = districtId;
     this.lastDrawerKey = '';
     this.drawerEl.classList.remove('hidden');
+    this.syncToastWithDrawer();
     this.updateNavStyles();
   }
 
@@ -990,6 +1032,7 @@ export class GameHud {
       (window.innerWidth <= 860 && Boolean(selection.kind));
 
     if (hideForOverlay) {
+      this.storyPillEl.classList.remove('is-first-shift-result');
       if (!this.storyPillEl.classList.contains('hidden')) {
         this.storyPillEl.classList.add('hidden');
       }
@@ -1001,28 +1044,54 @@ export class GameHud {
     const nextObj = snapshot.activeStoryObjectives.find((o) => !o.completed);
     const activeMission = snapshot.missionSummary.activeEntry;
     const nextMissionObj = activeMission?.primaryProgress.find((o) => !o.completed);
+    const firstShiftComplete = snapshot.missionBoard.some(
+      (entry) => entry.mission.id === 'm1_01_first_fare' && entry.availability === 'completed'
+    );
+    const nextAvailableMission = firstShiftComplete
+      ? snapshot.missionBoard.find((entry) => entry.availability === 'available')
+      : undefined;
+    const missionRewardIndex = snapshot.financeLedger.transactions.findIndex(
+      (tx) => tx.category === 'progression_reward' && tx.entityId === 'm1_01_first_fare'
+    );
+    // The fare and campaign reward are distinct authoritative ledger entries.
+    // M1.1 records the fare immediately before its once-only mission reward.
+    const firstFare = missionRewardIndex >= 0
+      ? snapshot.financeLedger.transactions
+          .slice(missionRewardIndex + 1)
+          .find((tx) => tx.category === 'fare_revenue')
+      : undefined;
+    const firstShiftReward = missionRewardIndex >= 0
+      ? snapshot.financeLedger.transactions[missionRewardIndex]
+      : undefined;
     const key =
       `${chapter.chapterNumber}|${snapshot.storyDecisionPending ? 1 : 0}|${snapshot.storySecondaryDecisionPending ? 1 : 0}|` +
       `${nextObj ? `${nextObj.id}:${nextObj.current}/${nextObj.target}` : 'done'}|` +
-      `${activeMission ? `${activeMission.mission.id}:${activeMission.availability}:${nextMissionObj ? `${nextMissionObj.current}/${nextMissionObj.target}` : 'ok'}` : `none:${snapshot.missionSummary.completedCount}`}`;
+      `${activeMission ? `${activeMission.mission.id}:${activeMission.availability}:${nextMissionObj ? `${nextMissionObj.current}/${nextMissionObj.target}` : 'ok'}` : `none:${snapshot.missionSummary.completedCount}`}|` +
+      `${firstShiftComplete}:${nextAvailableMission?.mission.id ?? ''}:${firstFare?.id ?? ''}:${firstShiftReward?.id ?? ''}`;
     if (key === this.lastStoryPillKey) return;
     this.lastStoryPillKey = key;
 
     const speaker = activeMission
       ? getCharacterById(activeMission.mission.giverId)
+      : firstShiftComplete && nextAvailableMission
+        ? getCharacterById(nextAvailableMission.mission.giverId)
       : getCharacterById(chapter.leadSpeakerId);
     const secSpeaker = chapter.secondaryDecision
       ? getCharacterById(chapter.secondaryDecision.speakerId)
       : speaker;
     const kickerText = activeMission
       ? `Stage ${snapshot.missionSummary.stage.stageIndex} · M${activeMission.mission.chapterNumber}.${activeMission.mission.sequenceIndex} ${activeMission.mission.title}`
-      : `${chapter.monthLabel} · Ch.${chapter.chapterNumber} ${chapter.title}`;
+      : firstShiftComplete
+        ? 'FIRST SHIFT COMPLETE · NEXT OPPORTUNITY'
+        : `${chapter.monthLabel} · Ch.${chapter.chapterNumber} ${chapter.title}`;
     const summaryText = activeMission
       ? activeMission.availability === 'failed'
         ? `Failed — tap to retry`
         : nextMissionObj
           ? `${nextMissionObj.label} (${nextMissionObj.current}/${nextMissionObj.target})`
           : 'Completing mission...'
+      : firstShiftComplete
+        ? `Fare +US$${firstFare?.amount.toFixed(2) ?? '—'} · Mission +US$${firstShiftReward?.amount.toFixed(2) ?? '—'} · Next: ${nextAvailableMission ? `M${nextAvailableMission.mission.chapterNumber}.${nextAvailableMission.mission.sequenceIndex} ${nextAvailableMission.mission.title}` : 'Open Missions'}`
       : snapshot.storyDecisionPending
         ? `${speaker.name}: Decision ready`
         : snapshot.storySecondaryDecisionPending
@@ -1031,6 +1100,7 @@ export class GameHud {
             ? `${nextObj.label} (${nextObj.current}/${nextObj.target})`
             : 'All chapter goals ready';
 
+    this.storyPillEl.classList.toggle('is-first-shift-result', firstShiftComplete);
     this.storyPillEl.classList.remove('hidden');
     this.storyPillEl.innerHTML = `
       <span class="story-pill-avatar" style="background:${speaker.accentColor}">${speaker.monogram}</span>
@@ -1044,7 +1114,7 @@ export class GameHud {
     this.storyPillEl
       .querySelector('#btn-story-pill-open')
       ?.addEventListener('click', () => {
-        this.openStoryDrawer('chapter');
+        this.openStoryDrawer(firstShiftComplete ? 'missions' : 'chapter');
         this.renderDrawerIfNeeded(snapshot, selection);
       });
     this.storyPillEl
@@ -1059,6 +1129,7 @@ export class GameHud {
     this.activeStaffSubTab = subTab;
     this.lastDrawerKey = '';
     this.drawerEl.classList.remove('hidden');
+    this.syncToastWithDrawer();
     this.updateNavStyles();
   }
 

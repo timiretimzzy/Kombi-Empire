@@ -15,6 +15,7 @@ import { expect, test, type Page } from '@playwright/test';
  */
 
 const SHOT_DIR = path.resolve(process.cwd(), 'docs/reports/screenshots/ke-ui1');
+const FIRST_SHIFT_SHOT_DIR = path.resolve(process.cwd(), 'docs/reports/screenshots/ke-first-shift1');
 
 const PRESERVED_HUD_TESTIDS = [
   'drv-passenger-trip',
@@ -73,7 +74,12 @@ interface KombiAppHook {
   engine: {
     getSnapshot: () => {
       onboardingGuide: { skipped: boolean; minimized: boolean };
+      missionBoard: { mission: { id: string; title: string; chapterNumber: number; sequenceIndex: number }; availability: string; optionalBonusClaimed: boolean }[];
+      financeLedger: { transactions: { id: string; category: string; amount: number; entityId?: string }[] };
     };
+    abandonCampaignMission: () => boolean;
+    startCampaignMission: (missionId: string) => { ok: boolean };
+    markOnboardingStep: (stepId: string) => boolean;
   };
   enterDrivingMode: (vehicleId?: string) => boolean;
   isDrivingMode: () => boolean;
@@ -404,6 +410,7 @@ test.describe('KE-UI1 — road-first driving HUD', () => {
   test('road dominates desktop and mobile while every state stays functional', async ({ page }, testInfo) => {
     test.setTimeout(300_000);
     await fs.mkdir(SHOT_DIR, { recursive: true });
+    await fs.mkdir(FIRST_SHIFT_SHOT_DIR, { recursive: true });
 
     const consoleErrors: string[] = [];
     const pageErrors: string[] = [];
@@ -484,14 +491,22 @@ test.describe('KE-UI1 — road-first driving HUD', () => {
     await expect(page.locator('[data-drv="speed-val"]')).toBeVisible();
     await assertNoDeveloperCopy(page, 'road-first driving HUD');
 
-    // Compact coachmark is dismissible and restorable; skipped/minimized states
-    // go through the existing engine callbacks and never become a permanent wall.
+    // Campaign is the single first-shift guide. The preserved legacy guide is
+    // still available in Free Play and its existing skip/minimize actions work.
     const readGuideFlags = () =>
       page.evaluate(() => {
         const guide = (window as unknown as { __KOMBI_APP__: KombiAppHook }).__KOMBI_APP__
           .engine.getSnapshot().onboardingGuide;
         return { skipped: guide.skipped, minimized: guide.minimized };
       });
+    await expect(page.getByTestId('drv-driving-onboarding')).toBeHidden();
+    if (testInfo.project.name === 'chromium') {
+      await page.screenshot({ path: path.join(FIRST_SHIFT_SHOT_DIR, '03_after_driving_primary_guide.png'), animations: 'disabled' });
+    }
+    await page.evaluate(() =>
+      (window as unknown as { __KOMBI_APP__: KombiAppHook }).__KOMBI_APP__
+        .engine.abandonCampaignMission()
+    );
     await expect(page.getByTestId('drv-driving-onboarding')).toBeVisible();
     await expect(page.getByTestId('btn-drv-guide-skip')).toHaveAttribute('aria-label', 'Skip driving guide');
     await page.getByTestId('btn-drv-guide-skip').click();
@@ -510,6 +525,15 @@ test.describe('KE-UI1 — road-first driving HUD', () => {
     await page.locator('[data-action="close-drawer"]').click();
     await expect(page.getByTestId('drv-driving-onboarding')).toBeVisible();
     expect((await readGuideFlags()).minimized).toBe(false);
+    expect(await page.evaluate(() =>
+      (window as unknown as { __KOMBI_APP__: KombiAppHook }).__KOMBI_APP__
+        .engine.startCampaignMission('m1_01_first_fare').ok
+    )).toBe(true);
+    await page.evaluate(() =>
+      (window as unknown as { __KOMBI_APP__: KombiAppHook }).__KOMBI_APP__
+        .engine.markOnboardingStep('enter_driving')
+    );
+    await expect(page.getByTestId('drv-driving-onboarding')).toBeHidden();
 
     for (const viewport of [
       { width: 1366, height: 820, file: '01_desktop_1366x820.png' },
@@ -554,6 +578,7 @@ test.describe('KE-UI1 — road-first driving HUD', () => {
     await expect(page.locator('[data-drv="prompt-wrap"]')).toBeVisible();
     await expect(page.getByTestId('btn-drv-interact')).toBeVisible();
     await expect(page.getByTestId('btn-drv-interact')).toHaveText(/board/i);
+    await expect(page.locator('[data-drv="context-hint"]')).toHaveText('');
     expect((await readLayout(page)).collisions).toEqual([]);
     if (testInfo.project.name === 'chromium') {
       await page.screenshot({ path: path.join(SHOT_DIR, '06_pickup.png') });
@@ -568,8 +593,66 @@ test.describe('KE-UI1 — road-first driving HUD', () => {
     expect(withTrip.visibleTotalDistanceNodes).toEqual(['[data-drv="nav-dist"]']);
     expect(withTrip.duplicateVisibleDestinationTextNodes).toEqual([]);
     expect(withTrip.duplicateVisibleTotalDistanceTextNodes).toEqual([]);
-    await expect(page.locator('[data-drv="guide-full-title"]')).toContainText('Mbare Musika Terminus');
-    await expect(page.locator('[data-drv="guide-title"]')).not.toContainText('Mbare Musika Terminus');
+    await expect(page.getByTestId('drv-driving-onboarding')).toBeHidden();
+    await expect(page.getByTestId('drv-turn-guidance')).toBeVisible();
+    await expect(page.getByTestId('drv-passenger-trip')).toContainText('Mbare Musika Terminus');
+    if (testInfo.project.name === 'chromium') {
+      await page.screenshot({ path: path.join(FIRST_SHIFT_SHOT_DIR, '04_after_boarding_feedback.png'), animations: 'disabled' });
+    }
+
+    // Boarding feedback is retained while the dispatch drawer is open, and the
+    // drawer can still be scrolled to its later controls at phone widths.
+    await expect(page.locator('[data-drv="toast"]')).toHaveClass(/visible/);
+    await page.getByTestId('btn-drv-missions').click();
+    const drawerToast = page.locator('[data-drv="toast"]');
+    await expect(drawerToast).toHaveClass(/suppressed/);
+    const drawerScroll = page.locator('[data-drv="drawer"]');
+    for (const viewport of [{ width: 390, height: 844 }, { width: 360, height: 800 }]) {
+      await page.setViewportSize(viewport);
+      await page.waitForTimeout(180);
+      const drawerMetrics = await drawerScroll.evaluate((el) => ({
+        scrollHeight: el.scrollHeight,
+        clientHeight: el.clientHeight,
+      }));
+      expect(drawerMetrics.scrollHeight).toBeGreaterThan(drawerMetrics.clientHeight);
+      await drawerScroll.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+      expect(await drawerScroll.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth))
+        .toBeLessThanOrEqual(2);
+      const toastCollision = await page.evaluate(() => {
+        const toast = document.querySelector<HTMLElement>('[data-drv="toast"]')!;
+        const drawer = document.querySelector<HTMLElement>('[data-drv="drawer"]')!;
+        const close = document.querySelector<HTMLElement>('[data-drv="drawer"] [data-action="close-drawer"]')!;
+        const toastRect = toast.getBoundingClientRect();
+        const drawerRect = drawer.getBoundingClientRect();
+        const closeRect = close.getBoundingClientRect();
+        const intersects = (a: DOMRect, b: DOMRect) =>
+          a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+        return {
+          visible: toast.classList.contains('visible') && !toast.classList.contains('suppressed'),
+          drawer: intersects(toastRect, drawerRect),
+          close: intersects(toastRect, closeRect),
+        };
+      });
+      expect(toastCollision.visible && toastCollision.drawer).toBe(false);
+      expect(toastCollision.visible && toastCollision.close).toBe(false);
+    }
+    await page.evaluate(() => {
+      const app = (window as unknown as { __KOMBI_APP__: KombiAppHook }).__KOMBI_APP__;
+      const session = app.getDrivingSession()!;
+      session.physics.x += 90;
+      session.physics.z += 90;
+    });
+    await page.waitForFunction(() => {
+      const app = (window as unknown as { __KOMBI_APP__: KombiAppHook }).__KOMBI_APP__;
+      return app.getDrivingSession()?.getSummary().nearbyPrompt === null;
+    });
+    await page.waitForTimeout(3700);
+    await page.locator('[data-action="close-drawer"]').click();
+    await expect(drawerToast).toHaveClass(/visible/);
+    await expect(drawerToast).not.toHaveClass(/suppressed/);
+    await page.setViewportSize({ width: 1366, height: 820 });
+    await page.waitForTimeout(220);
 
     // Wrong-stop warning is an edge alert, never a centre card.
     const wrongStop = await getPoi(page, 'poi_southerton_stop');
@@ -706,9 +789,24 @@ test.describe('KE-UI1 — road-first driving HUD', () => {
     if (testInfo.project.name === 'chromium') {
       await page.screenshot({ path: path.join(SHOT_DIR, '10_mobile_390x844.png') });
     }
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.waitForTimeout(220);
+    const narrowPhoneLayout = await readLayout(page);
+    if (testInfo.project.name === 'chromium') {
+      await page.screenshot({ path: path.join(FIRST_SHIFT_SHOT_DIR, '07_driving_hud_360x800.png'), animations: 'disabled' });
+    }
+    expectRoadFirstMobile(narrowPhoneLayout);
+    await expect(page.getByTestId('driving-touch-controls')).toBeVisible();
+    await expect(page.getByTestId('btn-drv-quick-camera')).toBeHidden();
+    await page.getByTestId('btn-drv-missions').click();
+    await expect(page.getByTestId('btn-drv-camera')).toBeVisible();
+    await page.locator('[data-action="close-drawer"]').click();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth))
+      .toBeLessThanOrEqual(2);
 
     // Correct drop-off keeps the passenger journey contract intact.
     await page.setViewportSize({ width: 1366, height: 820 });
+    await page.waitForTimeout(260);
     const destination = await getPoi(page, 'poi_mbare_stop');
     await placeKombiAt(page, destination);
     await waitForPromptKind(page, 'alight_passengers', true);
@@ -727,6 +825,32 @@ test.describe('KE-UI1 — road-first driving HUD', () => {
       () => !(window as unknown as { __KOMBI_APP__: KombiAppHook }).__KOMBI_APP__.isDrivingMode(),
       { timeout: 15_000 }
     );
+    await expect(page.getByTestId('btn-story-pill-open')).toContainText('FIRST SHIFT COMPLETE');
+    await expect(page.getByTestId('btn-story-pill-open')).toContainText('Fare +US$');
+    await expect(page.getByTestId('btn-story-pill-open')).toContainText('Mission +US$');
+    await expect(page.getByTestId('btn-story-pill-open')).toContainText('Next: M1.2');
+    const firstShiftLedger = await page.evaluate(() => {
+      const snapshot = (window as unknown as { __KOMBI_APP__: KombiAppHook }).__KOMBI_APP__
+        .engine.getSnapshot();
+      const rewardIndex = snapshot.financeLedger.transactions.findIndex(
+        (tx) => tx.category === 'progression_reward' && tx.entityId === 'm1_01_first_fare'
+      );
+      return {
+        fare: rewardIndex >= 0
+          ? snapshot.financeLedger.transactions.slice(rewardIndex + 1).find((tx) => tx.category === 'fare_revenue')?.amount
+          : undefined,
+        reward: rewardIndex >= 0 ? snapshot.financeLedger.transactions[rewardIndex].amount : undefined,
+        bonusClaimed: snapshot.missionBoard.find((entry) => entry.mission.id === 'm1_01_first_fare')?.optionalBonusClaimed,
+        next: snapshot.missionBoard.find((entry) => entry.availability === 'available')?.mission.id,
+      };
+    });
+    expect(firstShiftLedger.fare).toBeGreaterThan(0);
+    expect([120, 160]).toContain(firstShiftLedger.reward);
+    expect(firstShiftLedger.bonusClaimed).toBe(firstShiftLedger.reward === 160);
+    expect(firstShiftLedger.next).toBe('m1_02_clean_run');
+    if (testInfo.project.name === 'chromium') {
+      await page.screenshot({ path: path.join(FIRST_SHIFT_SHOT_DIR, '05_after_first_shift_result.png'), animations: 'disabled' });
+    }
     if (testInfo.project.name === 'chromium') {
       await page.screenshot({ path: path.join(SHOT_DIR, '12_management_transition_after.png') });
     }

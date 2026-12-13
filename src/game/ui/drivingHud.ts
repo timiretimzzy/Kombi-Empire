@@ -241,6 +241,8 @@ export class DrivingHud {
 
   private lastToastText = '';
   private toastTimer: number | null = null;
+  private toastRemainingMs = 3600;
+  private toastDeadlineMs = 0;
   private drawerOpen = false;
   private minimapCollapsed = false;
   private lastDrawerSignature = '';
@@ -590,6 +592,8 @@ export class DrivingHud {
     }
     this.elToast.classList.remove('visible', 'suppressed');
     this.lastToastText = '';
+    this.toastRemainingMs = 3600;
+    this.toastDeadlineMs = 0;
     this.lastHudSignature = '';
   }
 
@@ -799,6 +803,7 @@ export class DrivingHud {
     // it is dismissible and remains available from the help/controls drawer.
     const visible =
       Boolean(step) &&
+      snapshot.missionSummary.activeEntry?.mission.id !== 'm1_01_first_fare' &&
       !guide.skipped &&
       !guide.minimized &&
       !isOnboardingComplete(guide) &&
@@ -908,12 +913,14 @@ export class DrivingHud {
   /** Retained for compatibility; the visual cue is the single prompt/action. */
   private updateContextHint(summary: DrivingSessionSummary, phys: DrivingPhysicsState): void {
     let hint = '';
-    if (summary.wrongWay) {
+    if (summary.nearbyPrompt?.canExecute) {
+      // The contextual action button already names the exact interaction; do not
+      // repeat it in a second edge hint while the player is lining up to stop.
+      hint = '';
+    } else if (summary.wrongWay) {
       hint = 'TURN AROUND — THIS LANE RUNS ONE WAY';
     } else if (summary.guidance.offRoute) {
       hint = 'R — RECOVER TO THE AMBER ROUTE';
-    } else if (summary.nearbyPrompt?.canExecute) {
-      hint = `E — ${summary.nearbyPrompt.label.toUpperCase()}`;
     } else if (phys.speedKmh > phys.speedLimitKmh + 8) {
       hint = `BRAKE — ${Math.round(phys.speedLimitKmh)} KM/H LIMIT`;
     } else if (phys.speedKmh < 1 && phys.gear === 'N' && phys.engineRunning) {
@@ -986,17 +993,35 @@ export class DrivingHud {
   }
 
   private updateToast(summary: DrivingSessionSummary, suppressed: boolean): void {
-    this.elToast.classList.toggle('suppressed', suppressed);
     if (summary.lastNotification && summary.lastNotification !== this.lastToastText) {
       this.lastToastText = summary.lastNotification;
       this.elToastText.textContent = summary.lastNotification;
+      this.toastRemainingMs = 3600;
       this.elToast.classList.add('visible');
       if (this.toastTimer !== null) window.clearTimeout(this.toastTimer);
+      this.toastTimer = null;
+      this.toastDeadlineMs = 0;
+    }
+
+    this.elToast.classList.toggle('suppressed', suppressed);
+    if (suppressed) {
+      if (this.toastTimer !== null) {
+        this.toastRemainingMs = Math.max(0, this.toastDeadlineMs - performance.now());
+        window.clearTimeout(this.toastTimer);
+        this.toastTimer = null;
+      }
+      return;
+    }
+
+    if (this.lastToastText && this.toastTimer === null && this.toastRemainingMs > 0) {
+      this.elToast.classList.add('visible');
+      this.toastDeadlineMs = performance.now() + this.toastRemainingMs;
       this.toastTimer = window.setTimeout(() => {
         this.toastTimer = null;
+        this.toastRemainingMs = 0;
         this.elToast.classList.remove('visible');
         this.lastHudSignature = '';
-      }, 3600);
+      }, this.toastRemainingMs);
     }
   }
 
@@ -1129,7 +1154,8 @@ export class DrivingHud {
 
     const promptVisible = this.updatePrompt(summary);
     const alertVisible = this.updateAlert(summary, phys);
-    this.updateToast(summary, alertVisible || promptVisible);
+    const coachmarkVisible = !this.elOnboarding.classList.contains('hidden');
+    this.updateToast(summary, alertVisible || promptVisible || this.drawerOpen || coachmarkVisible);
 
     for (const btn of this.elAssistButtons.querySelectorAll<HTMLButtonElement>('[data-assist-mode]')) {
       btn.classList.toggle('active', btn.dataset.assistMode === this.currentAssist.assistMode);
