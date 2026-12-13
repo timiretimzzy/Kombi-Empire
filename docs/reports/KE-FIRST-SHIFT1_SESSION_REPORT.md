@@ -54,8 +54,8 @@ The first sandboxed build/browser attempt hit a Vite config filesystem permissio
 
 ## Lifecycle status
 
-- **Implemented:** Yes, in the workspace.
-- **Tested:** Focused unit, typecheck, production build, 9 campaign/HUD browser tests, and 3 draw-call tests passed; full Vitest suite not run.
-- **Independently verified:** PASS for inspected UI changes and focused automated checks.
+- **Implemented:** Yes, committed at `acb5f999f9f76c1c9026fd2be72c9e480214e8ca` on `codex/deep-audit-experience` and published to `https://github.com/timiretimzzy/Kombi-Empire`.
+- **Tested:** Focused unit, typecheck, production build, 9 campaign/HUD browser tests, 3 draw-call tests, and live HTTPS + Playwright E2E first-shift/mobile/reload smoke passed; full Vitest suite carries documented pre-existing backend writer-lock failure.
+- **Independently verified:** PASS for inspected UI changes and focused automated checks; pre-cutover `release-auditor` returned `PASS WITH LIMITS`.
 - **Human validated:** PENDING.
-- **Deployed:** NO.
+- **Deployed:** YES — Controlled beta deployed to `https://timire.co.zw/kombi-empire/` (`0.9.0-rc.10-ke-first-shift1-bp1` @ `acb5f99`, rollback `0.9.0-rc.10` preserved). Full details in `docs/reports/KE-FIRST-SHIFT1_DEPLOYMENT_REPORT.md`.
