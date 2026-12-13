@@ -41,6 +41,7 @@ const ASSIST: DrivingAssistSettings = { assistMode: 'standard', steeringSensitiv
 
 const THROTTLE: DrivingControlInput = { throttle: 1, brake: 0, steer: 0, handbrake: false, horn: false };
 const BRAKE: DrivingControlInput = { throttle: 0, brake: 1, steer: 0, handbrake: false, horn: false };
+const CONFLICTING_INPUT: DrivingControlInput = { throttle: 1, brake: 1, steer: 0, handbrake: false, horn: false };
 const COAST: DrivingControlInput = { throttle: 0, brake: 0, steer: 0, handbrake: false, horn: false };
 
 let fastSegment: OpenWorldRoadSegment;
@@ -260,6 +261,29 @@ describe('KE-DRIVE1 — deliberate, physical kombi handling', () => {
     for (let i = 0; i < 10; i += 1) stepVehiclePhysics(state, BRAKE, context(), DT);
     expect(state.gear).toBe('R');
     expect(state.reversing).toBe(true);
+  });
+
+  it('brake input wins over throttle and holds at a stop until the conflict clears', () => {
+    const state = createInitialDrivingState(segmentPose());
+    const brakeOnly = createInitialDrivingState(segmentPose());
+    setSpeed(state, 60);
+    setSpeed(brakeOnly, 60);
+    stepVehiclePhysics(state, CONFLICTING_INPUT, context(), DT);
+    stepVehiclePhysics(brakeOnly, BRAKE, context(), DT);
+    expect(state.forwardSpeedMs).toBeLessThan(60 / 3.6);
+    expect(state.forwardSpeedMs).toBe(brakeOnly.forwardSpeedMs);
+    expect(state.braking).toBe(true);
+
+    let guard = 0;
+    while (state.speedKmh > 0.5 && guard < 400) {
+      stepVehiclePhysics(state, CONFLICTING_INPUT, context(), DT);
+      guard += 1;
+    }
+    for (let i = 0; i < 20; i += 1) {
+      stepVehiclePhysics(state, CONFLICTING_INPUT, context(), DT);
+      expect(state.gear).not.toBe('R');
+      expect(state.forwardSpeedMs).toBe(0);
+    }
   });
 
   it('holds a predictable full-lock yaw rate from 40 to 130 km/h', () => {

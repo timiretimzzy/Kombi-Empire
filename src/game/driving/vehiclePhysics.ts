@@ -422,7 +422,9 @@ export function stepVehiclePhysics(
   const isAssisted = assist.assistMode === 'assisted';
 
   // Longitudinal acceleration, braking, and reverse (with clean stop-pause before reverse!)
-  if (throttle > 0.02) {
+  // A held brake must win over throttle while moving forward. This covers
+  // overlapping pedal/key inputs without changing the neutral or reverse path.
+  if (throttle > 0.02 && (brake <= 0.02 || vF < -0.4)) {
     state.reverseHoldSec = 0;
     if (vF < -0.4) {
       vF += spec.brakeDecelMs2 * surface.surfaceFriction * dt;
@@ -436,6 +438,12 @@ export function stepVehiclePhysics(
       vF = Math.max(0, vF - brake * spec.brakeDecelMs2 * brakeBoost * conditionFactor * surface.surfaceFriction * dt);
       state.braking = true;
       state.reverseHoldSec = 0.28; // brief stop cushion before reverse engages
+    } else if (throttle > 0.02) {
+      // Conflicting forward and reverse commands settle at a stop instead of
+      // silently selecting reverse while both controls remain held.
+      vF = 0;
+      state.braking = true;
+      state.reverseHoldSec = 0;
     } else if (state.reverseHoldSec > 0) {
       vF = 0;
       state.braking = true;
