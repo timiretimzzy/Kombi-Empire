@@ -3,7 +3,15 @@
 All notable changes to **Kombi Empire** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased] — `KE-GEO2`: Harare Driving Authenticity
+## [0.9.0-rc.10-ke-geo3] — 2026-12-14 (`KE-GEO3`: Road Surface Integrity, Functional Traffic Signals & Navigation Guidance)
+
+### Added & Fixed (2026-12-14)
+- **Sidewalk & Intersection Surface Integrity (`src/game/world/harareRoadSurfaceGeometry.ts`, `harareDrivingScene.ts`):** Added per-endpoint junction setback and carriageway intrusion filtering (`buildCleanSidewalkSpans`) plus flush multi-arm asphalt junction aprons so pavements never intrude into intersecting or parallel carriageways.
+- **Functional 3-Aspect Approach-Oriented Traffic Signals (`harareJunctionControl.ts`, `harareDrivingScene.ts`, `drivingSession.ts`, `drivingHud.ts`):** Upgraded traffic robots to 5-DC GPU-instanced 3-lens (Red/Amber/Green) orthogonal NS/EW heads with 24 m dual-carriageway cluster phase sync, 22 m pole deduplication, flush-shielded lenses, removed dead static `propTrafficLight` gantries, and added compact HUD signal pill (`OSM`/`EST` provenance).
+- **LHT Lane-Centered Chevron Navigation Ribbon (`harareRoadSurfaceGeometry.ts`, `harareDrivingScene.ts`):** Derived the yellow navigation ribbon from authoritative `harareLaneGeometry.ts` LHT lane centers (including the active player segment from `0 m` + smooth quadratic Bézier junction fillets + Highveld/bridge elevation) with an animated Canvas 2D forward-pointing amber chevron texture (`0` SVG).
+- **Validation:** `tests/unit/keGeo3Integrity.test.ts` (`3/3` PASS), `35/35` unit suites (`192/192` tests), `0/448` SVG violations, Chromium + Firefox Playwright (`61.1 FPS`, `97/114 < 120` DC, `0 px` mobile overflow with & without signal pill), and Round 2 independent read-only `technical-qa-verifier` `PASS`.
+
+## [0.9.0-rc.10-ke-geo2] — 2026-12-14 (`KE-GEO2`: Harare Driving Authenticity)
 
 ### Added & Changed (2026-12-14)
 - **Multi-Lane Zimbabwean LHT Geometry (`src/game/world/harareLaneGeometry.ts`):** Authoritative per-segment lane layouts separating `osm_mapped` vs `class_inferred` provenance, divided medians, shoulders, footprint clamping, and player lane classification.

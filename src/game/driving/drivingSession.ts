@@ -30,6 +30,7 @@ import {
 } from '../world/harareLaneGeometry';
 import {
   evaluateJunctionSignal,
+  getJunctionDescriptor,
   type JunctionSignalState,
 } from './harareJunctionControl';
 import { sampleHarareRoadSurface } from '../world/harareOpenWorldMap';
@@ -180,6 +181,13 @@ export interface DrivingSessionSummary {
   mastery: DrivingMasteryLevels | null;
   nearbyPrompt: DrivingPromptAction | null;
   activeContract: ActiveDrivingContract | null;
+  /** KE-GEO3: upcoming signalized junction within 85 m along current approach, if any. */
+  aheadSignal: {
+    aspect: 'red' | 'amber' | 'green';
+    controlSource: 'osm_mapped_signal' | 'derived_signal_candidate';
+    distanceMeters: number;
+    timeRemainingSec: number;
+  } | null;
   lastNotification: string | null;
 }
 
@@ -1578,7 +1586,40 @@ export class HarareDrivingSession {
       mastery: this.bridge.getDrivingMasterySummary?.() ?? null,
       nearbyPrompt: this.getNearbyPrompt(),
       activeContract: this.activeContract,
+      aheadSignal: this.getUpcomingSignalHudCue(),
       lastNotification: this.lastNotification,
+    };
+  }
+
+  private getUpcomingSignalHudCue(): DrivingSessionSummary['aheadSignal'] {
+    const sample = sampleHarareRoadSurface(
+      this.physics.x,
+      this.physics.z,
+      false,
+      this.physics.headingRad
+    );
+    const fwdX = Math.sin(this.physics.headingRad);
+    const fwdZ = Math.cos(this.physics.headingRad);
+    const dot = fwdX * sample.tangent.x + fwdZ * sample.tangent.z;
+    const aheadNodeId = dot >= 0 ? sample.segment.toNodeId : sample.segment.fromNodeId;
+    const desc = getJunctionDescriptor(aheadNodeId);
+    if (desc.controlType !== 'signalized') return null;
+    const dist = Math.hypot(desc.x - this.physics.x, desc.z - this.physics.z);
+    if (dist > 85) return null;
+    const sig = evaluateJunctionSignal(
+      aheadNodeId,
+      this.physics.headingRad,
+      this.traffic.getSimTimeSeconds(),
+      this.traffic.getActiveProfile()?.hourBucket
+    );
+    if (sig.aspect !== 'red' && sig.aspect !== 'amber' && sig.aspect !== 'green') return null;
+    const controlSource =
+      sig.controlSource === 'osm_mapped_signal' ? 'osm_mapped_signal' : 'derived_signal_candidate';
+    return {
+      aspect: sig.aspect,
+      controlSource,
+      distanceMeters: Math.round(dist),
+      timeRemainingSec: sig.timeRemainingSec,
     };
   }
 

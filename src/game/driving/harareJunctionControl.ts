@@ -229,6 +229,9 @@ export function getJunctionDescriptor(nodeId: string): JunctionDescriptor {
     controlSource = 'hierarchy_yield';
   }
 
+  // Quantize phase offset to a 24 m x 24 m intersection cluster so paired dual-carriageway
+  // nodes (e.g. Mbare n_3950412275 & n_6092826511, 9 m apart) share the EXACT same phase!
+  const clusterKey = `${Math.round(coords.x / 24)}_${Math.round(coords.z / 24)}`;
   const desc: JunctionDescriptor = {
     nodeId,
     x: coords.x,
@@ -236,7 +239,7 @@ export function getJunctionDescriptor(nodeId: string): JunctionDescriptor {
     armCount,
     controlType,
     controlSource,
-    phaseOffsetSec: (hashNodeId(nodeId) % 24),
+    phaseOffsetSec: (hashNodeId(clusterKey) % 24),
     isMajorArterial: majorCount >= 2,
   };
 

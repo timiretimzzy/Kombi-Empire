@@ -1,0 +1,27 @@
+{
+  "browserName": "chromium",
+  "perf": {
+    "avgFrameMs": 16.38,
+    "avgFps": 61.1,
+    "p99FrameMs": 16.9,
+    "traffic": {
+      "seed": 20261214,
+      "paused": false,
+      "simTimeSeconds": 2.13,
+      "activeAgents": 29,
+      "fullLodCount": 13,
+      "reducedLodCount": 16,
+      "queuedAtSignalCount": 4,
+      "yieldingRoundaboutCount": 0,
+      "rankBoardingCount": 0,
+      "turningCount": 1,
+      "averageSpeedKmh": 41.1,
+      "districtId": "cbd",
+      "hourBucket": "dawn"
+    },
+    "heapMb": 104.6
+  },
+  "mobileOverflow": 0,
+  "mobileSignalOverflow": 0,
+  "errors": []
+}

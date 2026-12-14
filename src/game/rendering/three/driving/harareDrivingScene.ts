@@ -34,6 +34,11 @@ import {
 } from '../../../world/harareElevation';
 import { getRoadLaneLayout } from '../../../world/harareLaneGeometry';
 import {
+  buildCleanSidewalkSpans,
+  buildLaneCenteredNavPath,
+  type LaneCenteredNavPoint,
+} from '../../../world/harareRoadSurfaceGeometry';
+import {
   evaluateJunctionSignal,
   getSignalizedJunctionsInRect,
 } from '../../../driving/harareJunctionControl';
@@ -248,9 +253,12 @@ export class HarareDrivingScene {
   private readonly trafficDummy = new THREE.Object3D();
   private readonly trafficColorTmp = new THREE.Color();
 
-  // KE-GEO2 GPU-Instanced Harare Traffic Signal Robots (2 DC total: poles + live R/A/G lamps!)
+  // KE-GEO3 GPU-Instanced 3-Aspect Approach-Oriented Harare Traffic Robots (5 DC total)
   private readonly signalPoleInstanced: THREE.InstancedMesh;
-  private readonly signalLampInstanced: THREE.InstancedMesh;
+  private readonly signalHousingInstanced: THREE.InstancedMesh;
+  private readonly signalRedInstanced: THREE.InstancedMesh;
+  private readonly signalAmberInstanced: THREE.InstancedMesh;
+  private readonly signalGreenInstanced: THREE.InstancedMesh;
   private readonly signalDummy = new THREE.Object3D();
   private readonly signalColorTmp = new THREE.Color();
 
@@ -260,6 +268,7 @@ export class HarareDrivingScene {
   private lastPoiVersion = -1;
   private readonly navBeam: THREE.Mesh;
   private navRibbonMesh: THREE.Mesh | null = null;
+  private readonly navChevronTex: THREE.CanvasTexture;
   private readonly navRibbonMat: THREE.MeshBasicMaterial;
   private lastNavRibbonSignature = '';
 
@@ -444,20 +453,42 @@ export class HarareDrivingScene {
     }
     this.scene.add(this.trafficRoot);
 
-    // KE-GEO2 GPU-instanced Harare traffic robot poles + compact signal lens (2 DC)
-    const sigPoleGeo = new THREE.BoxGeometry(0.24, 4.2, 0.24);
-    sigPoleGeo.translate(0, 2.1, 0);
+    // KE-GEO3 GPU-instanced 3-aspect Harare traffic robots (poles, visor housings, R/A/G lenses = 5 DC)
+    const sigCap = 96; // Up to 48 nearby signalized junctions × 2 orthogonal approaches (NS + EW)
+    const sigPoleGeo = new THREE.CylinderGeometry(0.09, 0.11, 4.3, 6);
+    sigPoleGeo.translate(0, 2.15, 0);
     const sigPoleMat = new THREE.MeshLambertMaterial({ color: '#262b33' });
-    this.signalPoleInstanced = new THREE.InstancedMesh(sigPoleGeo, sigPoleMat, 48);
+    this.signalPoleInstanced = new THREE.InstancedMesh(sigPoleGeo, sigPoleMat, sigCap);
     this.signalPoleInstanced.count = 0;
     this.signalPoleInstanced.frustumCulled = false;
 
-    const sigLampGeo = new THREE.BoxGeometry(0.28, 0.28, 0.28);
-    const sigLampMat = new THREE.MeshBasicMaterial({ color: '#ffffff' });
-    this.signalLampInstanced = new THREE.InstancedMesh(sigLampGeo, sigLampMat, 48);
-    this.signalLampInstanced.count = 0;
-    this.signalLampInstanced.frustumCulled = false;
-    this.scene.add(this.signalPoleInstanced, this.signalLampInstanced);
+    const sigHouseGeo = new THREE.BoxGeometry(0.46, 1.2, 0.34);
+    const sigHouseMat = new THREE.MeshLambertMaterial({ color: '#161920' });
+    this.signalHousingInstanced = new THREE.InstancedMesh(sigHouseGeo, sigHouseMat, sigCap);
+    this.signalHousingInstanced.count = 0;
+    this.signalHousingInstanced.frustumCulled = false;
+
+    // Flush-shielded lens cylinder (0.35 m depth inside 0.34 m housing -> crisp front/back
+    // visibility along the approach axis with zero oblique cross-approach lens bleed!)
+    const sigLensGeo = new THREE.CylinderGeometry(0.115, 0.115, 0.35, 10);
+    sigLensGeo.rotateX(Math.PI / 2);
+    const sigLensMat = new THREE.MeshBasicMaterial({ color: '#ffffff' });
+    this.signalRedInstanced = new THREE.InstancedMesh(sigLensGeo, sigLensMat, sigCap);
+    this.signalAmberInstanced = new THREE.InstancedMesh(sigLensGeo, sigLensMat, sigCap);
+    this.signalGreenInstanced = new THREE.InstancedMesh(sigLensGeo, sigLensMat, sigCap);
+    this.signalRedInstanced.count = 0;
+    this.signalAmberInstanced.count = 0;
+    this.signalGreenInstanced.count = 0;
+    this.signalRedInstanced.frustumCulled = false;
+    this.signalAmberInstanced.frustumCulled = false;
+    this.signalGreenInstanced.frustumCulled = false;
+    this.scene.add(
+      this.signalPoleInstanced,
+      this.signalHousingInstanced,
+      this.signalRedInstanced,
+      this.signalAmberInstanced,
+      this.signalGreenInstanced
+    );
 
     // Live 3D amber GPS waypoint beam + Dijkstra road route ribbon
     const beamGeo = new THREE.CylinderGeometry(0.65, 2.2, 28, 14, 1, true);
@@ -471,15 +502,16 @@ export class HarareDrivingScene {
     this.navBeam = new THREE.Mesh(beamGeo, beamMat);
     this.scene.add(this.navBeam);
 
+    this.navChevronTex = createNavChevronTexture();
     this.navRibbonMat = new THREE.MeshBasicMaterial({
-      color: '#F59E0B',
+      map: this.navChevronTex,
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.92,
       side: THREE.DoubleSide,
       depthWrite: false,
       polygonOffset: true,
-      polygonOffsetFactor: -4,
-      polygonOffsetUnits: -4,
+      polygonOffsetFactor: -5,
+      polygonOffsetUnits: -5,
     });
 
     // Hero vehicle pivot + zero-FBO grounded contact shadow + zero-recompile headlight beam + RHD Cockpit!
@@ -876,6 +908,8 @@ export class HarareDrivingScene {
       navTarget.z
     );
     this.navBeam.rotation.y += dtSeconds * 0.9;
+    // Animate forward-pointing navigation chevrons smoothly along the lane
+    this.navChevronTex.offset.y = (this.navChevronTex.offset.y - dtSeconds * 0.85) % 1;
     this.syncNavRouteRibbon(session);
 
     // KE-LIFE1 rank NPCs use the already-updated camera cone; no extra render pass.
@@ -883,8 +917,9 @@ export class HarareDrivingScene {
   }
 
   private syncNavRouteRibbon(session: HarareDrivingSession): void {
+    const segIds = session.navRoute.segmentIds;
     const pts = session.navRoute.points;
-    const sig = `${HARARE_OPEN_WORLD.dataVersion}_${session.navRoute.distanceMeters}_${pts.length}_${pts[0]?.x ?? 0}_${pts[pts.length - 1]?.x ?? 0}`;
+    const sig = `${HARARE_OPEN_WORLD.dataVersion}_${session.navRoute.distanceMeters}_${segIds.length}_${segIds[0] ?? ''}_${segIds[segIds.length - 1] ?? ''}`;
     if (sig === this.lastNavRibbonSignature) return;
     this.lastNavRibbonSignature = sig;
 
@@ -893,11 +928,19 @@ export class HarareDrivingScene {
       this.navRibbonMesh.geometry.dispose();
       this.navRibbonMesh = null;
     }
-    if (!session.navRoute.reachable || pts.length < 2) return;
+    if (!session.navRoute.reachable || (segIds.length === 0 && pts.length < 2)) return;
 
-    // Limit ribbon to nearest 260 points along path for super-lightweight rendering
-    const clipped = pts.length > 260 ? pts.slice(0, 260) : pts;
-    const geo = createRibbonGeometry(clipped, -0.34, 0.34, 0.102, 0.2);
+    // KE-GEO3: Derive navigation ribbon strictly from authoritative LHT lane geometry
+    // with smooth Bézier intersection fillets and exact Highveld/bridge elevation.
+    const lanePath = buildLaneCenteredNavPath(
+      segIds,
+      { x: session.physics.x, z: session.physics.z },
+      320
+    );
+    const geo =
+      lanePath.length >= 2
+        ? createElevatedRibbonGeometry(lanePath, -0.58, 0.58, 0.055, 0.28)
+        : createRibbonGeometry(pts.length > 260 ? pts.slice(0, 260) : pts, -0.52, 0.52, 0.102, 0.28);
     this.navRibbonMesh = new THREE.Mesh(geo, this.navRibbonMat);
     this.navRibbonMesh.renderOrder = 4;
     this.scene.add(this.navRibbonMesh);
@@ -1244,8 +1287,9 @@ export class HarareDrivingScene {
   }
 
   /**
-   * KE-GEO2: Updates GPU-instanced Harare traffic robot poles & live R/A/G lamps
-   * around the player (2 draw calls total; 0 when no signalized junction is nearby).
+   * KE-GEO3: Updates GPU-instanced 3-aspect approach-oriented Harare traffic robots
+   * (NS + EW heads per signalized junction, Top=Red, Mid=Amber, Bot=Green = 5 DC total).
+   * Conflicting approaches never receive green simultaneously.
    */
   private syncTrafficSignalHeads(session: HarareDrivingSession): void {
     const px = session.physics.x;
@@ -1259,15 +1303,26 @@ export class HarareDrivingScene {
     );
     const simTime = session.traffic.getSimTimeSeconds();
     const hourBucket = session.traffic.getActiveProfile()?.hourBucket;
-    const heading = session.physics.headingRad;
+
+    const RED_ON = '#ff3b30';
+    const RED_OFF = '#2a1212';
+    const AMBER_ON = '#ffbe0b';
+    const AMBER_OFF = '#29200e';
+    const GREEN_ON = '#22c55e';
+    const GREEN_OFF = '#0f2617';
 
     let count = 0;
-    for (let i = 0; i < junctions.length && count < 48; i += 1) {
+    const placedClusters: Array<{ x: number; z: number }> = [];
+    for (let i = 0; i < junctions.length && count <= 94; i += 1) {
       const j = junctions[i];
+      // Deduplicate paired dual-carriageway nodes within 22 m so one clean signal pair
+      // controls the entire divided intersection without placing a pole in the median gap!
+      if (placedClusters.some((c) => Math.hypot(c.x - j.x, c.z - j.z) < 22)) {
+        continue;
+      }
       const outgoing = HARARE_OPEN_WORLD.adjacency.get(j.nodeId) ?? [];
       let nearRoundabout = false;
-      let kerbOffsetX = 6.8;
-      let kerbOffsetZ = 6.8;
+      let maxHalfW = 5.2;
       for (let e = 0; e < outgoing.length; e += 1) {
         const seg = HARARE_OPEN_WORLD.segmentsById.get(outgoing[e].segmentId);
         if (!seg) continue;
@@ -1275,48 +1330,78 @@ export class HarareDrivingScene {
           nearRoundabout = true;
           break;
         }
-        if (e === 0 && seg.points.length >= 2) {
-          const a = seg.points[0];
-          const b = seg.points[seg.points.length - 1];
-          const len = Math.max(1, Math.hypot(b.x - a.x, b.z - a.z));
-          const tx = (b.x - a.x) / len;
-          const tz = (b.z - a.z) / len;
-          const lat = seg.widthMeters * 0.5 + 1.9;
-          kerbOffsetX = tz * lat + tx * 4.5;
-          kerbOffsetZ = -tx * lat + tz * 4.5;
-        }
+        maxHalfW = Math.max(maxHalfW, seg.widthMeters * 0.5);
       }
       if (nearRoundabout) continue;
+      placedClusters.push({ x: j.x, z: j.z });
 
       const baseY = sampleHarareElevationMeters(j.x, j.z);
-      const sx = j.x + kerbOffsetX;
-      const sz = j.z + kerbOffsetZ;
-      this.signalDummy.position.set(sx, baseY, sz);
-      this.signalDummy.rotation.set(0, 0, 0);
-      this.signalDummy.scale.setScalar(1);
-      this.signalDummy.updateMatrix();
-      this.signalPoleInstanced.setMatrixAt(count, this.signalDummy.matrix);
+      const kerbDist = maxHalfW + 1.85;
 
-      this.signalDummy.position.set(sx, baseY + 4.05, sz);
-      this.signalDummy.updateMatrix();
-      this.signalLampInstanced.setMatrixAt(count, this.signalDummy.matrix);
+      // Two orthogonal approach-oriented signal heads per junction:
+      //   0: NS approach (faces North-South traffic, placed at NW/SE kerb corner)
+      //   1: EW approach (faces East-West traffic, placed at NE/SW kerb corner)
+      const approaches: ReadonlyArray<{
+        sx: number;
+        sz: number;
+        rotY: number;
+        headingRad: number;
+      }> = [
+        { sx: j.x - kerbDist, sz: j.z - kerbDist, rotY: 0, headingRad: 0 },
+        { sx: j.x + kerbDist, sz: j.z - kerbDist, rotY: Math.PI / 2, headingRad: Math.PI / 2 },
+      ];
 
-      const state = evaluateJunctionSignal(j.nodeId, heading, simTime, hourBucket);
-      if (state.aspect === 'green') this.signalColorTmp.set('#22c55e');
-      else if (state.aspect === 'amber') this.signalColorTmp.set('#f59e0b');
-      else this.signalColorTmp.set('#ef4444');
-      this.signalLampInstanced.setColorAt(count, this.signalColorTmp);
-      count += 1;
+      for (let a = 0; a < approaches.length && count < 96; a += 1) {
+        const ap = approaches[a];
+        const state = evaluateJunctionSignal(j.nodeId, ap.headingRad, simTime, hourBucket);
+
+        this.signalDummy.position.set(ap.sx, baseY, ap.sz);
+        this.signalDummy.rotation.set(0, ap.rotY, 0);
+        this.signalDummy.scale.setScalar(1);
+        this.signalDummy.updateMatrix();
+        this.signalPoleInstanced.setMatrixAt(count, this.signalDummy.matrix);
+
+        this.signalDummy.position.set(ap.sx, baseY + 4.3, ap.sz);
+        this.signalDummy.updateMatrix();
+        this.signalHousingInstanced.setMatrixAt(count, this.signalDummy.matrix);
+
+        // Top = Red (+4.64), Middle = Amber (+4.30), Bottom = Green (+3.96)
+        this.signalDummy.position.set(ap.sx, baseY + 4.64, ap.sz);
+        this.signalDummy.updateMatrix();
+        this.signalRedInstanced.setMatrixAt(count, this.signalDummy.matrix);
+        this.signalColorTmp.set(state.aspect === 'red' ? RED_ON : RED_OFF);
+        this.signalRedInstanced.setColorAt(count, this.signalColorTmp);
+
+        this.signalDummy.position.set(ap.sx, baseY + 4.3, ap.sz);
+        this.signalDummy.updateMatrix();
+        this.signalAmberInstanced.setMatrixAt(count, this.signalDummy.matrix);
+        this.signalColorTmp.set(state.aspect === 'amber' ? AMBER_ON : AMBER_OFF);
+        this.signalAmberInstanced.setColorAt(count, this.signalColorTmp);
+
+        this.signalDummy.position.set(ap.sx, baseY + 3.96, ap.sz);
+        this.signalDummy.updateMatrix();
+        this.signalGreenInstanced.setMatrixAt(count, this.signalDummy.matrix);
+        this.signalColorTmp.set(state.aspect === 'green' ? GREEN_ON : GREEN_OFF);
+        this.signalGreenInstanced.setColorAt(count, this.signalColorTmp);
+
+        count += 1;
+      }
     }
 
     this.signalPoleInstanced.count = count;
-    this.signalLampInstanced.count = count;
+    this.signalHousingInstanced.count = count;
+    this.signalRedInstanced.count = count;
+    this.signalAmberInstanced.count = count;
+    this.signalGreenInstanced.count = count;
     if (count > 0) {
       this.signalPoleInstanced.instanceMatrix.needsUpdate = true;
-      this.signalLampInstanced.instanceMatrix.needsUpdate = true;
-      if (this.signalLampInstanced.instanceColor) {
-        this.signalLampInstanced.instanceColor.needsUpdate = true;
-      }
+      this.signalHousingInstanced.instanceMatrix.needsUpdate = true;
+      this.signalRedInstanced.instanceMatrix.needsUpdate = true;
+      this.signalAmberInstanced.instanceMatrix.needsUpdate = true;
+      this.signalGreenInstanced.instanceMatrix.needsUpdate = true;
+      if (this.signalRedInstanced.instanceColor) this.signalRedInstanced.instanceColor.needsUpdate = true;
+      if (this.signalAmberInstanced.instanceColor) this.signalAmberInstanced.instanceColor.needsUpdate = true;
+      if (this.signalGreenInstanced.instanceColor) this.signalGreenInstanced.instanceColor.needsUpdate = true;
     }
   }
 
@@ -1484,20 +1569,41 @@ export class HarareDrivingScene {
           );
         }
 
-        // Raised concrete kerbs/sidewalks on CBD, primary, secondary, busy streets & bridge parapets
-        if (
-          isElevatedBridge ||
-          (!isUnpaved &&
-            (seg.roadClass === 'cbd_avenue' || seg.roadClass === 'arterial' || seg.roadClass === 'highway'))
-        ) {
-          const swWidth = isElevatedBridge ? 0.65 : seg.roadClass === 'cbd_avenue' ? 2.8 : 1.8;
-          const swY = isElevatedBridge ? roadY + 0.55 : 0.115;
+        // Elevated bridge parapets follow the bridge deck; ground-level sidewalks are trimmed
+        // cleanly back from intersections and filtered against ALL other carriageways below.
+        if (isElevatedBridge) {
+          const swWidth = 0.65;
+          const swY = roadY + 0.55;
           sidewalkGeos.push(
             createRibbonGeometry(piece.points, -halfW - swWidth, -halfW - 0.04, swY, 0.25, piece.startArcMeters)
           );
           sidewalkGeos.push(
             createRibbonGeometry(piece.points, halfW + 0.04, halfW + swWidth, swY, 0.25, piece.startArcMeters)
           );
+        }
+      }
+
+      // KE-GEO3: Clean non-intruding ground-level sidewalks trimmed at junctions and verified
+      // outside every intersecting or parallel carriageway (zero pavement bleeding across roads!)
+      if (
+        !isElevatedBridge &&
+        !isUnpaved &&
+        !seg.isRoundabout &&
+        (seg.roadClass === 'cbd_avenue' || seg.roadClass === 'arterial' || seg.roadClass === 'highway')
+      ) {
+        const swWidth = seg.roadClass === 'cbd_avenue' ? 2.6 : 1.7;
+        const swY = 0.088;
+        const cleanSpans = buildCleanSidewalkSpans(seg, swWidth, segs, { minX, maxX, minZ, maxZ });
+        for (const span of cleanSpans) {
+          if (span.side === 'left') {
+            sidewalkGeos.push(
+              createRibbonGeometry(span.points, halfW + 0.04, halfW + swWidth, swY, 0.25, span.startArcMeters)
+            );
+          } else {
+            sidewalkGeos.push(
+              createRibbonGeometry(span.points, -halfW - swWidth, -halfW - 0.04, swY, 0.25, span.startArcMeters)
+            );
+          }
         }
       }
 
@@ -1599,9 +1705,22 @@ export class HarareDrivingScene {
           bar.translate(node.x + ox, ny + 0.056, node.z + oz);
           whiteLineGeos.push(bar);
         }
-        placements.push({ assetKey: 'propTrafficLight', x: node.x - 7.4, y: ny, z: node.z - 7.4, rotY: 0, scale: 1.0, isSmallProp: true });
-        placements.push({ assetKey: 'propTrafficLight', x: node.x + 7.4, y: ny, z: node.z + 7.4, rotY: Math.PI, scale: 1.0, isSmallProp: true });
+        // KE-GEO3: Functional 3-aspect approach-oriented traffic signals are rendered live by
+        // `syncTrafficSignalHeads` (replacing the dead unlit static `propTrafficLight` gantries).
         placedRobots += 1;
+      } else {
+        // Seal multi-arm non-signalized intersections with a flush sunken asphalt apron disc
+        const adj = HARARE_OPEN_WORLD.adjacency.get(node.id);
+        if (adj && adj.length >= 3) {
+          let maxHalfW = 4.2;
+          for (let e = 0; e < adj.length; e += 1) {
+            const s = HARARE_OPEN_WORLD.segmentsById.get(adj[e].segmentId);
+            if (s) maxHalfW = Math.max(maxHalfW, s.widthMeters * 0.5);
+          }
+          const disc = new THREE.CylinderGeometry(maxHalfW + 0.8, maxHalfW + 0.8, 0.018, 12);
+          disc.translate(node.x, ny, node.z);
+          asphaltGeos.push(disc);
+        }
       }
     }
 
@@ -2126,8 +2245,13 @@ export class HarareDrivingScene {
     this.clearGeoInspectorOverlay();
     this.signalPoleInstanced.geometry.dispose();
     (this.signalPoleInstanced.material as THREE.Material).dispose();
-    this.signalLampInstanced.geometry.dispose();
-    (this.signalLampInstanced.material as THREE.Material).dispose();
+    this.signalHousingInstanced.geometry.dispose();
+    (this.signalHousingInstanced.material as THREE.Material).dispose();
+    this.signalRedInstanced.geometry.dispose();
+    (this.signalRedInstanced.material as THREE.Material).dispose();
+    this.signalAmberInstanced.geometry.dispose();
+    this.signalGreenInstanced.geometry.dispose();
+    this.navChevronTex.dispose();
     this.releaseStreamedChunks();
     this.staticInstancer.dispose();
     if (this.keLife1Decor) {
@@ -2488,6 +2612,102 @@ function createRibbonGeometry(
     const elev = sampleHarareElevationMeters(p.x, p.z);
     positions.push(p.x + lx * offsetLeft, elev + y, p.z + lz * offsetLeft);
     positions.push(p.x + lx * offsetRight, elev + y, p.z + lz * offsetRight);
+    normals.push(0, 1, 0, 0, 1, 0);
+    uvs.push(0, vDist * uvScale, 1, vDist * uvScale);
+
+    if (i < pts.length - 1) {
+      const base = i * 2;
+      indices.push(base, base + 2, base + 1);
+      indices.push(base + 1, base + 2, base + 3);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  return geo;
+}
+
+/**
+ * KE-GEO3: Procedural Canvas 2D forward-pointing amber chevron texture for the
+ * lane-centered navigation direction ribbon (zero SVG, crisp directional affordance).
+ */
+function createNavChevronTexture(): THREE.CanvasTexture {
+  const w = 128;
+  const h = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, w, h);
+
+  // Subtle amber guide rails on the outer margins so lane path reads continuously
+  ctx.fillStyle = 'rgba(245, 158, 11, 0.22)';
+  ctx.fillRect(14, 0, w - 28, h);
+  ctx.fillStyle = 'rgba(251, 191, 36, 0.72)';
+  ctx.fillRect(14, 0, 7, h);
+  ctx.fillRect(w - 21, 0, 7, h);
+
+  // Two crisp forward-pointing chevrons (^ pointing toward canvas top -> +V forward!)
+  for (const tipY of [34, 162]) {
+    ctx.beginPath();
+    ctx.moveTo(w * 0.5, tipY);
+    ctx.lineTo(w - 26, tipY + 52);
+    ctx.lineTo(w - 26, tipY + 84);
+    ctx.lineTo(w * 0.5, tipY + 34);
+    ctx.lineTo(26, tipY + 84);
+    ctx.lineTo(26, tipY + 52);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(253, 224, 71, 0.96)';
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(120, 53, 15, 0.85)';
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * KE-GEO3: Lofts a ribbon directly along pre-elevated 3D lane points (including
+ * bridge decks & smooth Bézier intersection fillets) without flat-plane drift.
+ */
+function createElevatedRibbonGeometry(
+  pts: readonly LaneCenteredNavPoint[],
+  offsetLeft: number,
+  offsetRight: number,
+  yLift: number,
+  uvScale: number
+): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  let vDist = 0;
+  for (let i = 0; i < pts.length; i += 1) {
+    const p = pts[i];
+    const prev = pts[Math.max(0, i - 1)];
+    const next = pts[Math.min(pts.length - 1, i + 1)];
+    if (i > 0) vDist += Math.hypot(p.x - prev.x, p.z - prev.z);
+
+    let tx = next.x - prev.x;
+    let tz = next.z - prev.z;
+    const len = Math.max(0.001, Math.hypot(tx, tz));
+    tx /= len;
+    tz /= len;
+    const lx = tz;
+    const lz = -tx;
+
+    positions.push(p.x + lx * offsetLeft, p.y + yLift, p.z + lz * offsetLeft);
+    positions.push(p.x + lx * offsetRight, p.y + yLift, p.z + lz * offsetRight);
     normals.push(0, 1, 0, 0, 1, 0);
     uvs.push(0, vDist * uvScale, 1, vDist * uvScale);
 

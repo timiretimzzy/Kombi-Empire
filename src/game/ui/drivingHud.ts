@@ -181,6 +181,7 @@ export class DrivingHud {
   private readonly elDistrict: HTMLElement;
   private readonly elSpeedLimit: HTMLElement;
   private readonly elEnforcement: HTMLElement;
+  private readonly elSignalPill: HTMLElement;
   private readonly elNavTarget: HTMLElement;
   private readonly elNavDist: HTMLElement;
   private readonly elContract: HTMLElement;
@@ -320,6 +321,7 @@ export class DrivingHud {
           <span class="drv-sr-only" data-drv="turn-off-route" data-testid="drv-off-route"></span>
         </div>
         <b class="drv-turn-distance" data-drv="turn-distance">—</b>
+        <span class="drv-signal-pill hidden" data-drv="signal-pill" data-testid="drv-signal-status"></span>
         <span class="drv-enforcement clear" data-drv="enforcement" data-testid="drv-enforcement-status">ZRP CLEAR</span>
       </div>
 
@@ -495,6 +497,7 @@ export class DrivingHud {
     this.elTurnFullGuidance = q('[data-drv="turn-full-guidance"]');
     this.elTurnDistance = q('[data-drv="turn-distance"]');
     this.elOffRoute = q('[data-drv="turn-off-route"]');
+    this.elSignalPill = q('[data-drv="signal-pill"]');
     this.elAlert = q('[data-drv="alert"]');
     this.elAlertText = q('[data-drv="alert-text"]');
     this.elAlertDetail = q('[data-drv="alert-detail"]');
@@ -907,6 +910,35 @@ export class DrivingHud {
     } else {
       this.elEnforcement.textContent = 'ZRP CLEAR';
       this.elEnforcement.classList.add('clear');
+    }
+
+    // KE-GEO3: Functional Traffic Robot HUD indicator (distinguishes OSM vs EST provenance)
+    const sig = summary.aheadSignal;
+    if (sig) {
+      const tag = sig.controlSource === 'osm_mapped_signal' ? 'OSM' : 'EST';
+      const compact = typeof window !== 'undefined' && window.innerWidth <= 520;
+      const label = compact
+        ? sig.aspect === 'red'
+          ? `RED ${sig.distanceMeters}m`
+          : sig.aspect === 'amber'
+            ? `AMB ${sig.distanceMeters}m`
+            : `GRN ${sig.distanceMeters}m`
+        : sig.aspect === 'red'
+          ? `RED · STOP (${sig.distanceMeters}m · ${tag})`
+          : sig.aspect === 'amber'
+            ? `AMBER · SLOW (${sig.distanceMeters}m · ${tag})`
+            : `GREEN (${sig.distanceMeters}m · ${tag})`;
+      this.elSignalPill.textContent = label;
+      this.elSignalPill.classList.remove('hidden');
+      this.elSignalPill.style.cssText =
+        sig.aspect === 'red'
+          ? 'display:inline-flex;align-items:center;padding:2px 6px;border-radius:4px;font:700 10px/1.2 "IBM Plex Mono",monospace;background:#7f1d1d;color:#fecaca;border:1px solid #ef4444;white-space:nowrap;flex-shrink:0;'
+          : sig.aspect === 'amber'
+            ? 'display:inline-flex;align-items:center;padding:2px 6px;border-radius:4px;font:700 10px/1.2 "IBM Plex Mono",monospace;background:#78350f;color:#fde68a;border:1px solid #f59e0b;white-space:nowrap;flex-shrink:0;'
+            : 'display:inline-flex;align-items:center;padding:2px 6px;border-radius:4px;font:700 10px/1.2 "IBM Plex Mono",monospace;background:#14532d;color:#bbf7d0;border:1px solid #22c55e;white-space:nowrap;flex-shrink:0;';
+    } else {
+      this.elSignalPill.classList.add('hidden');
+      this.elSignalPill.textContent = '';
     }
   }
 
