@@ -30,7 +30,13 @@ import {
 import {
   sampleHarareAslMeters,
   sampleHarareElevationMeters,
+  sampleHarareSurfacePitchRad,
 } from '../../../world/harareElevation';
+import { getRoadLaneLayout } from '../../../world/harareLaneGeometry';
+import {
+  evaluateJunctionSignal,
+  getSignalizedJunctionsInRect,
+} from '../../../driving/harareJunctionControl';
 import type { MetropolitanDistrictId } from '../../../world/metropolitanHarare';
 import {
   createCivilianInstancedPool,
@@ -230,6 +236,12 @@ export class HarareDrivingScene {
   private readonly trafficDummy = new THREE.Object3D();
   private readonly trafficColorTmp = new THREE.Color();
 
+  // KE-GEO2 GPU-Instanced Harare Traffic Signal Robots (2 DC total: poles + live R/A/G lamps!)
+  private readonly signalPoleInstanced: THREE.InstancedMesh;
+  private readonly signalLampInstanced: THREE.InstancedMesh;
+  private readonly signalDummy = new THREE.Object3D();
+  private readonly signalColorTmp = new THREE.Color();
+
   // POI glowing ground beacon rings (1 GPU InstancedMesh total!) + live 3D Dijkstra GPS route ribbon
   private readonly poiBeacons = new THREE.Group();
   private poiBeaconInstanced: THREE.InstancedMesh | null = null;
@@ -419,6 +431,21 @@ export class HarareDrivingScene {
       this.trafficRoot.add(pool.bodyMesh, pool.detailMesh);
     }
     this.scene.add(this.trafficRoot);
+
+    // KE-GEO2 GPU-instanced Harare traffic robot poles + compact signal lens (2 DC)
+    const sigPoleGeo = new THREE.BoxGeometry(0.24, 4.2, 0.24);
+    sigPoleGeo.translate(0, 2.1, 0);
+    const sigPoleMat = new THREE.MeshLambertMaterial({ color: '#262b33' });
+    this.signalPoleInstanced = new THREE.InstancedMesh(sigPoleGeo, sigPoleMat, 48);
+    this.signalPoleInstanced.count = 0;
+    this.signalPoleInstanced.frustumCulled = false;
+
+    const sigLampGeo = new THREE.BoxGeometry(0.28, 0.28, 0.28);
+    const sigLampMat = new THREE.MeshBasicMaterial({ color: '#ffffff' });
+    this.signalLampInstanced = new THREE.InstancedMesh(sigLampGeo, sigLampMat, 48);
+    this.signalLampInstanced.count = 0;
+    this.signalLampInstanced.frustumCulled = false;
+    this.scene.add(this.signalPoleInstanced, this.signalLampInstanced);
 
     // Live 3D amber GPS waypoint beam + Dijkstra road route ribbon
     const beamGeo = new THREE.CylinderGeometry(0.65, 2.2, 28, 14, 1, true);
@@ -758,11 +785,20 @@ export class HarareDrivingScene {
       this.groundTex.offset.set(uvOffset.u, uvOffset.v);
     }
 
-    // 1. Sync player's real Toyota HiAce transform + terrain elevation + suspension + cockpit wheel
-    const playerTerrainY = sampleHarareElevationMeters(phys.x, phys.z);
+    // 1. Sync player's real Toyota HiAce transform + terrain/bridge elevation + slope pitch + cockpit wheel
+    const playerRoadSample = sampleHarareRoadSurface(phys.x, phys.z, false, phys.headingRad);
+    const playerBridgeLift =
+      playerRoadSample.onRoad &&
+      (playerRoadSample.segment.isBridge || (playerRoadSample.segment.layer ?? 0) > 0)
+        ? 2.4
+        : 0;
+    const playerTerrainY = sampleHarareElevationMeters(phys.x, phys.z) + playerBridgeLift;
+    const playerSlopePitch = playerBridgeLift > 0.2
+      ? 0
+      : sampleHarareSurfacePitchRad(phys.x, phys.z, phys.headingRad);
     this.heroPivot.position.set(phys.x, playerTerrainY + Math.max(0, phys.chassisBounceY), phys.z);
     if (this.geoInspectorEnabled) {
-      this.refreshGeoInspectorOverlay(phys.x, phys.z);
+      this.refreshGeoInspectorOverlay(phys.x, phys.z, session);
     }
     this.heroPivot.rotation.set(0, phys.headingRad, 0);
     this.cockpitRig.visible = this.cameraMode === 'cockpit';
@@ -771,7 +807,7 @@ export class HarareDrivingScene {
     }
 
     if (this.heroKombi) {
-      this.heroKombi.root.rotation.set(phys.chassisPitchRad, 0, phys.chassisRollRad);
+      this.heroKombi.root.rotation.set(phys.chassisPitchRad + playerSlopePitch, 0, phys.chassisRollRad);
       // Hide opaque exterior shell during cockpit mode so windshield sightline & animated wheel are 100% crisp!
       this.heroKombi.root.visible = this.cameraMode !== 'cockpit';
       this.heroKombi.setWheelSpin(phys.wheelSpinRad);
@@ -816,8 +852,9 @@ export class HarareDrivingScene {
       lm.group.visible = dx * dx + dz * dz <= 720 * 720;
     }
 
-    // 4. Sync all 7 Blender 4.5 sculpted civilian traffic pools (42 cars/buses/trucks!)
+    // 4. Sync all 7 Blender 4.5 sculpted civilian traffic pools + live 3D Harare traffic robots
     this.syncCivilianTraffic(session);
+    this.syncTrafficSignalHeads(session);
 
     // 5. Update live 3D Dijkstra GPS route ribbon + destination waypoint beam
     const navTarget = session.getNavigationTarget();
@@ -1171,12 +1208,8 @@ export class HarareDrivingScene {
       const idx = counts.get(key) ?? 0;
       if (idx >= 16) continue;
 
-      this.trafficDummy.position.set(
-        agent.x,
-        sampleHarareElevationMeters(agent.x, agent.z) + 0.02,
-        agent.z
-      );
-      this.trafficDummy.rotation.set(0, agent.headingRad, 0);
+      this.trafficDummy.position.set(agent.x, agent.y + 0.02, agent.z);
+      this.trafficDummy.rotation.set(agent.pitchRad, agent.headingRad, 0);
       this.trafficDummy.scale.setScalar(1);
       this.trafficDummy.updateMatrix();
       pool.bodyMesh.setMatrixAt(idx, this.trafficDummy.matrix);
@@ -1194,6 +1227,83 @@ export class HarareDrivingScene {
         pool.bodyMesh.instanceMatrix.needsUpdate = true;
         pool.detailMesh.instanceMatrix.needsUpdate = true;
         if (pool.bodyMesh.instanceColor) pool.bodyMesh.instanceColor.needsUpdate = true;
+      }
+    }
+  }
+
+  /**
+   * KE-GEO2: Updates GPU-instanced Harare traffic robot poles & live R/A/G lamps
+   * around the player (2 draw calls total; 0 when no signalized junction is nearby).
+   */
+  private syncTrafficSignalHeads(session: HarareDrivingSession): void {
+    const px = session.physics.x;
+    const pz = session.physics.z;
+    const radius = this.graphicsQuality === 'low' ? 170 : 240;
+    const junctions = getSignalizedJunctionsInRect(
+      px - radius,
+      px + radius,
+      pz - radius,
+      pz + radius
+    );
+    const simTime = session.traffic.getSimTimeSeconds();
+    const hourBucket = session.traffic.getActiveProfile()?.hourBucket;
+    const heading = session.physics.headingRad;
+
+    let count = 0;
+    for (let i = 0; i < junctions.length && count < 48; i += 1) {
+      const j = junctions[i];
+      const outgoing = HARARE_OPEN_WORLD.adjacency.get(j.nodeId) ?? [];
+      let nearRoundabout = false;
+      let kerbOffsetX = 6.8;
+      let kerbOffsetZ = 6.8;
+      for (let e = 0; e < outgoing.length; e += 1) {
+        const seg = HARARE_OPEN_WORLD.segmentsById.get(outgoing[e].segmentId);
+        if (!seg) continue;
+        if (seg.isRoundabout) {
+          nearRoundabout = true;
+          break;
+        }
+        if (e === 0 && seg.points.length >= 2) {
+          const a = seg.points[0];
+          const b = seg.points[seg.points.length - 1];
+          const len = Math.max(1, Math.hypot(b.x - a.x, b.z - a.z));
+          const tx = (b.x - a.x) / len;
+          const tz = (b.z - a.z) / len;
+          const lat = seg.widthMeters * 0.5 + 1.9;
+          kerbOffsetX = tz * lat + tx * 4.5;
+          kerbOffsetZ = -tx * lat + tz * 4.5;
+        }
+      }
+      if (nearRoundabout) continue;
+
+      const baseY = sampleHarareElevationMeters(j.x, j.z);
+      const sx = j.x + kerbOffsetX;
+      const sz = j.z + kerbOffsetZ;
+      this.signalDummy.position.set(sx, baseY, sz);
+      this.signalDummy.rotation.set(0, 0, 0);
+      this.signalDummy.scale.setScalar(1);
+      this.signalDummy.updateMatrix();
+      this.signalPoleInstanced.setMatrixAt(count, this.signalDummy.matrix);
+
+      this.signalDummy.position.set(sx, baseY + 4.05, sz);
+      this.signalDummy.updateMatrix();
+      this.signalLampInstanced.setMatrixAt(count, this.signalDummy.matrix);
+
+      const state = evaluateJunctionSignal(j.nodeId, heading, simTime, hourBucket);
+      if (state.aspect === 'green') this.signalColorTmp.set('#22c55e');
+      else if (state.aspect === 'amber') this.signalColorTmp.set('#f59e0b');
+      else this.signalColorTmp.set('#ef4444');
+      this.signalLampInstanced.setColorAt(count, this.signalColorTmp);
+      count += 1;
+    }
+
+    this.signalPoleInstanced.count = count;
+    this.signalLampInstanced.count = count;
+    if (count > 0) {
+      this.signalPoleInstanced.instanceMatrix.needsUpdate = true;
+      this.signalLampInstanced.instanceMatrix.needsUpdate = true;
+      if (this.signalLampInstanced.instanceColor) {
+        this.signalLampInstanced.instanceColor.needsUpdate = true;
       }
     }
   }
@@ -1863,6 +1973,9 @@ export class HarareDrivingScene {
       roadNames: string[];
     };
     turnRestrictionCount: number;
+    lane: ReturnType<HarareDrivingSession['getPlayerLaneClassification']>;
+    aheadSignal: ReturnType<HarareDrivingSession['getAheadJunctionSignal']>;
+    traffic: ReturnType<HarareDrivingSession['traffic']['getDiagnostics']>;
   } {
     const { x, z } = session.physics;
     const sample = sampleHarareRoadSurface(x, z, false);
@@ -1896,6 +2009,9 @@ export class HarareDrivingScene {
         roadNames: session.navRoute.roadNames.slice(0, 8),
       },
       turnRestrictionCount: HARARE_OPEN_WORLD.turnRestrictions.length,
+      lane: session.getPlayerLaneClassification(),
+      aheadSignal: session.getAheadJunctionSignal(),
+      traffic: session.traffic.getDiagnostics(),
     };
   }
 
@@ -1911,39 +2027,95 @@ export class HarareDrivingScene {
     this.lastGeoInspectCellKey = '';
   }
 
-  private refreshGeoInspectorOverlay(px: number, pz: number): void {
-    const cellKey = `${Math.round(px / 120)}_${Math.round(pz / 120)}_${HARARE_OPEN_WORLD.dataVersion}`;
+  private refreshGeoInspectorOverlay(
+    px: number,
+    pz: number,
+    session?: HarareDrivingSession
+  ): void {
+    const bucketTime = session ? Math.floor(session.traffic.getSimTimeSeconds() * 2) : 0;
+    const cellKey = `${Math.round(px / 80)}_${Math.round(pz / 80)}_${HARARE_OPEN_WORLD.dataVersion}_${bucketTime}`;
     if (cellKey === this.lastGeoInspectCellKey) return;
     this.clearGeoInspectorOverlay();
     this.lastGeoInspectCellKey = cellKey;
 
-    const segs = getHarareRoadSegmentsInRect(px - 320, px + 320, pz - 320, pz + 320);
-    const verts: number[] = [];
+    const segs = getHarareRoadSegmentsInRect(px - 260, px + 260, pz - 260, pz + 260);
+    const centerVerts: number[] = [];
+    const laneVerts: number[] = [];
+
     for (const seg of segs) {
       const lift = (seg.isBridge || (seg.layer ?? 0) > 0 ? 2.4 : 0) + 0.35;
+      const layout = getRoadLaneLayout(seg);
       for (let i = 0; i < seg.points.length - 1; i += 1) {
         const a = seg.points[i];
         const b = seg.points[i + 1];
-        verts.push(
-          a.x,
-          sampleHarareElevationMeters(a.x, a.z) + lift,
-          a.z,
-          b.x,
-          sampleHarareElevationMeters(b.x, b.z) + lift,
-          b.z
-        );
+        const ya = sampleHarareElevationMeters(a.x, a.z) + lift;
+        const yb = sampleHarareElevationMeters(b.x, b.z) + lift;
+        centerVerts.push(a.x, ya, a.z, b.x, yb, b.z);
+
+        // Draw LHT forward lane centerline guide in green for nearby roads
+        const dx = b.x - a.x;
+        const dz = b.z - a.z;
+        const len = Math.hypot(dx, dz);
+        if (len > 1 && layout.forwardLaneList.length > 0) {
+          const tx = dx / len;
+          const tz = dz / len;
+          const off = layout.forwardLaneList[0].lateralOffsetMeters;
+          laneVerts.push(
+            a.x + tz * off,
+            ya + 0.08,
+            a.z - tx * off,
+            b.x + tz * off,
+            yb + 0.08,
+            b.z - tx * off
+          );
+        }
       }
     }
-    if (verts.length > 0) {
+
+    if (centerVerts.length > 0) {
       const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
-      const mat = new THREE.LineBasicMaterial({ color: '#00E5FF', transparent: true, opacity: 0.85 });
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(centerVerts, 3));
+      const mat = new THREE.LineBasicMaterial({ color: '#00E5FF', transparent: true, opacity: 0.78 });
       this.geoInspectorRoot.add(new THREE.LineSegments(geo, mat));
+    }
+    if (laneVerts.length > 0) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(laneVerts, 3));
+      const mat = new THREE.LineBasicMaterial({ color: '#4ADE80', transparent: true, opacity: 0.72 });
+      this.geoInspectorRoot.add(new THREE.LineSegments(geo, mat));
+    }
+
+    // Draw live traffic vehicle heading/speed vectors in magenta
+    if (session) {
+      const vehVerts: number[] = [];
+      for (const car of session.traffic.agents) {
+        if (Math.hypot(car.x - px, car.z - pz) > 260) continue;
+        const vecLen = Math.max(3.5, car.speedMs * 1.1);
+        const y0 = car.y + 1.6;
+        vehVerts.push(
+          car.x,
+          y0,
+          car.z,
+          car.x + Math.sin(car.headingRad) * vecLen,
+          y0,
+          car.z + Math.cos(car.headingRad) * vecLen
+        );
+      }
+      if (vehVerts.length > 0) {
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(vehVerts, 3));
+        const mat = new THREE.LineBasicMaterial({ color: '#F472B6', transparent: true, opacity: 0.92 });
+        this.geoInspectorRoot.add(new THREE.LineSegments(geo, mat));
+      }
     }
   }
 
   public dispose(): void {
     this.clearGeoInspectorOverlay();
+    this.signalPoleInstanced.geometry.dispose();
+    (this.signalPoleInstanced.material as THREE.Material).dispose();
+    this.signalLampInstanced.geometry.dispose();
+    (this.signalLampInstanced.material as THREE.Material).dispose();
     this.releaseStreamedChunks();
     this.staticInstancer.dispose();
     if (this.keLife1Decor) {

@@ -159,6 +159,10 @@ declare global {
       getDrivingSession: () => HarareDrivingSession | null;
       setGeoInspectorEnabled?: (enabled: boolean) => boolean;
       getGeoInspectorSnapshot?: () => unknown;
+      setTrafficPaused?: (paused: boolean) => boolean;
+      stepTrafficOnce?: (dtSeconds?: number) => unknown;
+      reseedTraffic?: (seed: number) => unknown;
+      getTrafficDiagnostics?: () => unknown;
       getDrivingPoi: (id: string) => {
         id: string;
         name: string;
@@ -1737,6 +1741,38 @@ class KombiEmpireApp {
         if (!this.drivingScene || !this.drivingSession) return null;
         return this.drivingScene.getGeoInspectorSnapshot(this.drivingSession);
       },
+      setTrafficPaused: (paused: boolean) => {
+        if (!this.drivingSession) return false;
+        this.drivingSession.traffic.setPaused(paused);
+        return this.drivingSession.traffic.isPaused();
+      },
+      stepTrafficOnce: (dtSeconds = 0.05) => {
+        if (!this.drivingSession) return null;
+        this.drivingSession.traffic.stepOnce(
+          dtSeconds,
+          this.drivingSession.physics.x,
+          this.drivingSession.physics.z,
+          this.engine.getCongestionFactor(),
+          {
+            playerHeadingRad: this.drivingSession.physics.headingRad,
+            pedestrians: this.keLife1RankNpcs.active,
+          }
+        );
+        return this.drivingSession.traffic.getDiagnostics();
+      },
+      reseedTraffic: (seed: number) => {
+        if (!this.drivingSession) return null;
+        this.drivingSession.traffic.reseed(
+          seed,
+          this.drivingSession.physics.x,
+          this.drivingSession.physics.z
+        );
+        return this.drivingSession.traffic.getDiagnostics();
+      },
+      getTrafficDiagnostics: () => {
+        if (!this.drivingSession) return null;
+        return this.drivingSession.traffic.getDiagnostics();
+      },
       getDrivingPoi: (id) => {
         const poi = HARARE_OPEN_WORLD.pois.find((candidate) => candidate.id === id);
         return poi
@@ -2016,6 +2052,7 @@ class KombiEmpireApp {
     );
     this.currentWorldActivity = activity;
     session.traffic.setTrafficProfile(resolveTrafficProfile(activity));
+    session.setExternalPedestrians(this.keLife1RankNpcs.active);
   }
 
   /** Must run after `session.step()` and before per-frame audio pulses are consumed. */
@@ -2125,15 +2162,21 @@ class KombiEmpireApp {
     }
     const snap = this.drivingScene!.getGeoInspectorSnapshot(this.drivingSession!);
     const seg = snap.segment;
+    const lane = snap.lane;
+    const sig = snap.aheadSignal;
+    const trf = snap.traffic;
     this.geoInspectorEl.textContent =
-      `KE-GEO1 INSPECTOR [F8]\n` +
+      `KE-GEO1 INSPECTOR · KE-GEO2 TRAFFIC [F8]\n` +
       `GPS: ${snap.gps.lat.toFixed(6)}, ${snap.gps.lon.toFixed(6)}\n` +
       `XYZ: (${snap.world.x}m, ${snap.world.y}m, ${snap.world.z}m) | ${snap.world.aslMeters}m ASL\n` +
       `District: ${snap.districtId} | Restrictions: ${snap.turnRestrictionCount}\n` +
       `Road: ${seg.name}${seg.ref ? ` [${seg.ref}]` : ''}\n` +
       `OSM Way: ${seg.osmWayId ?? 'n/a'} (${seg.id}) | ${seg.osmHighway}\n` +
-      `Len: ${seg.lengthMeters}m | Lanes: ${seg.lanes ?? 'est'} | Speed: ${seg.speedLimitKmh} km/h\n` +
-      `Flags: ${seg.oneway ? 'ONEWAY ' : '2-WAY '}${seg.isBridge ? 'BRIDGE ' : ''}L${seg.layer}\n` +
+      `Lane: L${lane.laneIndex + 1}/${lane.laneCount} (${lane.status}, ${lane.laneSource})\n` +
+      `Signal: ${sig.aspect.toUpperCase()} (${sig.controlSource}${sig.timeRemainingSec > 0 ? ` ${sig.timeRemainingSec}s` : ''})\n` +
+      `Traffic: ${trf.activeAgents} (${trf.fullLodCount} full / ${trf.reducedLodCount} red) | ${trf.averageSpeedKmh} km/h\n` +
+      `Queues: sig=${trf.queuedAtSignalCount} rbt=${trf.yieldingRoundaboutCount} turn=${trf.turningCount} rank=${trf.rankBoardingCount}\n` +
+      `Seed: ${trf.seed}${trf.paused ? ' [PAUSED]' : ''} | Hour: ${trf.hourBucket}\n` +
       `Nav: ${snap.activeNav.reachable ? `${(snap.activeNav.distanceMeters / 1000).toFixed(2)}km (${snap.activeNav.segmentCount} segs)` : 'none'}`;
   }
 

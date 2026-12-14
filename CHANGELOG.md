@@ -3,7 +3,16 @@
 All notable changes to **Kombi Empire** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased] — `KE-GEO1`: Harare Geographic Reconstruction (1:1 OSM, Rezende Hub & 18 Districts)
+## [Unreleased] — `KE-GEO2`: Harare Driving Authenticity
+
+### Added & Changed (2026-12-14)
+- **Multi-Lane Zimbabwean LHT Geometry (`src/game/world/harareLaneGeometry.ts`):** Authoritative per-segment lane layouts separating `osm_mapped` vs `class_inferred` provenance, divided medians, shoulders, footprint clamping, and player lane classification.
+- **Deterministic Junction, Roundabout & Signal Controller (`src/game/driving/harareJunctionControl.ts`):** Provenance-tagged `osm_mapped_signal` vs `derived_signal_candidate`, `osm_roundabout` clockwise LHT yielding, deadlock-free 2-phase orthogonal signals scaled by time of day, enforcement of all `374` mapped OSM turn restrictions, and smooth quadratic Bézier turning curves.
+- **Upgraded Harare Traffic AI (`src/game/driving/openWorldTraffic.ts`):** IDM car-following with per-driver variation, commuter kombi / ZUPCO bus kerbside boarding at ranks & bus stops, pedestrian crossing yielding, `60 m` spatial hash grid, `Full/Reduced` simulation LOD, blockage recovery, and deterministic `pause/step/reseed` controls.
+- **3D Grounding, Signal Robots & Extended `F8` Inspector (`harareDrivingScene.ts`, `src/main.ts`):** Copernicus GLO-90 DEM calibrated Highveld elevation + vehicle slope pitch + bridge deck lift, 2-DC GPU-instanced signal robots, and extended `F8` lane/signal/traffic vector inspector (`0` DC when off).
+- **Tests & Documentation:** `tests/unit/keGeo2DrivingAuthenticity.test.ts` (`6/6` PASS), `tests/browser/ke_geo2_driving_authenticity_qa.spec.ts` (Chromium + Firefox PASS, `60.9 FPS`, `11 full / 18 reduced` LOD, `0 px` mobile overflow), independent read-only `technical-qa-verifier` Round 2 `PASS`, `ADR-027`, and all 9 `docs/reports/KE-GEO2_*.md` reports.
+
+## [0.9.0-rc.10-ke-geo1] — 2026-12-13 (`KE-GEO1`: Harare Geographic Reconstruction)
 
 ### Added & Changed (2026-12-13)
 - **Fresh `2026-12-13` Geofabrik Zimbabwe OSM Extract (`scripts/extract_harare_osm.mjs`, `public/data/harare-roads/`):** Extracted `59,486` connected 1:1 Harare road segments (`7,552.4 km`, `45,138` nodes, `99.44%` connected) across `328` `2 km × 2 km` streaming sectors (ODbL 1.0, MD5 `1adbca8c5018bd13c98e1f83c367fd77`), retaining `ref`, `lanes`, `bridge` (`153`), `tunnel` (`4`), `layer`, `201` crossings, `13` signals, `374` mapped Harare `type=restriction` turn restrictions, and per-sector OSM building footprint anchors (`blds`).

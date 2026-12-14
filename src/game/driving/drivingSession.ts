@@ -20,7 +20,19 @@ import {
   formatNavDistance,
   type TurnByTurnGuidance,
 } from './navigationGuidance';
-import { HarareOpenWorldTrafficAI } from './openWorldTraffic';
+import {
+  HarareOpenWorldTrafficAI,
+  type TrafficPedestrianHazard,
+} from './openWorldTraffic';
+import {
+  classifyVehicleLanePosition,
+  type VehicleLaneClassification,
+} from '../world/harareLaneGeometry';
+import {
+  evaluateJunctionSignal,
+  type JunctionSignalState,
+} from './harareJunctionControl';
+import { sampleHarareRoadSurface } from '../world/harareOpenWorldMap';
 import {
   createInitialSpeedEnforcementState,
   observeSpeedEnforcement,
@@ -308,6 +320,7 @@ export class HarareDrivingSession {
   private offRouteRerouteCooldown = 0;
   private lastDistrictSeen: MetropolitanDistrictId | null = null;
   private wrongWayWarningCooldown = 0;
+  private externalPedestrians: readonly TrafficPedestrianHazard[] = [];
   private prevGear: string = 'N';
 
   // Accumulators flushed cleanly to SimulationEngine
@@ -992,7 +1005,17 @@ export class HarareDrivingSession {
       this.offRouteRerouteCooldown = Math.max(0, this.offRouteRerouteCooldown - dt);
     }
 
-    this.traffic.update(dt, this.physics.x, this.physics.z, this.bridge.getCongestionFactor());
+    this.traffic.update(
+      dt,
+      this.physics.x,
+      this.physics.z,
+      this.bridge.getCongestionFactor(),
+      undefined,
+      {
+        playerHeadingRad: this.physics.headingRad,
+        pedestrians: this.externalPedestrians,
+      }
+    );
     const obstacles = this.traffic.getNearbyObstacles(this.physics.x, this.physics.z, 75);
 
     stepVehiclePhysics(
@@ -1557,5 +1580,48 @@ export class HarareDrivingSession {
       activeContract: this.activeContract,
       lastNotification: this.lastNotification,
     };
+  }
+
+  /** KE-GEO2: supply live rank/crossing pedestrian positions for traffic yielding. */
+  public setExternalPedestrians(pedestrians: readonly TrafficPedestrianHazard[] | null): void {
+    this.externalPedestrians = pedestrians ?? [];
+  }
+
+  /** KE-GEO2: classify the player's kombi against the current segment's LHT lane layout. */
+  public getPlayerLaneClassification(): VehicleLaneClassification {
+    const sample = sampleHarareRoadSurface(
+      this.physics.x,
+      this.physics.z,
+      false,
+      this.physics.headingRad
+    );
+    return classifyVehicleLanePosition(
+      this.physics.x,
+      this.physics.z,
+      this.physics.headingRad,
+      sample.segment,
+      sample.pointOnCenterline,
+      sample.tangent
+    );
+  }
+
+  /** KE-GEO2: evaluate the upcoming junction signal ahead of the player's current segment. */
+  public getAheadJunctionSignal(): JunctionSignalState {
+    const sample = sampleHarareRoadSurface(
+      this.physics.x,
+      this.physics.z,
+      false,
+      this.physics.headingRad
+    );
+    const fwdX = Math.sin(this.physics.headingRad);
+    const fwdZ = Math.cos(this.physics.headingRad);
+    const dot = fwdX * sample.tangent.x + fwdZ * sample.tangent.z;
+    const aheadNodeId = dot >= 0 ? sample.segment.toNodeId : sample.segment.fromNodeId;
+    return evaluateJunctionSignal(
+      aheadNodeId,
+      this.physics.headingRad,
+      this.traffic.getSimTimeSeconds(),
+      this.traffic.getActiveProfile()?.hourBucket
+    );
   }
 }
