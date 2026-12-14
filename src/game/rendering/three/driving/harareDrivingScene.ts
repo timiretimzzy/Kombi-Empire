@@ -86,6 +86,8 @@ const CAMERA_MODES: readonly DrivingCameraMode[] = ['chase', 'far_chase', 'hood'
 const CHUNK_SIZE = 420; // 420 m x 420 m dynamic road + building streaming chunks
 const CHUNK_ACTIVE_RADIUS = 720;
 const BASE_URL = (import.meta.env?.BASE_URL ?? '/').replace(/\/?$/, '/');
+/** Cache-busting dataset token so returning browsers never serve stale pre-KE-GEO1 road JSON. */
+export const HARARE_OSM_DATASET_VERSION = 'ke-geo2-20261214';
 
 interface RenderWorldChunk {
   key: string;
@@ -135,15 +137,25 @@ let osmManifestLoadPromise: Promise<void> | null = null;
 const inFlightSectorFetches = new Map<string, Promise<number>>();
 
 /**
- * Loads `public/data/harare-roads/harare-manifest.json` cleanly once in the browser.
+ * Loads `public/data/harare-roads/harare-manifest.json` cleanly once in the browser
+ * with versioned cache-busting and automatic retry so live players never get stuck
+ * on the 25-node approximate bootstrap fallback.
  */
 export function ensureHarareOsmManifestLoaded(): Promise<void> {
   if (HARARE_OPEN_WORLD.osmHydrated) return Promise.resolve();
   if (osmManifestLoadPromise) return osmManifestLoadPromise;
-  osmManifestLoadPromise = fetch(`${BASE_URL}data/harare-roads/harare-manifest.json`)
-    .then(async (res) => {
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const json = (await res.json()) as RawOsmManifest;
+  const manifestUrl = `${BASE_URL}data/harare-roads/harare-manifest.json?v=${HARARE_OSM_DATASET_VERSION}`;
+  const fetchOnce = async (): Promise<RawOsmManifest> => {
+    const res = await fetch(manifestUrl, { cache: 'no-cache' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return (await res.json()) as RawOsmManifest;
+  };
+  osmManifestLoadPromise = fetchOnce()
+    .catch(async () => {
+      await new Promise((r) => setTimeout(r, 1200));
+      return fetchOnce();
+    })
+    .then((json) => {
       hydrateHarareOsmManifest(json);
     })
     .catch((err) => {
@@ -164,7 +176,7 @@ export function streamHarareOsmSectorsAround(x: number, z: number, radiusMeters 
   const jobs = needed.map((desc) => {
     const existing = inFlightSectorFetches.get(desc.key);
     if (existing) return existing;
-    const p = fetch(`${BASE_URL}data/harare-roads/sectors/${desc.file}`)
+    const p = fetch(`${BASE_URL}data/harare-roads/sectors/${desc.file}?v=${HARARE_OSM_DATASET_VERSION}`)
       .then(async (res) => {
         if (!res.ok) return 0;
         const json = (await res.json()) as RawOsmSectorFile;

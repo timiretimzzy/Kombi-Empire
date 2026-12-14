@@ -49,6 +49,7 @@ import type { WorldActivityProfile } from './game/driving/worldActivityTypes';
 import type { DrivingControlInput } from './game/driving/vehiclePhysics';
 import {
   ensureHarareOsmManifestLoaded,
+  HARARE_OSM_DATASET_VERSION,
   HarareDrivingScene,
   streamHarareOsmSectorsAround,
   type DrivingCameraMode,
@@ -1026,12 +1027,18 @@ class KombiEmpireApp {
     this.lastFrameTime = performance.now();
     requestAnimationFrame(this.frameLoop);
     void this.initCloudAccountAsync();
+    // Eagerly preload real 1:1 KE-GEO1 Harare OSM manifest + Rezende sectors during boot
+    // so entering Driving Mode immediately renders real OSM streets instead of bootstrap fallback.
+    void ensureHarareOsmManifestLoaded().then(() => streamHarareOsmSectorsAround(0, 0, 2600));
   }
 
   private loadHarareRoadInfrastructure(): Promise<void> {
     if (!this.infrastructureLoadPromise) {
       const baseUrl = (import.meta.env?.BASE_URL ?? '/').replace(/\/?$/, '/');
-      this.infrastructureLoadPromise = fetch(`${baseUrl}data/harare-roads/harare-infrastructure.json`)
+      this.infrastructureLoadPromise = fetch(
+        `${baseUrl}data/harare-roads/harare-infrastructure.json?v=${HARARE_OSM_DATASET_VERSION}`,
+        { cache: 'no-cache' }
+      )
         .then((response) => (response.ok ? response.json() : null))
         .then((data: unknown) => {
           if (!data) return;
