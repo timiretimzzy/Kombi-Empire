@@ -3,6 +3,13 @@
 All notable changes to **Kombi Empire** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.9.0-rc.10-ke-geo4] — 2026-12-15 (`KE-GEO4`: Elevated Roads, Flyovers & Interchange Reconstruction)
+
+### Added & Fixed (2026-12-15)
+- **Pure-TS Elevated Infrastructure Engine (`src/game/world/harareElevatedStructures.ts`):** Classified all `153` OSM bridges/positive-layer spans (`15` true road-over-road flyovers at `+5.8 m` deck / `0.85 m` box-girder / `4.95 m` clear headroom, `138` bridges at `+3.6 m`) and `324` `*_link` ramps with explicit provenance (`osm_mapped` vs `derived_approach_ramp`). Added multi-hop shortest-path smoothstep approach ramp elevation propagation (`58 m` span, `0` steep ramps across all `59,486` segments), lower-road-safe grounded pier placement (`pointNearAnyLowerRoad` checks local `deckLift < 2.0 m` including flat sections of `approach_ramp` roads), and `auditGradeSeparatedCrossings()`.
+- **3D Flyover Geometry, Layer-Aware Grounding & `F8` Inspector (`harareDrivingScene.ts`, `harareLaneGeometry.ts`, `harareRoadSurfaceGeometry.ts`, `main.ts`):** Built merged per-chunk concrete box-girder decks with outward-facing CCW fascia walls, distinct dark undersides, elevated-only (`lift > 0.08 m`) parapets & tapered retaining walls, grounded concrete piers with hammerhead caps, and under-bridge shadow strips (`0` extra DC on flat chunks, `<= 3` DC on bridge chunks). Added layer-aware player & camera elevation continuity so driving underneath a `+5.8 m` flyover never lifts the kombi onto the upper deck, aligned traffic & chevron navigation ribbons to elevated decks/ramps, and surfaced structure provenance/clearance in `F8`.
+- **Validation:** `tests/unit/keGeo4ElevatedStructures.test.ts` (`4/4` PASS), `36/36` unit suites (`196/196` tests), `0/449` SVG violations, Chromium + Firefox Playwright (`60.4 FPS`, `16.55 ms` avg, `17.20 ms` p99, `103.7 MB` heap, `97/114 < 120` Management DC, `0 px` mobile overflow), and Round 2 independent read-only `technical-qa-verifier` `PASS`.
+
 ## [0.9.0-rc.10-ke-geo3] — 2026-12-14 (`KE-GEO3`: Road Surface Integrity, Functional Traffic Signals & Navigation Guidance)
 
 ### Added & Fixed (2026-12-14)

@@ -1,0 +1,94 @@
+{
+  "browserName": "chromium",
+  "perf": {
+    "avgFrameMs": 16.55,
+    "avgFps": 60.4,
+    "p99FrameMs": 17.2,
+    "heapMb": 103.7
+  },
+  "mobileOverflow": 0,
+  "flyoverSnap": {
+    "gps": {
+      "lat": -17.846657,
+      "lon": 31.038522
+    },
+    "world": {
+      "x": -805,
+      "z": 1798,
+      "y": 4.57,
+      "aslMeters": 1468.9
+    },
+    "districtId": "mbare",
+    "segment": {
+      "id": "s_4153",
+      "osmWayId": 26290582,
+      "name": "Abdel Gamal Nasser Road",
+      "ref": null,
+      "osmHighway": "primary",
+      "lanes": 2,
+      "oneway": true,
+      "isBridge": true,
+      "layer": 1,
+      "lengthMeters": 59.1,
+      "speedLimitKmh": 70
+    },
+    "activeNav": {
+      "reachable": true,
+      "distanceMeters": 3053,
+      "segmentCount": 35,
+      "roadNames": [
+        "Abdel Gamal Nasser Road",
+        "Coventry Road",
+        "Abdel Gamal Nasser Road",
+        "Remembrance Drive",
+        "Mbare Primary Arterial",
+        "Ardbennie Road",
+        "Mbare Residential Street",
+        "5th Avenue"
+      ]
+    },
+    "turnRestrictionCount": 374,
+    "lane": {
+      "segmentId": "s_4153",
+      "laneSource": "osm_mapped",
+      "laneIndex": 1,
+      "laneCount": 2,
+      "direction": "forward",
+      "lateralOffsetFromCenterM": -4,
+      "lateralOffsetFromLaneCenterM": -2.32,
+      "status": "off_road"
+    },
+    "aheadSignal": {
+      "nodeId": "n_287984280",
+      "controlType": "uncontrolled",
+      "controlSource": "uncontrolled",
+      "aspect": "free",
+      "approachGroup": "ns",
+      "timeRemainingSec": 0,
+      "cycleDurationSec": 0,
+      "pedestrianWalk": false
+    },
+    "traffic": {
+      "seed": 20260418,
+      "paused": false,
+      "simTimeSeconds": 3.7,
+      "activeAgents": 30,
+      "fullLodCount": 11,
+      "reducedLodCount": 19,
+      "queuedAtSignalCount": 1,
+      "yieldingRoundaboutCount": 0,
+      "rankBoardingCount": 0,
+      "turningCount": 0,
+      "averageSpeedKmh": 49.2,
+      "districtId": "mbare",
+      "hourBucket": "dawn"
+    },
+    "elevated": {
+      "kind": "flyover_interchange",
+      "provenance": "osm_mapped",
+      "deckLiftMeters": 5.8,
+      "clearHeadroomMeters": 4.95
+    }
+  },
+  "errors": []
+}

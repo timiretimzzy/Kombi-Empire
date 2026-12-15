@@ -176,6 +176,7 @@ declare global {
       setDrivingTestInput: (input: Partial<DrivingControlInput> | null) => void;
       ensureDrivingOsmReady: () => Promise<{ osmHydrated: boolean; loadedSegments: number; loadedSectors: number }>;
       jumpToDrivingDistrict: (districtId: MetropolitanDistrictId) => Promise<void>;
+      jumpToDrivingCoords?: (x: number, z: number, headingRad?: number) => Promise<void>;
       selectDrivingMission: (missionId: string) => boolean;
       // KE-LIFE1 Stage 4 living-world runtime diagnostics (read-only presentation/sim view)
       getKeLife1Diagnostics: () => KeLife1RuntimeDiagnostics;
@@ -1825,6 +1826,19 @@ class KombiEmpireApp {
         // Re-snap cleanly onto arterial after new sector streams in (never onto a service alley!)
         this.drivingSession.jumpToDistrict(districtId);
       },
+      jumpToDrivingCoords: async (x: number, z: number, headingRad?: number) => {
+        await ensureHarareOsmManifestLoaded();
+        if (!this.drivingSession) return;
+        await streamHarareOsmSectorsAround(x, z, 2400);
+        this.drivingSession.physics.x = x;
+        this.drivingSession.physics.z = z;
+        this.drivingSession.physics.speedMs = 0;
+        this.drivingSession.physics.speedKmh = 0;
+        if (typeof headingRad === 'number' && Number.isFinite(headingRad)) {
+          this.drivingSession.physics.headingRad = headingRad;
+        }
+        this.drivingSession.traffic.seedInitialTraffic(x, z);
+      },
       selectDrivingMission: (missionId) => {
         return this.drivingSession ? this.drivingSession.selectMission(missionId) : false;
       },
@@ -2179,6 +2193,7 @@ class KombiEmpireApp {
       `District: ${snap.districtId} | Restrictions: ${snap.turnRestrictionCount}\n` +
       `Road: ${seg.name}${seg.ref ? ` [${seg.ref}]` : ''}\n` +
       `OSM Way: ${seg.osmWayId ?? 'n/a'} (${seg.id}) | ${seg.osmHighway}\n` +
+      `Structure: ${snap.elevated.kind} (${snap.elevated.provenance}, +${snap.elevated.deckLiftMeters}m${snap.elevated.clearHeadroomMeters > 0 ? `, clr ${snap.elevated.clearHeadroomMeters}m` : ''})\n` +
       `Lane: L${lane.laneIndex + 1}/${lane.laneCount} (${lane.status}, ${lane.laneSource})\n` +
       `Signal: ${sig.aspect.toUpperCase()} (${sig.controlSource}${sig.timeRemainingSec > 0 ? ` ${sig.timeRemainingSec}s` : ''})\n` +
       `Traffic: ${trf.activeAgents} (${trf.fullLodCount} full / ${trf.reducedLodCount} red) | ${trf.averageSpeedKmh} km/h\n` +

@@ -5,8 +5,9 @@ import {
   trimPolylineEndpoints,
   type OpenWorldRoadSegment,
 } from './harareOpenWorldMap';
-import { getRoadLaneLayout, sampleSegmentLanePose } from './harareLaneGeometry';
+import { sampleSegmentLanePose } from './harareLaneGeometry';
 import { sampleHarareElevationMeters } from './harareElevation';
+import { sampleSegmentDeckLiftMeters } from './harareElevatedStructures';
 
 /**
  * KE-GEO3 — Pure-TS Road Surface, Sidewalk Clearance & LHT Lane-Centered Navigation Geometry
@@ -368,7 +369,6 @@ export function buildLaneCenteredNavPath(
 
   for (let i = 0; i < directed.length && out.length < maxPoints; i += 1) {
     const { seg, reverse, startDistOverrideM } = directed[i];
-    const layout = getRoadLaneLayout(seg);
     const hasPrev = i > 0;
     const hasNext = i + 1 < directed.length;
 
@@ -408,9 +408,10 @@ export function buildLaneCenteredNavPath(
           cz = p0.z + prevExitPose.tangentZ * t;
         }
       }
+      const targetArcForLift = reverse ? seg.lengthMeters - startTrim : startTrim;
       const roadLift =
         getRoadSurfaceElevation(seg.osmHighway, seg.roadClass, seg.surfaceType, seg.points) +
-        (layout.isBridge ? 2.4 : 0);
+        sampleSegmentDeckLiftMeters(seg, targetArcForLift);
       for (let k = 1; k <= 4; k += 1) {
         const u = k / 5;
         const inv = 1 - u;

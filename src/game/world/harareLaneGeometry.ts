@@ -4,6 +4,10 @@ import {
   type OpenWorldRoadSegment,
 } from './harareOpenWorldMap';
 import { sampleHarareElevationMeters, sampleHarareSurfacePitchRad } from './harareElevation';
+import {
+  sampleSegmentDeckLiftMeters,
+  sampleSegmentVerticalPitchRad,
+} from './harareElevatedStructures';
 
 /**
  * KE-GEO2 Workstream A — Pure-TS Harare Road & Left-Hand Traffic Lane Geometry
@@ -344,11 +348,13 @@ export function sampleSegmentLanePose(
   const z = cz - tx * lateralOffset;
   const headingRad = Math.atan2(tx, tz);
   const terrainY = sampleHarareElevationMeters(x, z);
+  const deckLift = sampleSegmentDeckLiftMeters(seg, targetArc);
   const surfaceLift =
-    getRoadSurfaceElevation(seg.osmHighway, seg.roadClass, seg.surfaceType, seg.points) +
-    (layout.isBridge ? 2.4 : 0);
+    getRoadSurfaceElevation(seg.osmHighway, seg.roadClass, seg.surfaceType, seg.points) + deckLift;
   const y = Number((terrainY + surfaceLift).toFixed(3));
-  const pitchRad = sampleHarareSurfacePitchRad(x, z, headingRad);
+  const terrainPitch = sampleHarareSurfacePitchRad(x, z, headingRad);
+  const rampPitch = sampleSegmentVerticalPitchRad(seg, targetArc, effectiveReverse);
+  const pitchRad = Number((terrainPitch + rampPitch).toFixed(4));
 
   return {
     x,
@@ -361,7 +367,7 @@ export function sampleSegmentLanePose(
     laneIndex: safeLaneIdx,
     laneCount: Math.max(1, lanes.length),
     lateralOffsetMeters: Number(lateralOffset.toFixed(3)),
-    isBridgeDeck: layout.isBridge,
+    isBridgeDeck: deckLift > 0.25,
   };
 }
 
