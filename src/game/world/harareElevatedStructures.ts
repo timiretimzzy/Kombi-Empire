@@ -25,6 +25,13 @@ export type ElevatedStructureKind =
   | 'approach_ramp'
   | 'at_grade';
 
+export type ElevatedArchetype =
+  | 'trabablas_interchange'
+  | 'mbare_viaduct'
+  | 'highway_overpass'
+  | 'river_rail_bridge'
+  | 'at_grade';
+
 export type ElevatedProvenance =
   | 'osm_mapped'
   | 'derived_approach_ramp'
@@ -33,6 +40,7 @@ export type ElevatedProvenance =
 export interface SegmentElevationProfile {
   readonly segmentId: string;
   readonly kind: ElevatedStructureKind;
+  readonly archetype: ElevatedArchetype;
   readonly provenance: ElevatedProvenance;
   /** Deck lift (meters above terrain) at `fromNodeId` (start of polyline). */
   readonly startLiftMeters: number;
@@ -40,7 +48,7 @@ export interface SegmentElevationProfile {
   readonly endLiftMeters: number;
   /** Peak deck lift along this segment (m). */
   readonly peakLiftMeters: number;
-  /** Structural box-girder thickness (m) for elevated decks (0 for at_grade). */
+  /** Structural box-girder / beam-and-slab thickness (m) for elevated decks (0 for at_grade). */
   readonly deckThicknessMeters: number;
   /** Clear vertical headroom beneath deck soffit (m) where elevated. */
   readonly clearHeadroomMeters: number;
@@ -57,6 +65,7 @@ export interface BridgePierPlacement {
   readonly topY: number;
   readonly headingRad: number;
   readonly widthMeters: number;
+  readonly archetype: ElevatedArchetype;
   /** True when split into twin portal columns straddling a lower road carriageway. */
   readonly isPortalBent: boolean;
   readonly portalHalfSpanMeters: number;
@@ -73,14 +82,42 @@ export interface GradeSeparatedCrossing {
   readonly sharesGraphNode: boolean;
 }
 
-/** Realistic Zimbabwean flyover deck height: 5.8 m deck - 0.85 m girder = 4.95 m bus/truck headroom. */
+/** Realistic Zimbabwean flyover deck heights & civil structural depths. */
+export const TRABABLAS_MAIN_DECK_LIFT_METERS = 6.4;
+export const TRABABLAS_MAIN_DECK_THICKNESS_METERS = 0.95;
+export const TRABABLAS_RAMP_DECK_LIFT_METERS = 6.0;
+export const TRABABLAS_RAMP_DECK_THICKNESS_METERS = 0.9;
 export const FLYOVER_DECK_LIFT_METERS = 5.8;
-export const FLYOVER_DECK_THICKNESS_METERS = 0.85;
+export const FLYOVER_DECK_THICKNESS_METERS = 0.9;
 /** Standard Harare river/stream/railway bridge deck height: 3.6 m deck - 0.75 m girder = 2.85 m. */
 export const BRIDGE_DECK_LIFT_METERS = 3.6;
 export const BRIDGE_DECK_THICKNESS_METERS = 0.75;
 /** Smooth C1 multi-hop approach ramp propagation horizon (meters) for comfortable grades. */
 export const MAX_APPROACH_RAMP_SPAN_METERS = 58.0;
+
+/** Authoritative Harare major interchange / flyover spatial envelopes (Rezende 1:1 metric frame). */
+export const HARARE_MAJOR_STRUCTURE_ZONES = Object.freeze([
+  { id: 'trabablas_interchange' as const, cx: -6449, cz: 9984, radiusM: 540 },
+  { id: 'mbare_viaduct' as const, cx: -813, cz: 1772, radiusM: 340 },
+  { id: 'highway_overpass' as const, cx: -10302, cz: -1072, radiusM: 360 },
+  { id: 'highway_overpass' as const, cx: -3541, cz: 2639, radiusM: 300 },
+]);
+
+function classifyElevatedArchetype(
+  seg: OpenWorldRoadSegment,
+  kind: ElevatedStructureKind
+): ElevatedArchetype {
+  if (kind === 'at_grade') return 'at_grade';
+  const mx = (seg.minX + seg.maxX) * 0.5;
+  const mz = (seg.minZ + seg.maxZ) * 0.5;
+  for (let i = 0; i < HARARE_MAJOR_STRUCTURE_ZONES.length; i += 1) {
+    const z = HARARE_MAJOR_STRUCTURE_ZONES[i];
+    if (Math.hypot(mx - z.cx, mz - z.cz) <= z.radiusM) {
+      return z.id;
+    }
+  }
+  return kind === 'flyover_interchange' ? 'highway_overpass' : 'river_rail_bridge';
+}
 
 let cachedDataVersion = -1;
 let profileBySegId = new Map<string, SegmentElevationProfile>();
@@ -207,15 +244,25 @@ function ensureElevationIndexFresh(): void {
       }
     }
 
-    const lift = isFlyover ? FLYOVER_DECK_LIFT_METERS : BRIDGE_DECK_LIFT_METERS;
-    const thickness = isFlyover ? FLYOVER_DECK_THICKNESS_METERS : BRIDGE_DECK_THICKNESS_METERS;
+    const kind: ElevatedStructureKind = isFlyover ? 'flyover_interchange' : 'bridge';
+    const archetype = classifyElevatedArchetype(br, kind);
+    let lift = isFlyover ? FLYOVER_DECK_LIFT_METERS : BRIDGE_DECK_LIFT_METERS;
+    let thickness = isFlyover ? FLYOVER_DECK_THICKNESS_METERS : BRIDGE_DECK_THICKNESS_METERS;
+    if (archetype === 'trabablas_interchange') {
+      const isMainTrunk = br.osmHighway === 'trunk';
+      lift = isMainTrunk ? TRABABLAS_MAIN_DECK_LIFT_METERS : TRABABLAS_RAMP_DECK_LIFT_METERS;
+      thickness = isMainTrunk
+        ? TRABABLAS_MAIN_DECK_THICKNESS_METERS
+        : TRABABLAS_RAMP_DECK_THICKNESS_METERS;
+    }
 
     pushSeed(br.fromNodeId, lift);
     pushSeed(br.toNodeId, lift);
 
     profileBySegId.set(br.id, {
       segmentId: br.id,
-      kind: isFlyover ? 'flyover_interchange' : 'bridge',
+      kind,
+      archetype,
       provenance: 'osm_mapped',
       startLiftMeters: lift,
       endLiftMeters: lift,
@@ -282,6 +329,7 @@ function ensureElevationIndexFresh(): void {
     profileBySegId.set(seg.id, {
       segmentId: seg.id,
       kind: 'approach_ramp',
+      archetype: classifyElevatedArchetype(seg, 'approach_ramp'),
       provenance: 'derived_approach_ramp',
       startLiftMeters: startLift,
       endLiftMeters: endLift,
@@ -297,6 +345,7 @@ function ensureElevationIndexFresh(): void {
 const AT_GRADE_PROFILE: SegmentElevationProfile = Object.freeze({
   segmentId: '',
   kind: 'at_grade',
+  archetype: 'at_grade',
   provenance: 'at_grade',
   startLiftMeters: 0,
   endLiftMeters: 0,
@@ -489,6 +538,7 @@ export function computeBridgePierPlacements(
       topY: Number(topY.toFixed(3)),
       headingRad: Math.atan2(tx, tz),
       widthMeters: seg.widthMeters,
+      archetype: prof.archetype,
       isPortalBent,
       portalHalfSpanMeters: Number(halfPortal.toFixed(2)),
     });

@@ -46,6 +46,14 @@ import {
   type SegmentElevationProfile,
 } from '../../../world/harareElevatedStructures';
 import {
+  appendArchetypePierGeometries,
+  appendElevatedCivilStructureGeometries,
+  appendHighMastLightTowersForChunk,
+  createElevatedCivilMaterials,
+  createEmptyElevatedGeoBuckets,
+  type ElevatedCivilMaterials,
+} from './harareElevatedMeshBuilder';
+import {
   evaluateJunctionSignal,
   getSignalizedJunctionsInRect,
 } from '../../../driving/harareJunctionControl';
@@ -229,12 +237,15 @@ export class HarareDrivingScene {
   private readonly whiteLineMat: THREE.MeshLambertMaterial;
   private readonly islandMat: THREE.MeshLambertMaterial;
   private readonly potholeMat: THREE.MeshLambertMaterial;
-  private readonly concreteDeckMat: THREE.MeshLambertMaterial;
-  private readonly bridgeUndersideMat: THREE.MeshLambertMaterial;
-  private readonly bridgeShadowMat: THREE.MeshBasicMaterial;
+  private readonly elevatedMats: ElevatedCivilMaterials;
   private smoothedPlayerDeckLift = 0;
   private lastPlayerElevX = Number.NaN;
   private lastPlayerElevZ = Number.NaN;
+  private cameraOverride: {
+    pos: THREE.Vector3;
+    lookAt: THREE.Vector3;
+    fov: number;
+  } | null = null;
   private readonly groundTex: THREE.CanvasTexture;
   private readonly skyDomeMesh: THREE.Mesh;
   private readonly skyDomeTopColor = new THREE.Color('#4B86C4');
@@ -423,21 +434,8 @@ export class HarareDrivingScene {
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
     });
-    // KE-GEO4 structural concrete, underside soffit & under-bridge ambient shadow materials
-    this.concreteDeckMat = new THREE.MeshLambertMaterial({ color: '#A4A7AC' });
-    this.bridgeUndersideMat = new THREE.MeshLambertMaterial({
-      color: '#5A5E66',
-      side: THREE.DoubleSide,
-    });
-    this.bridgeShadowMat = new THREE.MeshBasicMaterial({
-      color: '#0C0F14',
-      transparent: true,
-      opacity: 0.34,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -1,
-    });
+    // KE-GEO4R: Archetype-specific procedural Canvas 2D PBR civil infrastructure materials (0 SVG)
+    this.elevatedMats = createElevatedCivilMaterials();
 
     // Procedural Highveld Zimbabwean grass + Mashonaland red-earth terrain heightfield (no flat green plane!)
     this.groundTex = createHighveldTerrainTexture();
@@ -1134,10 +1132,45 @@ export class HarareDrivingScene {
     this.poiBeacons.add(inst);
   }
 
+  public setCameraOverride(
+    pos: { x: number; y: number; z: number },
+    lookAt: { x: number; y: number; z: number },
+    fov = 52
+  ): void {
+    this.cameraOverride = {
+      pos: new THREE.Vector3(pos.x, pos.y, pos.z),
+      lookAt: new THREE.Vector3(lookAt.x, lookAt.y, lookAt.z),
+      fov,
+    };
+    this.camera.fov = fov;
+    this.camera.near = 0.8;
+    this.camera.far = 2600;
+    this.camera.updateProjectionMatrix();
+    this.camera.position.copy(this.cameraOverride.pos);
+    this.camera.lookAt(this.cameraOverride.lookAt);
+  }
+
+  public clearCameraOverride(): void {
+    this.cameraOverride = null;
+    this.camera.far = 1600;
+    this.camera.updateProjectionMatrix();
+    this.camInitialized = false;
+  }
+
+  public resetElevationTierTracking(): void {
+    this.lastPlayerElevX = Number.NaN;
+    this.lastPlayerElevZ = Number.NaN;
+  }
+
   private updateCamera(
     phys: HarareDrivingSession['physics'],
     dtSeconds: number
   ): void {
+    if (this.cameraOverride) {
+      this.camera.position.copy(this.cameraOverride.pos);
+      this.camera.lookAt(this.cameraOverride.lookAt);
+      return;
+    }
     const fx = Math.sin(phys.headingRad);
     const fz = Math.cos(phys.headingRad);
     // In Three.js Y-up with fwd=(fx, fz), vehicle local -X (RIGHT side of RHD cab) is (-fz, +fx)
@@ -1619,9 +1652,7 @@ export class HarareDrivingScene {
     const whiteLineGeos: THREE.BufferGeometry[] = [];
     const islandGeos: THREE.BufferGeometry[] = [];
     const potholeGeos: THREE.BufferGeometry[] = [];
-    const bridgeConcreteGeos: THREE.BufferGeometry[] = [];
-    const bridgeUndersideGeos: THREE.BufferGeometry[] = [];
-    const bridgeShadowGeos: THREE.BufferGeometry[] = [];
+    const elevatedBuckets = createEmptyElevatedGeoBuckets();
 
     for (const seg of segs) {
       // Clip every road polyline cleanly to [minX, maxX] × [minZ, maxZ] with half-open max-edge
@@ -1658,17 +1689,17 @@ export class HarareDrivingScene {
           if (isUnpaved) unpavedGeos.push(deckGeo);
           else asphaltGeos.push(deckGeo);
 
-          // Build visible 3D box-girder thickness, distinct underside soffit, concrete parapets/guardrails,
-          // tapered approach retaining walls, and under-bridge ground shadow!
-          appendBridgeStructureGeometries(
+          // KE-GEO4R: Archetype-specific 3D civil infrastructure (cantilevered decks, longitudinal
+          // prestressed I-girders, cross-diaphragms, sculpted NJ barriers / open steel balustrades,
+          // MSE retaining walls, and bridge abutment seats)
+          appendElevatedCivilStructureGeometries(
             piece.points,
             piece.startArcMeters,
             seg,
             elevProf,
             baseSurfaceY,
-            bridgeConcreteGeos,
-            bridgeUndersideGeos,
-            bridgeShadowGeos
+            elevatedBuckets,
+            segs
           );
         } else {
           if (isUnpaved) {
@@ -1683,12 +1714,12 @@ export class HarareDrivingScene {
         }
       }
 
-      // Grounded concrete piers & portal bents straddling lower lanes (owner-chunk gated to prevent duplicates!)
+      // Archetype-specific grounded concrete piers, plinths, caps & bearing pads (owner-chunk gated)
       if (isElevatedDeck) {
         const piers = computeBridgePierPlacements(seg, segs);
         for (const pier of piers) {
           if (pier.x < minX || pier.x >= maxX || pier.z < minZ || pier.z >= maxZ) continue;
-          appendPierGeometries(pier, bridgeConcreteGeos);
+          appendArchetypePierGeometries(pier, elevatedBuckets);
         }
       }
 
@@ -1905,6 +1936,8 @@ export class HarareDrivingScene {
       group.add(mesh);
     };
 
+    appendHighMastLightTowersForChunk(minX, maxX, minZ, maxZ, elevatedBuckets);
+
     addMerged(asphaltGeos, this.asphaltMat, true, 0);
     addMerged(unpavedGeos, this.unpavedMat, true, 0);
     addMerged(sidewalkGeos, this.sidewalkMat, false, 0);
@@ -1912,9 +1945,12 @@ export class HarareDrivingScene {
     addMerged(whiteLineGeos, this.whiteLineMat, false, 2);
     addMerged(islandGeos, this.islandMat, false, 0);
     addMerged(potholeGeos, this.potholeMat, false, 1);
-    addMerged(bridgeConcreteGeos, this.concreteDeckMat, true, 0);
-    addMerged(bridgeUndersideGeos, this.bridgeUndersideMat, false, 0);
-    addMerged(bridgeShadowGeos, this.bridgeShadowMat, false, 1);
+    addMerged(elevatedBuckets.trabablasConcreteGeos, this.elevatedMats.trabablasConcreteMat, true, 0);
+    addMerged(elevatedBuckets.weatheredConcreteGeos, this.elevatedMats.weatheredConcreteMat, true, 0);
+    addMerged(elevatedBuckets.mseWallGeos, this.elevatedMats.mseRetainingWallMat, true, 0);
+    addMerged(elevatedBuckets.girderSoffitGeos, this.elevatedMats.girderSoffitMat, false, 0);
+    addMerged(elevatedBuckets.steelRailGeos, this.elevatedMats.galvanizedSteelMat, false, 0);
+    addMerged(elevatedBuckets.shadowGeos, this.elevatedMats.bridgeShadowMat, false, 1);
 
     const lotPadGeos: THREE.BufferGeometry[] = [];
     const addUrbanLotPad = (lx: number, lz: number, w: number, d: number, rotY: number) => {
@@ -2251,7 +2287,7 @@ export class HarareDrivingScene {
       world: {
         x: Number(x.toFixed(1)),
         z: Number(z.toFixed(1)),
-        y: Number((sampleHarareElevationMeters(x, z) + deckLiftMeters).toFixed(2)),
+        y: Number((sampleHarareElevationMeters(x, z) + this.smoothedPlayerDeckLift).toFixed(2)),
         aslMeters: sampleHarareAslMeters(x, z),
       },
       districtId: seg.districtId,
@@ -2397,9 +2433,13 @@ export class HarareDrivingScene {
     this.signalAmberInstanced.geometry.dispose();
     this.signalGreenInstanced.geometry.dispose();
     this.navChevronTex.dispose();
-    this.concreteDeckMat.dispose();
-    this.bridgeUndersideMat.dispose();
-    this.bridgeShadowMat.dispose();
+    this.elevatedMats.trabablasConcreteMat.dispose();
+    this.elevatedMats.weatheredConcreteMat.dispose();
+    this.elevatedMats.mseRetainingWallMat.dispose();
+    this.elevatedMats.girderSoffitMat.dispose();
+    this.elevatedMats.galvanizedSteelMat.dispose();
+    this.elevatedMats.bridgeShadowMat.dispose();
+    for (const tex of this.elevatedMats.textures) tex.dispose();
     this.releaseStreamedChunks();
     this.staticInstancer.dispose();
     if (this.keLife1Decor) {
@@ -2880,245 +2920,6 @@ function createProfiledRibbonGeometry(
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geo.setIndex(indices);
   return geo;
-}
-
-/** Lofts a vertical wall/fascia strip between `(topY, bottomY)` at lateral offset `latOffset`. */
-function buildVerticalStripGeometry(
-  dense: ReadonlyArray<{ x: number; z: number; topY: number; botY: number; lx: number; lz: number }>,
-  latOffset: number,
-  outwardSign: 1 | -1
-): THREE.BufferGeometry {
-  const positions: number[] = [];
-  const normals: number[] = [];
-  const uvs: number[] = [];
-  const indices: number[] = [];
-
-  for (let i = 0; i < dense.length; i += 1) {
-    const p = dense[i];
-    const wx = p.x + p.lx * latOffset;
-    const wz = p.z + p.lz * latOffset;
-    const nx = p.lx * outwardSign;
-    const nz = p.lz * outwardSign;
-    positions.push(wx, p.topY, wz);
-    positions.push(wx, p.botY, wz);
-    normals.push(nx, 0, nz, nx, 0, nz);
-    uvs.push(i * 0.25, 1, i * 0.25, 0);
-    if (i < dense.length - 1) {
-      const b = i * 2;
-      // Verified outward-facing CCW winding: (v2 - v0) x (v1 - v0) aligns with (+nx, 0, +nz)
-      if (outwardSign > 0) {
-        indices.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
-      } else {
-        indices.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
-      }
-    }
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  geo.setIndex(indices);
-  return geo;
-}
-
-/**
- * KE-GEO4: Appends structural 3D bridge box-girder fascia sides, distinct underside soffit,
- * solid concrete parapets/guardrails (+1.05 m), tapered approach retaining walls, and
- * under-bridge ground shadow strips for elevated flyovers, bridges, and approach ramps.
- */
-function appendBridgeStructureGeometries(
-  pts: readonly { x: number; z: number }[],
-  startArcMeters: number,
-  seg: OpenWorldRoadSegment,
-  prof: SegmentElevationProfile,
-  baseSurfaceY: number,
-  concreteGeos: THREE.BufferGeometry[],
-  undersideGeos: THREE.BufferGeometry[],
-  shadowGeos: THREE.BufferGeometry[]
-): void {
-  const denseRaw = subdividePieceWithArc(pts, startArcMeters, 5.5);
-  if (denseRaw.length < 2) return;
-
-  const halfW = seg.widthMeters * 0.5;
-  const parapetOuter = halfW + 0.44;
-  const isBridgeOrFlyover = prof.kind === 'flyover_interchange' || prof.kind === 'bridge';
-
-  const samples = denseRaw.map((p, i) => {
-    const prev = denseRaw[Math.max(0, i - 1)];
-    const next = denseRaw[Math.min(denseRaw.length - 1, i + 1)];
-    let tx = next.x - prev.x;
-    let tz = next.z - prev.z;
-    const len = Math.max(0.001, Math.hypot(tx, tz));
-    tx /= len;
-    tz /= len;
-    const terrainY = sampleHarareElevationMeters(p.x, p.z);
-    const lift = sampleSegmentDeckLiftMeters(seg, p.arc);
-    const deckY = terrainY + baseSurfaceY + lift;
-    const soffitY = isBridgeOrFlyover
-      ? deckY - prof.deckThicknessMeters
-      : terrainY - 0.55; // Approach ramp retaining wall embeds cleanly into ground!
-    return {
-      x: p.x,
-      z: p.z,
-      arc: p.arc,
-      lx: tz,
-      lz: -tx,
-      terrainY,
-      lift,
-      deckY,
-      soffitY,
-      parapetTopY: deckY + Math.min(1.02, Math.max(0, lift * 1.15)),
-    };
-  });
-
-  // Partition into contiguous elevated sub-spans (`lift > 0.08 m`) so flat ground sections of
-  // long approach_ramp segments NEVER get roadside concrete parapet/retaining walls!
-  type SampleItem = (typeof samples)[number];
-  const elevatedSubSpans: SampleItem[][] = [];
-  if (isBridgeOrFlyover) {
-    elevatedSubSpans.push(samples);
-  } else {
-    let cur: SampleItem[] = [];
-    for (let i = 0; i < samples.length; i += 1) {
-      const s = samples[i];
-      const nextElev = i + 1 < samples.length && samples[i + 1].lift > 0.08;
-      const prevElev = i > 0 && samples[i - 1].lift > 0.08;
-      if (s.lift > 0.08 || nextElev || prevElev) {
-        cur.push(s);
-      } else if (cur.length >= 2) {
-        elevatedSubSpans.push(cur);
-        cur = [];
-      } else {
-        cur = [];
-      }
-    }
-    if (cur.length >= 2) elevatedSubSpans.push(cur);
-  }
-
-  for (const span of elevatedSubSpans) {
-    // 1. Structural side fascia walls (box-girder depth on bridges; retaining walls on elevated ramps)
-    const fascia = span.map((s) => ({ x: s.x, z: s.z, topY: s.parapetTopY, botY: s.soffitY, lx: s.lx, lz: s.lz }));
-    concreteGeos.push(buildVerticalStripGeometry(fascia, parapetOuter, 1));
-    concreteGeos.push(buildVerticalStripGeometry(fascia, -parapetOuter, -1));
-
-    // 2. Inner parapet walls + top cap slabs along both sides
-    const innerParapet = span.map((s) => ({ x: s.x, z: s.z, topY: s.parapetTopY, botY: s.deckY - 0.05, lx: s.lx, lz: s.lz }));
-    concreteGeos.push(buildVerticalStripGeometry(innerParapet, halfW + 0.02, -1));
-    concreteGeos.push(buildVerticalStripGeometry(innerParapet, -halfW - 0.02, 1));
-
-    for (const [oL, oR] of [[halfW + 0.02, parapetOuter], [-parapetOuter, -halfW - 0.02]] as const) {
-      const capPos: number[] = [];
-      const capNorm: number[] = [];
-      const capUv: number[] = [];
-      const capIdx: number[] = [];
-      for (let i = 0; i < span.length; i += 1) {
-        const s = span[i];
-        capPos.push(s.x + s.lx * oL, s.parapetTopY, s.z + s.lz * oL);
-        capPos.push(s.x + s.lx * oR, s.parapetTopY, s.z + s.lz * oR);
-        capNorm.push(0, 1, 0, 0, 1, 0);
-        capUv.push(0, s.arc * 0.25, 1, s.arc * 0.25);
-        if (i < span.length - 1) {
-          const b = i * 2;
-          capIdx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
-        }
-      }
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(capPos, 3));
-      g.setAttribute('normal', new THREE.Float32BufferAttribute(capNorm, 3));
-      g.setAttribute('uv', new THREE.Float32BufferAttribute(capUv, 2));
-      g.setIndex(capIdx);
-      concreteGeos.push(g);
-    }
-  }
-
-  // 3. Distinct darker concrete underside soffit + under-bridge ambient shadow strip on elevated spans
-  if (isBridgeOrFlyover) {
-    const uPos: number[] = [];
-    const uNorm: number[] = [];
-    const uUv: number[] = [];
-    const uIdx: number[] = [];
-    const sPos: number[] = [];
-    const sNorm: number[] = [];
-    const sUv: number[] = [];
-    const sIdx: number[] = [];
-
-    for (let i = 0; i < samples.length; i += 1) {
-      const s = samples[i];
-      uPos.push(s.x - s.lx * parapetOuter, s.soffitY, s.z - s.lz * parapetOuter);
-      uPos.push(s.x + s.lx * parapetOuter, s.soffitY, s.z + s.lz * parapetOuter);
-      uNorm.push(0, -1, 0, 0, -1, 0);
-      uUv.push(0, s.arc * 0.2, 1, s.arc * 0.2);
-
-      const shadowY = s.terrainY + 0.045;
-      sPos.push(s.x - s.lx * (halfW + 1.0), shadowY, s.z - s.lz * (halfW + 1.0));
-      sPos.push(s.x + s.lx * (halfW + 1.0), shadowY, s.z + s.lz * (halfW + 1.0));
-      sNorm.push(0, 1, 0, 0, 1, 0);
-      sUv.push(0, s.arc * 0.1, 1, s.arc * 0.1);
-
-      if (i < samples.length - 1) {
-        const b = i * 2;
-        uIdx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
-        sIdx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
-      }
-    }
-    const uGeo = new THREE.BufferGeometry();
-    uGeo.setAttribute('position', new THREE.Float32BufferAttribute(uPos, 3));
-    uGeo.setAttribute('normal', new THREE.Float32BufferAttribute(uNorm, 3));
-    uGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uUv, 2));
-    uGeo.setIndex(uIdx);
-    undersideGeos.push(uGeo);
-
-    const sGeo = new THREE.BufferGeometry();
-    sGeo.setAttribute('position', new THREE.Float32BufferAttribute(sPos, 3));
-    sGeo.setAttribute('normal', new THREE.Float32BufferAttribute(sNorm, 3));
-    sGeo.setAttribute('uv', new THREE.Float32BufferAttribute(sUv, 2));
-    sGeo.setIndex(sIdx);
-    shadowGeos.push(sGeo);
-  }
-}
-
-/**
- * KE-GEO4: Appends grounded concrete bridge piers + crosshead pier caps (either central
- * hammerhead pier or twin portal columns straddling lower road carriageways).
- */
-function appendPierGeometries(
-  pier: ReturnType<typeof computeBridgePierPlacements>[number],
-  concreteGeos: THREE.BufferGeometry[]
-): void {
-  const height = Math.max(1.2, pier.topY - pier.baseY);
-  const midY = pier.baseY + height * 0.5;
-  const fx = Math.sin(pier.headingRad);
-  const fz = Math.cos(pier.headingRad);
-  const lx = fz;
-  const lz = -fx;
-
-  if (pier.isPortalBent) {
-    // Twin concrete columns straddling the lower carriageway + horizontal crosshead beam
-    for (const sign of [-1, 1] as const) {
-      const col = new THREE.CylinderGeometry(0.55, 0.68, height, 8);
-      col.translate(
-        pier.x + lx * pier.portalHalfSpanMeters * sign,
-        midY,
-        pier.z + lz * pier.portalHalfSpanMeters * sign
-      );
-      concreteGeos.push(col);
-    }
-    const beamWidth = pier.portalHalfSpanMeters * 2 + 1.5;
-    const cap = new THREE.BoxGeometry(beamWidth, 0.72, 1.35);
-    cap.rotateY(pier.headingRad);
-    cap.translate(pier.x, pier.topY - 0.36, pier.z);
-    concreteGeos.push(cap);
-  } else {
-    // Single robust hammerhead pier column + widened concrete pier cap
-    const col = new THREE.CylinderGeometry(0.68, 0.85, height, 8);
-    col.translate(pier.x, midY, pier.z);
-    concreteGeos.push(col);
-
-    const cap = new THREE.BoxGeometry(Math.max(4.4, pier.widthMeters * 0.78), 0.68, 1.45);
-    cap.rotateY(pier.headingRad);
-    cap.translate(pier.x, pier.topY - 0.34, pier.z);
-    concreteGeos.push(cap);
-  }
 }
 
 /**

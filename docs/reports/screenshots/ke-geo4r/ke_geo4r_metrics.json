@@ -1,0 +1,49 @@
+{
+  "browserName": "chromium",
+  "perf": {
+    "avgFrameMs": 17.48,
+    "avgFps": 57.2,
+    "p99FrameMs": 18.4,
+    "heapMb": 115.1
+  },
+  "mobileOverflow": 0,
+  "mbudziDeckSnap": {
+    "kind": "flyover_interchange",
+    "provenance": "osm_mapped",
+    "deckLiftMeters": 6.4,
+    "clearHeadroomMeters": 5.45
+  },
+  "mbareDeckSnap": {
+    "kind": "flyover_interchange",
+    "provenance": "osm_mapped",
+    "deckLiftMeters": 5.8,
+    "clearHeadroomMeters": 4.9
+  },
+  "traversals": {
+    "mbareOverDrive": {
+      "distM": 31.8,
+      "startY": 4.08,
+      "endY": 4.54,
+      "maxJumpY": 0.04,
+      "minY": 4.08,
+      "maxY": 4.54
+    },
+    "mbareUnderDrive": {
+      "distM": 20.9,
+      "startY": -1.29,
+      "endY": -1.24,
+      "maxJumpY": 0.01,
+      "minY": -1.29,
+      "maxY": -1.24
+    },
+    "mbudziOverDrive": {
+      "distM": 22.9,
+      "startY": 1.72,
+      "endY": 3.46,
+      "maxJumpY": 0.14,
+      "minY": 1.59,
+      "maxY": 3.46
+    }
+  },
+  "errors": []
+}

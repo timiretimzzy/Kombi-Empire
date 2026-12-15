@@ -3,6 +3,13 @@
 All notable changes to **Kombi Empire** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.9.0-rc.10-ke-geo4r] — 2026-12-15 (`KE-GEO4R`: Major Flyover & Interchange Visual Reconstruction)
+
+### Added & Reconstructed (2026-12-15)
+- **Structure-Specific Civil Archetypes (`src/game/world/harareElevatedStructures.ts`):** Differentiated Harare's major elevated structures into pure-TS civil archetypes: `trabablas_interchange` (`+6.4 m` Simon Mazorodze twin trunk viaducts / `5.45 m` headroom; `+6.0 m` High Glen & directional ramp flyovers), `mbare_viaduct` (`+5.8 m` 1970s concrete viaducts), `highway_overpass` (Harare–Bulawayo & Lytton/Charing Cross), and `river_rail_bridge` (`+3.6 m`).
+- **High-Craft 3D Civil Infrastructure & Procedural PBR Materials (`src/game/rendering/three/driving/harareElevatedMeshBuilder.ts`, `harareDrivingScene.ts`):** Replaced generic flat walls with five procedural Canvas 2D PBR materials (modern precast concrete, weathered 1970s concrete, interlocking MSE retaining-wall blocks, shaded girder-web concrete, galvanized steel — `0` SVG). Modelled cantilevered deck lips, 3D longitudinal prestressed concrete I-girders, transverse cross-diaphragms every ~15 m, true-endpoint steel expansion joints & abutment seats, sculpted New Jersey barriers + steel top rails (Trabablas/Highways), low `0.34 m` kerbs + open twin-rail steel balustrades (Mbare/River bridges), same-tier merge-throat barrier filtering, archetype-specific piers (flared V/hammerhead piers with stepped plinths & elastomeric bearings at Trabablas; twin-column portal bents at Mbare), and `22 m` high-mast LED floodlight towers.
+- **Validation & Continuous Traversal (`tests/browser/ke_geo4r_reconstruction_qa.spec.ts`, `tests/unit/keGeo4ElevatedStructures.test.ts`):** `36/36` unit suites (`197/197` tests), `0/450` SVG violations, 17-shot desktop + mobile (`390×844`) 8-angle Mbudzi/Trabablas & Mbare visual review, continuous live-throttle driving traversal over/under Mbare & Mbudzi (`maxJumpY <= 0.14 m`), `57.2 FPS`, `97/114 < 120` Management DC, Firefox PASS, and Round 2 independent read-only `technical-qa-verifier` visual + technical `PASS`.
+
 ## [0.9.0-rc.10-ke-geo4] — 2026-12-15 (`KE-GEO4`: Elevated Roads, Flyovers & Interchange Reconstruction)
 
 ### Added & Fixed (2026-12-15)

@@ -177,6 +177,12 @@ declare global {
       ensureDrivingOsmReady: () => Promise<{ osmHydrated: boolean; loadedSegments: number; loadedSectors: number }>;
       jumpToDrivingDistrict: (districtId: MetropolitanDistrictId) => Promise<void>;
       jumpToDrivingCoords?: (x: number, z: number, headingRad?: number) => Promise<void>;
+      setDrivingCameraOverride?: (
+        pos: { x: number; y: number; z: number },
+        lookAt: { x: number; y: number; z: number },
+        fov?: number
+      ) => void;
+      clearDrivingCameraOverride?: () => void;
       selectDrivingMission: (missionId: string) => boolean;
       // KE-LIFE1 Stage 4 living-world runtime diagnostics (read-only presentation/sim view)
       getKeLife1Diagnostics: () => KeLife1RuntimeDiagnostics;
@@ -1837,7 +1843,14 @@ class KombiEmpireApp {
         if (typeof headingRad === 'number' && Number.isFinite(headingRad)) {
           this.drivingSession.physics.headingRad = headingRad;
         }
+        this.drivingScene?.resetElevationTierTracking();
         this.drivingSession.traffic.seedInitialTraffic(x, z);
+      },
+      setDrivingCameraOverride: (pos, lookAt, fov = 52) => {
+        this.drivingScene?.setCameraOverride(pos, lookAt, fov);
+      },
+      clearDrivingCameraOverride: () => {
+        this.drivingScene?.clearCameraOverride();
       },
       selectDrivingMission: (missionId) => {
         return this.drivingSession ? this.drivingSession.selectMission(missionId) : false;

@@ -44,7 +44,8 @@ describe('KE-GEO4: Elevated Roads, Flyovers, Approach Ramps & Interchange Integr
       const prof = getSegmentElevationProfile(upper);
       expect(prof.kind).toBe('flyover_interchange');
       expect(prof.provenance).toBe('osm_mapped');
-      expect(prof.peakLiftMeters).toBe(FLYOVER_DECK_LIFT_METERS);
+      expect(prof.peakLiftMeters).toBeGreaterThanOrEqual(FLYOVER_DECK_LIFT_METERS);
+      expect(prof.clearHeadroomMeters).toBeGreaterThanOrEqual(4.85);
     }
   });
 
@@ -135,6 +136,30 @@ describe('KE-GEO4: Elevated Roads, Flyovers, Approach Ramps & Interchange Integr
       }
     }
     expect(totalPiers).toBeGreaterThan(0);
+  });
+
+  it('classifies distinct civil archetypes for Trabablas, Mbare, Highway Overpasses, and River Bridges', () => {
+    const trabablasMain = HARARE_OPEN_WORLD.segmentsById.get('s_57021');
+    const trabablasRamp = HARARE_OPEN_WORLD.segmentsById.get('s_57029');
+    const mbareSpan = HARARE_OPEN_WORLD.segmentsById.get('s_4153');
+    expect(trabablasMain).toBeDefined();
+    expect(trabablasRamp).toBeDefined();
+    expect(mbareSpan).toBeDefined();
+
+    const pMain = getSegmentElevationProfile(trabablasMain!);
+    const pRamp = getSegmentElevationProfile(trabablasRamp!);
+    const pMbare = getSegmentElevationProfile(mbareSpan!);
+
+    expect(pMain.archetype).toBe('trabablas_interchange');
+    expect(pMain.peakLiftMeters).toBe(6.4);
+    expect(pMain.clearHeadroomMeters).toBeGreaterThanOrEqual(5.4);
+
+    expect(pRamp.archetype).toBe('trabablas_interchange');
+    expect(pRamp.peakLiftMeters).toBe(6.0);
+
+    expect(pMbare.archetype).toBe('mbare_viaduct');
+    expect(pMbare.peakLiftMeters).toBe(5.8);
+    expect(pMbare.clearHeadroomMeters).toBeGreaterThanOrEqual(4.8);
   });
 
   it('preserves Save Schema V12 compatibility', () => {
