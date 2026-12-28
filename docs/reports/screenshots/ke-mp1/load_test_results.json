@@ -1,0 +1,28 @@
+{
+  "tiers": [
+    {
+      "concurrentPlayers": 10,
+      "avgLatencyMs": 1,
+      "p95LatencyMs": 1,
+      "messagesOutDelta": 80,
+      "kbPerPlayerPerSec": 10.38,
+      "serverHeapMb": 19.9
+    },
+    {
+      "concurrentPlayers": 25,
+      "avgLatencyMs": 2.9,
+      "p95LatencyMs": 3,
+      "messagesOutDelta": 210,
+      "kbPerPlayerPerSec": 32.56,
+      "serverHeapMb": 20.7
+    },
+    {
+      "concurrentPlayers": 50,
+      "avgLatencyMs": 1,
+      "p95LatencyMs": 1,
+      "messagesOutDelta": 410,
+      "kbPerPlayerPerSec": 64.14,
+      "serverHeapMb": 24.5
+    }
+  ]
+}

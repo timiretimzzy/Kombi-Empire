@@ -13,6 +13,8 @@ import {
 import type { CloudSaveRecord, CloudSaveSummary, DatabaseStore, SessionRecord, UserRecord } from './db/types.js';
 import { EmailService } from './email.js';
 import { SlidingWindowRateLimiter } from './rateLimiter.js';
+import { MultiplayerHub } from './multiplayer/mpHub.js';
+import { acceptWebSocketUpgrade } from './multiplayer/wsTransport.js';
 import {
   deriveDeviceLabel,
   normalizeDisplayName,
@@ -46,6 +48,7 @@ export interface KombiServerApp {
   store: DatabaseStore;
   email: EmailService;
   rateLimiter: SlidingWindowRateLimiter;
+  multiplayer: MultiplayerHub;
   config: ServerConfig;
   start(): Promise<{ port: number; baseUrl: string }>;
   stop(): Promise<void>;
@@ -217,6 +220,10 @@ export function createKombiServerApp(params: {
   const email = params.email ?? new EmailService(config.smtp);
   const rateLimiter = params.rateLimiter ?? new SlidingWindowRateLimiter();
   const getNow = params.now ?? (() => new Date());
+  const multiplayer = new MultiplayerHub({
+    rateLimiter,
+    now: () => getNow().getTime(),
+  });
 
   const sessionTtlMs = config.sessionTtlDays * 24 * 60 * 60 * 1000;
   const sessionRotateMs = config.sessionRotateAfterHours * 60 * 60 * 1000;
@@ -315,11 +322,18 @@ export function createKombiServerApp(params: {
     // Health check
     if (method === 'GET' && pathname === '/api/health') {
       const dbOk = await store.ping();
+      const mp = multiplayer.getMetrics();
       return sendJson(res, dbOk ? 200 : 503, {
         ok: dbOk,
         service: 'kombi-empire-api',
         database: config.databaseUrl ? 'postgres' : 'memory_dev',
         smtpConfigured: email.isSmtpConfigured(),
+        multiplayer: {
+          enabled: true,
+          onlinePlayers: mp.onlinePlayers,
+          activeConvoys: mp.activeConvoys,
+          activeChallenges: mp.activeChallenges,
+        },
         timestamp: getNow().toISOString(),
       });
     }
@@ -994,7 +1008,7 @@ export function createKombiServerApp(params: {
             }
             if (ext === '.html') {
               headers['Content-Security-Policy'] =
-                "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'";
+                "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws: wss:; font-src 'self'; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'";
             }
             res.writeHead(200, headers);
             res.end(content);
@@ -1018,14 +1032,55 @@ export function createKombiServerApp(params: {
     });
   });
 
+  // KE-MP1: Authoritative WebSocket upgrade endpoint (`/api/ws` & `/kombi-empire/api/ws`)
+  server.on('upgrade', (req, socket, head) => {
+    void (async () => {
+      try {
+        const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
+        let pathname = url.pathname;
+        if (config.apiBasePath && pathname.startsWith(`${config.apiBasePath}/`)) {
+          pathname = pathname.slice(config.apiBasePath.length);
+        }
+        if (pathname !== '/api/ws') {
+          socket.write('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
+          socket.destroy();
+          return;
+        }
+        const ip = getClientIp(req, config.trustProxy);
+        const cookies = parseCookies(req.headers.cookie);
+        const rawToken = cookies[config.cookieName];
+        let userId: string | null = null;
+        let displayName: string | null = null;
+        if (rawToken) {
+          const now = getNow();
+          const session = await store.findSessionByTokenHash(hashToken(rawToken));
+          if (session && session.revokedAt === null && session.expiresAt.getTime() > now.getTime()) {
+            const user = await store.findUserById(session.userId);
+            if (user && user.accountStatus === 'active') {
+              userId = user.id;
+              displayName = user.displayName;
+            }
+          }
+        }
+        const ws = acceptWebSocketUpgrade(req, socket as import('node:net').Socket, head, ip);
+        if (!ws) return;
+        multiplayer.handleConnection(ws, { userId, displayName });
+      } catch {
+        socket.destroy();
+      }
+    })();
+  });
+
   return {
     server,
     store,
     email,
     rateLimiter,
+    multiplayer,
     config,
     async start() {
       await store.init();
+      multiplayer.start();
       await new Promise<void>((resolve) => {
         server.listen(config.port, config.host, () => resolve());
       });
@@ -1034,6 +1089,7 @@ export function createKombiServerApp(params: {
       return { port: boundPort, baseUrl: `http://${config.host}:${boundPort}` };
     },
     async stop() {
+      multiplayer.stop();
       server.closeAllConnections?.();
       await new Promise<void>((resolve) => server.close(() => resolve()));
       await store.close();

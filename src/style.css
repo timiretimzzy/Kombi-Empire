@@ -6701,3 +6701,190 @@ body,
     margin-top: 6px;
   }
 }
+
+/* KE-MP1 — Compact Live Multiplayer Driving HUD & Social Drawer (0 SVG, desktop & mobile 390x844) */
+.ke-mp-root {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 64;
+  font-family: var(--font-body);
+}
+.ke-mp-pill {
+  position: fixed;
+  top: 62px;
+  right: 12px;
+  pointer-events: auto;
+  background: rgba(18, 24, 30, 0.88);
+  color: #f4f1ea;
+  border: 1px solid rgba(34, 197, 94, 0.55);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.28);
+}
+.ke-mp-pill[data-status='reconnecting'] {
+  border-color: #f59e0b;
+  color: #fde68a;
+}
+.ke-mp-pill[data-status='disconnected'] {
+  border-color: rgba(148, 163, 184, 0.45);
+  color: #cbd5e1;
+}
+.ke-mp-invite-banner {
+  position: fixed;
+  top: 98px;
+  right: 12px;
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(24, 32, 42, 0.94);
+  color: #f8fafc;
+  border: 1px solid #f59e0b;
+  border-radius: 10px;
+  padding: 8px 12px;
+  font-size: 12px;
+  max-width: min(330px, calc(100vw - 24px));
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+.ke-mp-toast {
+  position: fixed;
+  top: 138px;
+  right: 12px;
+  pointer-events: none;
+  background: rgba(22, 101, 52, 0.92);
+  color: #f0fdf4;
+  border: 1px solid rgba(74, 222, 128, 0.5);
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.ke-mp-drawer {
+  position: fixed;
+  top: 98px;
+  right: 12px;
+  width: min(330px, calc(100vw - 24px));
+  max-height: calc(100vh - 220px);
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  background: rgba(18, 24, 30, 0.94);
+  color: #f4f1ea;
+  border: 1px solid rgba(244, 241, 234, 0.16);
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+}
+.ke-mp-drawer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 13px;
+}
+.ke-mp-close-btn {
+  background: transparent;
+  color: #cbd5e1;
+  border: none;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+.ke-mp-drawer-body {
+  padding: 10px 12px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ke-mp-section-title {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #94a3b8;
+  font-weight: 700;
+}
+.ke-mp-card {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 8px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+}
+.ke-mp-peer-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.ke-mp-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.ke-mp-btn {
+  background: rgba(255, 255, 255, 0.1);
+  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ke-mp-btn-primary {
+  background: #1d7a4f;
+  border-color: #22c55e;
+  color: #ffffff;
+}
+.ke-mp-empty {
+  font-size: 12px;
+  color: #94a3b8;
+}
+.ke-mp-chat-feed {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 110px;
+  overflow-y: auto;
+  font-size: 11px;
+  color: #e2e8f0;
+}
+.ke-mp-chat-form {
+  display: flex;
+  gap: 6px;
+}
+.ke-mp-chat-input {
+  flex: 1;
+  min-width: 0;
+  background: rgba(15, 23, 42, 0.85);
+  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 6px;
+  padding: 5px 8px;
+  font-size: 12px;
+}
+@media (max-width: 640px) {
+  .ke-mp-pill {
+    top: 108px;
+    right: 8px;
+    font-size: 10px;
+    padding: 4px 9px;
+  }
+  .ke-mp-drawer {
+    top: 138px;
+    right: 8px;
+    width: calc(100vw - 16px);
+    max-height: 52vh;
+  }
+}

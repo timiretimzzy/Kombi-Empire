@@ -53,6 +53,8 @@ import {
   createEmptyElevatedGeoBuckets,
   type ElevatedCivilMaterials,
 } from './harareElevatedMeshBuilder';
+import { HarareRemotePlayers3D } from './harareRemotePlayers3D';
+import type { InterpolatedRemotePeer } from '../../../multiplayer/mpClient';
 import {
   evaluateJunctionSignal,
   getSignalizedJunctionsInRect,
@@ -298,6 +300,7 @@ export class HarareDrivingScene {
 
   // Scene-wide GPU Instanced buildings, props, traffic lights, POI structures & commuters (KE-BETA5)
   private readonly staticInstancer: DrivingStaticInstancedRenderer;
+  private readonly remotePlayers: HarareRemotePlayers3D;
   private readonly landmarkEntries: Array<{ group: THREE.Group; x: number; z: number }> = [];
   private instancerDirty = true;
   private lastInstancerSyncX = Number.NaN;
@@ -465,6 +468,10 @@ export class HarareDrivingScene {
     // Scene-wide GPU instanced static world renderer (KE-BETA5: ~90% fewer draw calls in CBD!)
     this.staticInstancer = new DrivingStaticInstancedRenderer(assets);
     this.scene.add(this.staticInstancer.root);
+
+    // KE-MP1: 3D Remote Human Players renderer
+    this.remotePlayers = new HarareRemotePlayers3D(assets);
+    this.scene.add(this.remotePlayers.root);
 
     // Mount 4 iconic Blender 4.5 Harare Hero Landmarks at their real 1:1 GPS anchors (batched!)
     this.mountIconicHarareLandmarks();
@@ -1160,6 +1167,25 @@ export class HarareDrivingScene {
   public resetElevationTierTracking(): void {
     this.lastPlayerElevX = Number.NaN;
     this.lastPlayerElevZ = Number.NaN;
+  }
+
+  public getPlayerWorldY(x: number, z: number): number {
+    return Number((sampleHarareElevationMeters(x, z) + this.smoothedPlayerDeckLift).toFixed(2));
+  }
+
+  public syncRemotePlayers(
+    peers: readonly InterpolatedRemotePeer[],
+    playerX: number,
+    playerZ: number,
+    myConvoyId: string | null,
+    dtSeconds: number
+  ): void {
+    const blinkOn = Math.floor(this.indicatorBlinkTimer * 2.5) % 2 === 0;
+    this.remotePlayers.sync(peers, playerX, playerZ, myConvoyId, dtSeconds, blinkOn);
+  }
+
+  public getRenderedRemotePlayerCount(): number {
+    return this.remotePlayers.getRenderedCount();
   }
 
   private updateCamera(
@@ -2442,6 +2468,7 @@ export class HarareDrivingScene {
     for (const tex of this.elevatedMats.textures) tex.dispose();
     this.releaseStreamedChunks();
     this.staticInstancer.dispose();
+    this.remotePlayers.dispose();
     if (this.keLife1Decor) {
       this.scene.remove(this.keLife1Decor.root);
       this.keLife1Decor.dispose();

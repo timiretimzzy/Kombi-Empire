@@ -36,6 +36,9 @@ import { GarageModal, type GarageSlotTab } from './game/ui/garageModal';
 import { GameHud } from './game/ui/hud';
 import { WorldFeedbackOverlay } from './game/ui/worldFeedbackOverlay';
 import { CloudSyncClient } from './game/cloud/cloudSyncClient';
+import { HarareMultiplayerClient } from './game/multiplayer/mpClient';
+import type { MpVehicleActionKind, MpVehicleModel } from './game/multiplayer/mpProtocol';
+import { MultiplayerHud } from './game/ui/multiplayerHud';
 import { DrivingInputController } from './game/driving/drivingInput';
 import { HarareDrivingSession } from './game/driving/drivingSession';
 import { PolicePatrolSimulation, deterministicPatrolSeed } from './game/driving/policePatrolSimulation';
@@ -183,6 +186,17 @@ declare global {
         fov?: number
       ) => void;
       clearDrivingCameraOverride?: () => void;
+      // KE-MP1 Live Multiplayer QA & inspection hooks
+      setMultiplayerWsUrl?: (url: string) => void;
+      getMultiplayerSnapshot?: () => ReturnType<HarareMultiplayerClient['getSnapshot']>;
+      getMultiplayerPeers?: () => ReturnType<HarareMultiplayerClient['getInterpolatedPeers']>;
+      getRenderedRemotePlayerCount?: () => number;
+      sendMultiplayerAction?: (action: MpVehicleActionKind, targetId?: string) => void;
+      sendMultiplayerChat?: (text: string) => void;
+      inviteMultiplayerConvoy?: (targetId: string) => void;
+      acceptMultiplayerConvoy?: (convoyId: string) => void;
+      disconnectMultiplayer?: () => void;
+      reconnectMultiplayer?: () => void;
       selectDrivingMission: (missionId: string) => boolean;
       // KE-LIFE1 Stage 4 living-world runtime diagnostics (read-only presentation/sim view)
       getKeLife1Diagnostics: () => KeLife1RuntimeDiagnostics;
@@ -231,6 +245,9 @@ class KombiEmpireApp {
   private geoInspectTimer = 0;
   private drivingTestInputOverride: Partial<DrivingControlInput> | null = null;
   private lastHornInput = false;
+  private readonly multiplayerClient = new HarareMultiplayerClient();
+  private readonly multiplayerHud: MultiplayerHud;
+  private mpFlashUntilMs = 0;
 
   // KE-LIFE1 Stage 4 runtime-only living-world systems. Never serialised into Save V12.
   private keLife1Patrols = new PolicePatrolSimulation();
@@ -986,6 +1003,10 @@ class KombiEmpireApp {
         // Orientation is a UI-local preference persisted by DrivingHud; no simulation state to mutate.
       },
     });
+    this.multiplayerHud = new MultiplayerHud(appRoot, this.multiplayerClient, () => ({
+      x: this.drivingSession?.physics.x ?? 0,
+      z: this.drivingSession?.physics.z ?? 0,
+    }));
 
     this.bindEvents();
     this.exposeTestHooks();
@@ -1514,6 +1535,18 @@ class KombiEmpireApp {
         this.syncGeoInspectorOverlay();
         return;
       }
+      if (this.drivingSession && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) {
+        if (e.code === 'KeyM') {
+          e.preventDefault();
+          this.multiplayerHud.toggleDrawer();
+          return;
+        }
+        if (e.code === 'KeyF') {
+          this.mpFlashUntilMs = performance.now() + 900;
+          this.multiplayerClient.sendVehicleAction('flash_lights');
+          return;
+        }
+      }
       if (this.drivingSession) return;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
         return;
@@ -1845,12 +1878,70 @@ class KombiEmpireApp {
         }
         this.drivingScene?.resetElevationTierTracking();
         this.drivingSession.traffic.seedInitialTraffic(x, z);
+        if (this.drivingScene) {
+          const py = this.drivingScene.getPlayerWorldY(x, z);
+          this.multiplayerClient.sendKinematicState({
+            x,
+            y: py,
+            z,
+            h: this.drivingSession.physics.headingRad,
+            spd: 0,
+            pitch: 0,
+            steer: 0,
+            brk: false,
+            lights: this.drivingSession.physics.headlightsOn,
+            ind: 'none',
+            parked: true,
+            road: this.drivingSession.physics.roadName,
+            district: this.drivingSession.physics.districtId,
+            teleported: true,
+          });
+        }
       },
       setDrivingCameraOverride: (pos, lookAt, fov = 52) => {
         this.drivingScene?.setCameraOverride(pos, lookAt, fov);
       },
       clearDrivingCameraOverride: () => {
         this.drivingScene?.clearCameraOverride();
+      },
+      setMultiplayerWsUrl: (url: string) => {
+        this.multiplayerClient.setWsUrl(url);
+      },
+      getMultiplayerSnapshot: () => this.multiplayerClient.getSnapshot(),
+      getMultiplayerPeers: () => this.multiplayerClient.getInterpolatedPeers(),
+      getRenderedRemotePlayerCount: () => this.drivingScene?.getRenderedRemotePlayerCount() ?? 0,
+      sendMultiplayerAction: (action, targetId) => {
+        this.multiplayerClient.sendVehicleAction(action, targetId);
+      },
+      sendMultiplayerChat: (text) => {
+        this.multiplayerClient.sendChat('local', text);
+      },
+      inviteMultiplayerConvoy: (targetId) => {
+        this.multiplayerClient.inviteToConvoy(targetId);
+      },
+      acceptMultiplayerConvoy: (convoyId) => {
+        this.multiplayerClient.acceptConvoy(convoyId);
+      },
+      disconnectMultiplayer: () => {
+        this.multiplayerClient.disconnect();
+      },
+      reconnectMultiplayer: () => {
+        if (!this.drivingSession || !this.drivingScene) return;
+        const p = this.drivingSession.physics;
+        const snap = this.engine.getSnapshot();
+        const veh = this.engine.getVehicleById(this.drivingSession.vehicleId) ?? snap.fleet[0];
+        this.multiplayerClient.connect({
+          displayName: snap.company.name || 'Harare Operator',
+          vehicleModel: (veh?.archetypeId as MpVehicleModel) ?? 'h100',
+          colorHex: '#F4F1EA',
+          plateText: veh?.registrationPlate ?? 'HRE 101',
+          x: p.x,
+          y: this.drivingScene.getPlayerWorldY(p.x, p.z),
+          z: p.z,
+          h: p.headingRad,
+          district: p.districtId,
+          road: p.roadName,
+        });
       },
       selectDrivingMission: (missionId) => {
         return this.drivingSession ? this.drivingSession.selectMission(missionId) : false;
@@ -2168,7 +2259,22 @@ class KombiEmpireApp {
     }
     this.hud.setHidden(true);
     this.drivingHud.setVisible(true);
+    this.multiplayerHud.setVisible(true);
     this.drivingInput.setActive(true);
+    const snapNow = this.engine.getSnapshot();
+    const pInit = this.drivingSession.physics;
+    this.multiplayerClient.connect({
+      displayName: snapNow.company.name || 'Harare Operator',
+      vehicleModel: (targetVehicle.archetypeId as MpVehicleModel) ?? 'h100',
+      colorHex: '#F4F1EA',
+      plateText: targetVehicle.registrationPlate ?? 'HRE 101',
+      x: pInit.x,
+      y: this.drivingScene.getPlayerWorldY(pInit.x, pInit.z),
+      z: pInit.z,
+      h: pInit.headingRad,
+      district: pInit.districtId,
+      road: pInit.roadName,
+    });
     this.audio.enterDrivingMode(targetVehicle.archetypeId as AudioVehicleId);
     this.telemetry.recordEvent('mode_switched', { mode: 'driving', vehicleId: targetVehicle.id });
     return true;
@@ -2233,6 +2339,8 @@ class KombiEmpireApp {
     this.drivingTestInputOverride = null;
     this.drivingInput.setActive(false);
     this.drivingHud.setVisible(false);
+    this.multiplayerClient.disconnect();
+    this.multiplayerHud.setVisible(false);
     this.hud.setHidden(false);
     this.telemetry.recordEvent('mode_switched', { mode: 'management' });
     this.forceHudUpdate();
@@ -2326,11 +2434,49 @@ class KombiEmpireApp {
       if (pulses.collisionHit) this.audio.emit({ id: 'collision_impact' });
       if (pulses.wrongWayAlert) this.audio.emit({ id: 'wrong_way' });
       if (pulses.checkpointReached) this.audio.emit({ id: 'checkpoint' });
-      if (mergedInput.horn && !this.lastHornInput) this.audio.emit({ id: 'horn', intensity: 1 });
+      if (mergedInput.horn && !this.lastHornInput) {
+        this.audio.emit({ id: 'horn', intensity: 1 });
+        this.multiplayerClient.sendVehicleAction('horn');
+      }
       this.lastHornInput = mergedInput.horn;
       this.audio.update(this.buildAudioFrame(snapshot, mergedInput), dtSeconds);
       this.drivingScene.setAspect(window.innerWidth, window.innerHeight);
       this.drivingScene.update(this.drivingSession, snapshot, dtSeconds);
+      // KE-MP1: Publish compact 10 Hz kinematics & render 60 FPS interpolated human peers
+      const mpPhys = this.drivingSession.physics;
+      const mpWorldY = this.drivingScene.getPlayerWorldY(mpPhys.x, mpPhys.z);
+      const mpInd = mpPhys.hazardsOn
+        ? 'hazard'
+        : mpPhys.indicatorLeft
+          ? 'left'
+          : mpPhys.indicatorRight
+            ? 'right'
+            : 'none';
+      this.multiplayerClient.sendKinematicState({
+        x: mpPhys.x,
+        y: mpWorldY,
+        z: mpPhys.z,
+        h: mpPhys.headingRad,
+        spd: mpPhys.speedMs,
+        pitch: mpPhys.chassisPitchRad,
+        steer: mpPhys.steerAngleRad,
+        brk: mpPhys.braking,
+        lights: mpPhys.headlightsOn || performance.now() < this.mpFlashUntilMs,
+        ind: mpInd,
+        parked: Math.abs(mpPhys.speedMs) < 0.35,
+        road: mpPhys.roadName,
+        district: mpPhys.districtId,
+      });
+      const mpSnap = this.multiplayerClient.getSnapshot();
+      const mpPeers = this.multiplayerClient.getInterpolatedPeers();
+      this.drivingScene.syncRemotePlayers(
+        mpPeers,
+        mpPhys.x,
+        mpPhys.z,
+        mpSnap.convoy?.id ?? null,
+        dtSeconds
+      );
+      this.multiplayerHud.render(mpSnap, mpPeers);
       if (this.drivingScene.isGeoInspectorEnabled()) {
         this.geoInspectTimer += dtSeconds;
         if (this.geoInspectTimer >= 0.25) {
